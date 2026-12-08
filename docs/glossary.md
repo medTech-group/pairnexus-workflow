@@ -8,7 +8,7 @@ The kit's words and building words; a project's `GLOSSARY.md` stays its own.
 
 Your project's files on GitHub, with every change's history.
 
-**Why it matters to you:** everything Claude builds for you lives there.
+**Why it matters to you:** everything Claude builds lives there.
 
 ### Branch
 
@@ -32,7 +32,7 @@ One saved step of a change on a [branch](#branch), with a note of what it does.
 
 A request to bring a [branch](#branch)'s changes into [`main`](#main). Each one the kit opens starts with "In plain words": what changes for you, how to try it, what could go wrong.
 
-**Why it matters to you:** it's where you see what Claude did and decide if it goes in.
+**Why it matters to you:** you see what Claude did and decide if it goes in.
 
 ### Checks (CI)
 
@@ -122,7 +122,7 @@ Where a [ticket](#ticket)'s review stops: what it must handle, its safe fallback
 
 ### Safety rules
 
-What your project must not break: rules under a heading like "Safety rules", and the sensitive data and secrets its [profile](#profile) names.
+What your project must not break: rules under a heading like "Safety rules", and the sensitive data and secrets its [profile](#profile) lists in `profile.md`.
 
 **Why it matters to you:** reviews hold plans to them; rules listed elsewhere aren't safety rules.
 
