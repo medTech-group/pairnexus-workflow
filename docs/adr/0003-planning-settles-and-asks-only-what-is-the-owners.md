@@ -16,7 +16,7 @@ Planning asks the owner what is theirs to decide and decides the rest in the ope
 
 **Tickets a build review files**
 
-7. **A floor.** A defect outside the change becomes a ticket only when it has a reproducer and is a security problem, a breach of a must-not-break rule, lost or exposed data, or a broken or flaky test or required check. A part split out of the change stays a ticket, as ADR 0002 says. Anything lesser is a row in the pull request's findings table and a line on the project's one "Known defects" issue. A pull request that builds a ticket a review filed files only split-out parts and tickets for security and must-not-break problems.
+7. **A floor.** A defect outside the change becomes a ticket only when it has a reproducer and is a security or safety problem, a breach of a must-not-break rule, lost or exposed data, or a broken or flaky test or required check. A part split out of the change stays a ticket, as ADR 0002 says. Anything lesser is a row in the pull request's findings table and a line on the project's one "Known defects" issue. A pull request that builds a ticket a review filed files only split-out parts and tickets for security and must-not-break problems.
 8. **Tickets already filed** are marked once against the floor by the owner: kept, or moved to "Known defects" and closed.
 
 **Keeping it in check**
@@ -47,5 +47,5 @@ Three reviews of the first draft of this decision changed it. A project with saf
 - It arrives with a project's kit update, with no setting; the list of things to always ask about is empty unless a project fills it. Planning that is open across the update follows the new rule from its next round, and records posted before it keep their own result.
 - Items 1 to 4, 7 and 10's test come first, as build tickets with nothing left to decide. Items 5, 6 and 9 are then planned under items 1 to 4, which is their first use. The split of the guided start and item 11 come last.
 - Open specs #682, #505 and #412, and tickets #388, #745, #748 and #750, are read again against this before they are built.
-- Two items are proved in use. For item 4, a project's first specs under a must-not-break rule also get one whole-document round under the old rule; a blocking finding it makes that the new rounds missed widens item 1. For item 6, when more than one in ten "Decided for you" lines is later reversed, what the interview asks widens.
+- Two items are proved in use. For item 4, a project's first specs under a must-not-break rule also get one whole-document round under the old rule; a blocking finding it makes that the new rounds missed widens item 1. For item 6, the kit's examples and tests come from several kinds of project (a library, a command-line tool, a data pipeline, a game), and when more than one in ten "Decided for you" lines is later reversed, what the interview asks widens.
 - Not covered: a build that stops because an experiment misses its target, which no review of a spec catches; and people new to building, for whom the record holds nothing.
