@@ -156,6 +156,26 @@ def test_notes_are_made_or_listed_and_never_sent_to_the_owner():
     assert "A fix that would change what a decision means is put to the owner as a question first" in fixes
 
 
+def test_the_fixes_the_session_makes_itself_are_of_the_six_kinds_not_notes():
+    # Its first sentence fixes the six kinds; notes go by their own sentences, never to the owner.
+    fixes = _flatten(_lead(_planning(), "Fixes:"))
+    first = re.split(r"(?<=[.])\s+", fixes, maxsplit=1)[0]
+    assert "six kinds" in first and "fixes wording, facts and omissions" in first, first
+
+
+def test_flow_1_fixes_the_six_kinds_and_leaves_notes_to_section_8():
+    # A note whose fix would change a decision is listed (§8), never fixed and put to the owner.
+    s1 = _flow_part("\n## 1. ", "\n**Checklist:**")
+    step5 = s1.split("5. **Review it**", 1)[1].split(" 6. ", 1)[0]
+    assert "fix what it finds" not in step5
+    assert re.search(r"fix(?:ing)? its six kinds of finding", step5), step5
+    assert "notes as §8 says" in step5
+    # §2 reviews as §1's step does, so a spec's notes go the same way.
+    s2 = _flow_part("\n## 2. ", "\n**Checklist:**")
+    step1 = s2.split("1. Settle the idea", 1)[1].split(" 2. Follow `to-tickets`", 1)[0]
+    assert "as §1 step 5 does" in step1
+
+
 # --- the flow and the guided start say the same --------------------------------
 
 
