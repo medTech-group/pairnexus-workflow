@@ -2,7 +2,7 @@
 
 Planning asks the owner what is theirs to decide and decides the rest in the open. A planning review ends, and what it leaves open holds back only the tickets it names. A build review files a ticket for a problem outside its change only when the problem is serious.
 
-The kit names no topic of any one project in these rules. What a project must never break comes from its own documents. A project's **safety rules** are the rules it marks as must-not-break: those its rule documents (the profile's `project.rules`) list under a heading that says so, such as "Safety rules" or "Must not break", and the sensitive-data and secrets sections of `profile.md`. They need not be about safety in the narrow sense. A rule about money, stored data, a public interface or a legal duty is one when the project lists it there. A rule about wording, or about how the work is done, is not one, however firmly it is written. A project that lists none gets the standard behaviour in every item below. The kit's text already names a project's safety rules apart from its other written rules; this says which they are.
+The kit names no topic of any one project in these rules. What a project must never break comes from its own documents. A project's **safety rules** are the rules it marks as must-not-break: those its rule documents (the profile's `project.rules`) list under a heading that names safety, security or what must not break ("Safety rules", "Security", "Must not break"), and the sensitive-data and secrets sections of `profile.md`. They need not be about safety in the narrow sense. A rule about money, stored data, a public interface, approved wording or a legal duty is one when the project lists it there. A rule listed elsewhere is not one, however firmly it is written. A project that lists none gets the standard behaviour in every item below. Each planning review says which headings it took, or that it found none, so an owner sees when a rule they count on isn't listed. A breach of a safety rule is a safety problem. A safety problem is wider than the list: a reviewer still reports one that no listed rule names, as today.
 
 **The planning review**
 
@@ -10,7 +10,7 @@ The kit names no topic of any one project in these rules. What a project must ne
    - an owner's answer dropped, changed in meaning, or made up (stated as theirs, or as settled where they left it open);
    - a wrong fact;
    - a contradiction, inside the document or with the project's written decisions and rules (its ADRs, glossary, architecture documents and rule documents);
-   - a safety problem, or a breach of one of the project's safety rules;
+   - a safety problem, a breach of one of the project's safety rules among them;
    - a plan that can't work as written;
    - the loss of a protection the system has today.
 
@@ -40,13 +40,13 @@ The kit names no topic of any one project in these rules. What a project must ne
 
 **Tickets a build review files**
 
-7. **A floor.** A defect outside the change becomes a ticket only when it is one of: a security or safety problem, a breach of a safety rule, lost or exposed data, or a broken or flaky test or required check. It needs a reproducer, except a security or safety problem (below). The reviewer places a finding against the floor, never the session. Anything lesser is a row in the pull request's findings table and a comment on the project's one "Known defects" issue. Four things don't change:
+7. **A floor.** A defect outside the change becomes a ticket only when it is one of: a security or safety problem, lost or exposed data, or a broken or flaky test or required check. It needs a reproducer, except a security or safety problem (below). The reviewer places a finding against the floor, never the session. Anything lesser is a row in the pull request's findings table and a comment on the project's one "Known defects" issue. Four things don't change:
    - a security or safety problem already on the base branch goes to the owner as ADR 0001 says, with or without a reproducer, and its details never go on "Known defects";
-   - a ticket for a protected path is an owner task, as ADR 0001 says;
+   - a ticket above the floor for a protected path is an owner task, as ADR 0001 says;
    - a part split out of the change stays a ticket, as ADR 0002 says;
    - a copy of logic the reuse rule lets through still gets its ticket to merge the copies.
 
-   A pull request that builds a ticket a review filed starts no chain. It files only split-out parts and the reuse rule's ticket, and sends a security or safety problem to the owner as above. Its other findings that ADR 0001 or ADR 0002 would send to a ticket go on "Known defects".
+   A pull request that builds a ticket a review filed starts no chain. It files only split-out parts, the reuse rule's ticket, and the owner's ticket for a security or safety problem. Its other findings that ADR 0001 or ADR 0002 would send to a ticket go on "Known defects".
 8. **The kit's own backlog** of tickets its reviews filed is marked once against the floor.
 
 **Keeping it in check**
@@ -80,14 +80,14 @@ Three reviews of the first draft of this decision changed it. Specs under safety
 
 ## Consequences
 
-- This changes ADR 0001 in three places. Planning reviews no longer count every finding (#363 asked for this). The breakdown check loses its re-read and its round of questions to the owner. A lesser defect outside the change no longer becomes a ready build ticket: it goes on the "Known defects" issue.
-- It changes ADR 0002 in two places. Its last word on planning reviews, that they keep counting every finding, goes. In a pull request that builds a review-filed ticket, a finding that ADR 0002 would send to a ticket (one on lines already reviewed) goes on "Known defects", and so does a finding above the floor that is not a security or safety problem.
+- This changes ADR 0001 in three places. Planning reviews no longer count every finding (#363 asked for this). The breakdown check loses its re-read and its round of questions to the owner. A lesser defect outside the change no longer becomes a ready build ticket: it goes on the "Known defects" issue. In a pull request that builds a review-filed ticket, so does lost or exposed data or a broken test outside the change.
+- It changes ADR 0002 in two places. Its last word on planning reviews, that they keep counting every finding, goes. In a pull request that builds a review-filed ticket, a finding that ADR 0002 would send to a ticket (one on lines already reviewed) goes on "Known defects".
 - In the rule for build reviewers, item 7 changes what a "ticket to fix it" mark is given for and what it leads to. The reproducer rule for blocking findings, what blocks, the build-review loop, the merge rule, studies and posting each round's answers word for word stay as they are. So does the flow's `workflow:infra` ticket for a flaky required check, which is not a review's ticket.
 - It takes back parts of what spec #436 built (#433 was its item): the re-reads but the last, and the rounds of questions sent after a draft by the planning review and the breakdown check. The check before each round stays. So does the end check, which runs and asks before the draft is written.
 - It arrives with a project's kit update. Its one new setting, the list of things to always ask about, is empty unless a project fills it. A project that already lists safety rules under such a heading has them count from the first day, with nothing to add.
-- Across the update: planning that is open follows the new rule from its next round, and a draft's earlier rounds count toward its three. Records posted before the update keep their own result. A spec whose last record under the old rule wasn't clean keeps its "no clean review" note until it gets one whole-document round under the new rule, which doesn't count toward its three.
+- Across the update: planning that is open follows the new rule from its next round, and a draft's earlier rounds count toward its three. Records posted before the update keep their own result. A spec or a draft whose last round under the old rule wasn't clean gets one whole-document round under the new rule, which doesn't count toward its three. A published spec keeps its "no clean review" note until then.
 - Items 1 to 4, 7 and 10's test come first, filed as build tickets, which get a build review: the planning review they change would otherwise review them. Items 5, 6 and 9 are then planned under items 1 to 4, which is their first use. The split of the guided start and item 11 come last.
-- The kit's new terms ("Known defects", the floor) go into `docs/glossary.md` with the tickets that put them in front of a person, which make room for them under its limit.
+- The kit's terms ("safety rules", "Known defects", the floor) go into `docs/glossary.md` with the tickets that put them in front of a person, which make room for them under its limit.
 - Open specs #682, #505 and #412, and tickets #388, #745, #748 and #750, are re-scoped against this before their remaining tickets are built.
 - Two items are proved in use. For item 4, a project's first three specs under a safety rule also get one whole-document round under the old rule; anything it catches that the new rounds missed widens item 4, by a change to this record. For item 6, the kit's examples and tests come from several kinds of project (a library, a command-line tool, a data pipeline, a game). When more than one in ten "Decided for you" lines is later reversed, what the interview asks is widened by a change to this record.
 - Not covered: a build that stops because an experiment misses its target, which no review of a spec catches; and people new to building, for whom the record holds nothing.
