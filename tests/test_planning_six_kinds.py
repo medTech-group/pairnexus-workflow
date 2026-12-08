@@ -205,6 +205,15 @@ def test_the_glossary_says_what_safety_rules_are():
     assert "elsewhere" in body  # a rule listed elsewhere is not one
 
 
+def test_the_glossary_says_a_rule_listed_elsewhere_is_no_safety_rule_not_that_it_does_not_count():
+    # A rule under "Conventions" still blocks as a contradiction (§8, kind 3):
+    # it isn't a safety rule, but reviews still hold plans to it.
+    body = _flatten(_between(_read("docs/glossary.md"), "\n### Safety rules\n", "\n### "))
+    why = body.split("**Why it matters to you:**", 1)[1]
+    assert "listed elsewhere aren't safety rules" in why
+    assert "don't count" not in body and "doesn't count" not in body
+
+
 def test_the_changelog_notes_it_under_unreleased():
     note = entry("#896")
     head = note.split("\n", 1)[0]

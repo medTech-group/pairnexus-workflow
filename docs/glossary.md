@@ -124,7 +124,7 @@ Where a [ticket](#ticket)'s review stops: what it must handle, its safe fallback
 
 What your project must not break: rules under a heading like "Safety rules", and the sensitive data and secrets its [profile](#profile) names.
 
-**Why it matters to you:** reviews hold plans to them; rules elsewhere don't count.
+**Why it matters to you:** reviews hold plans to them; rules listed elsewhere aren't safety rules.
 
 ### Architecture
 
@@ -154,7 +154,7 @@ Claude building ready [tickets](#ticket) while you're away, each in its own [clo
 
 The session running an [unattended run](#unattended-run): it hands out [tickets](#ticket), keeps [pull requests](#pull-request-pr) moving and writes the report.
 
-**Why it matters to you:** it's the session you talk to about a run.
+**Why it matters to you:** you talk to it about a run.
 
 ### Profile
 
