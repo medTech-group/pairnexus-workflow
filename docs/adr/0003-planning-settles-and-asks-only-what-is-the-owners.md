@@ -46,7 +46,7 @@ The kit names no topic of any one project in these rules. What a project must ne
    - a part split out of the change stays a ticket, as ADR 0002 says;
    - a copy of logic the reuse rule lets through still gets its ticket to merge the copies.
 
-   A pull request that builds a ticket a review filed starts no chain. It files only split-out parts, the reuse rule's ticket, and the owner's ticket for a security or safety problem. Its other findings that ADR 0001 or ADR 0002 would send to a ticket go on "Known defects".
+   A pull request that builds a ticket a review filed starts no chain. It files only split-out parts, the reuse rule's ticket, and the `ready-for-human` ticket for a security or safety problem. Its other findings that ADR 0001 or ADR 0002 would send to a ticket go on "Known defects".
 8. **The kit's own backlog** of tickets its reviews filed is marked once against the floor.
 
 **Keeping it in check**
@@ -80,7 +80,7 @@ Three reviews of the first draft of this decision changed it. Specs under safety
 
 ## Consequences
 
-- This changes ADR 0001 in three places. Planning reviews no longer count every finding (#363 asked for this). The breakdown check loses its re-read and its round of questions to the owner. A lesser defect outside the change no longer becomes a ready build ticket: it goes on the "Known defects" issue. In a pull request that builds a review-filed ticket, so does lost or exposed data or a broken test outside the change.
+- This changes ADR 0001 in three places. Planning reviews no longer count every finding (#363 asked for this). The breakdown check loses its re-read and its round of questions to the owner. A defect outside the change no longer always becomes a ready build ticket: a lesser one goes on the "Known defects" issue, and in a pull request that builds a review-filed ticket so does lost or exposed data, or a broken or flaky test or required check, when it is not a security or safety problem.
 - It changes ADR 0002 in two places. Its last word on planning reviews, that they keep counting every finding, goes. In a pull request that builds a review-filed ticket, a finding that ADR 0002 would send to a ticket (one on lines already reviewed) goes on "Known defects".
 - In the rule for build reviewers, item 7 changes what a "ticket to fix it" mark is given for and what it leads to. The reproducer rule for blocking findings, what blocks, the build-review loop, the merge rule, studies and posting each round's answers word for word stay as they are. So does the flow's `workflow:infra` ticket for a flaky required check, which is not a review's ticket.
 - It takes back parts of what spec #436 built (#433 was its item): the re-reads but the last, and the rounds of questions sent after a draft by the planning review and the breakdown check. The check before each round stays. So does the end check, which runs and asks before the draft is written.
