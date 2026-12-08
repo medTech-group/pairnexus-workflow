@@ -4,7 +4,7 @@
 
 **A decision record for shorter planning** (ADR 0003, `docs/adr/0003-planning-settles-and-asks-only-what-is-the-owners.md`). It records what will change: a planning review blocks on six kinds of finding and ends, questions after the draft come in one batch, and a build review files a ticket only above a floor.
 
-- **Unchanged:** everything, until a release carries the tickets that build it (#896 to #902). Each adds its own note here.
+- **Unchanged:** everything, until the tickets that build it reach a project in its kit update (the first are #896 to #902). Each adds its own note here.
 - **For projects updating:** nothing to do. `VERSION` is unchanged.
 
 ## 0.1.23
