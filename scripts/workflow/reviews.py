@@ -35,7 +35,13 @@ review makes the spec read as unreviewed again:
   GitHub's `\r\n` doesn't break the match, and a byte order mark at its start,
   the whitespace at its very end and a Claude Code cloud session's footer at
   its very end (`_CLOUD_FOOTER`), once or repeated, left out;
-- `reviewers`: `spec`, `correctness` or both.
+- `reviewers`: `spec`, `correctness` or both; or `checker` alone (#898), the
+  one read `planning-checker` makes of what changed after the last round,
+  which counts as a read of the body it names:
+
+    Spec read after round 3 on body `9c1e4b2`: clean. Reviewer: Checker.
+    <!-- workflow:review kind=spec round=3 body=<64 hex> reviewers=checker result=clean -->
+    <!-- workflow:agent -->
 
 A build review written from a findings file (#370, spec #412 "Records and
 clean"; `findings`) carries `rule=2`: its result is worked out from the
@@ -67,8 +73,9 @@ one reviewer `research`, with the hashes of its own changes as a round's:
 The claims it found wrong follow the record in the same comment, never before
 it: they may quote a code fence, and the reader stops at the first one.
 
-`spec_reviewed` says whether a list of records holds a clean spec record for a
-body: the latest spec record for that body's hash is clean.
+`spec_record_for` gives the latest spec record for a body (None with none),
+which `workflow ready`'s notes on a spec read (#898); `spec_reviewed` says
+whether that record is clean.
 
 Both apply the same rules (`_checked`). The reader never raises on a comment:
 a malformed record line is skipped, and only a line of its own counts. It
@@ -90,6 +97,8 @@ KINDS = ("round", "pass", "spec", "research")
 REVIEWERS = ("standards", "spec", "correctness", "security", "explorer")
 # Those a spec's review allows, in the panel's order.
 SPEC_REVIEWERS = ("spec", "correctness")
+# The one read after the last round (#898), recorded alone and only on a spec record.
+CHECKER = "checker"
 # A research record's one reviewer, and its rounds: the research check, then the look at a fix (#509).
 RESEARCH_REVIEWER = "research"
 RESEARCH_ROUNDS = {1: "Research check", 2: "The look at a fix"}
@@ -225,7 +234,7 @@ def _kind(kind) -> str:
 
 BOTH_KEYS = "give --commit or --body, not both: --commit for a round or a pass, --body for a spec's review"
 EMPTY_BODY = "is empty (nothing but whitespace or a byte order mark, or only a cloud session's footer): give the spec's body as you publish it"
-_BY_SPEC = "a spec's review is by " + " and ".join(SPEC_REVIEWERS)
+_BY_SPEC = "a spec's review is by spec and correctness, or checker for the one read after the last round"
 
 
 def _kind_refused(given) -> RecordError:
@@ -282,9 +291,9 @@ def _checked(kind, round, commit, reviewers, result, body=None, diff=None, lines
     parts = [reviewers] if isinstance(reviewers, str) else list(reviewers or [])
     typed = [n.strip() for part in parts for n in str(part).split(",")]
     names = [n.lower() for n in typed]
-    allowed = SPEC_REVIEWERS if kind == "spec" else (RESEARCH_REVIEWER,) if kind == "research" else REVIEWERS
+    allowed = (", ".join(SPEC_REVIEWERS) + ", or " + CHECKER + " alone") if kind == "spec" else RESEARCH_REVIEWER if kind == "research" else ", ".join(REVIEWERS)
     if not any(names):
-        raise RecordError("give --reviewers: those that ran, from " + ", ".join(allowed))
+        raise RecordError("give --reviewers: those that ran, from " + allowed)
     if "" in names:
         raise RecordError("--reviewers has an empty name: give them comma-separated, with nothing between two commas")
     if kind == "research":
@@ -292,16 +301,20 @@ def _checked(kind, round, commit, reviewers, result, body=None, diff=None, lines
             other = next(t for n, t in zip(names, typed) if n != RESEARCH_REVIEWER)
             raise RecordError(f"a research record's one reviewer is `research`, not `{_shown(other, 30)}`: give --reviewers research")
     for n, t in zip(names, typed):
+        if n == CHECKER and kind != "spec":
+            raise RecordError("`checker` reads only a spec's body, after its last round: give --kind spec and --body, never a commit")
         if n == RESEARCH_REVIEWER and kind != "research":
             raise RecordError("`research` reviews only research notes: give --kind research for a research check or the look at a fix")
-        if n not in REVIEWERS and n != RESEARCH_REVIEWER:
+        if n not in REVIEWERS and n not in (RESEARCH_REVIEWER, CHECKER):
             known = _BY_SPEC if kind == "spec" else "the reviewers are " + ", ".join(REVIEWERS)
             raise RecordError(f"unknown reviewer `{_shown(t, 30)}`: {known}")
-    who = (RESEARCH_REVIEWER,) if kind == "research" else tuple(r for r in REVIEWERS if r in names)
+    if CHECKER in names and set(names) != {CHECKER}:
+        raise RecordError("the one read after the last round is recorded alone: give --reviewers checker")
+    who = (RESEARCH_REVIEWER,) if kind == "research" else (CHECKER,) if CHECKER in names else tuple(r for r in REVIEWERS if r in names)
     if kind == "pass" and who != ("correctness",):
         raise RecordError("a pass is reviewed by correctness alone: give --reviewers correctness")
-    if kind == "spec" and not set(who) <= set(SPEC_REVIEWERS):
-        raise RecordError(f"{_BY_SPEC}: give --reviewers {','.join(SPEC_REVIEWERS)} (or the one that ran)")
+    if kind == "spec" and who != (CHECKER,) and not set(who) <= set(SPEC_REVIEWERS):
+        raise RecordError(f"{_BY_SPEC}: give --reviewers {','.join(SPEC_REVIEWERS)} (or the one that ran), or {CHECKER} alone")
     if result not in RESULTS:
         raise RecordError("give --clean or --not-clean: whether the round left anything to fix")
     if (diff is None) != (lines is None):
@@ -377,6 +390,8 @@ def record(*, kind, round, commit=None, reviewers, clean, body=None, diff=None, 
     names = ", ".join(n.capitalize() for n in r.reviewers)
     if r.kind == "research":
         return f"{RESEARCH_ROUNDS[r.round]} on `{r.commit[:7]}`: {r.result.replace('-', ' ')}. Reviewer: Research.\n{r.line()}\n{AGENT_MARKER}\n"
+    if r.kind == "spec" and r.reviewers == (CHECKER,):
+        return f"Spec read after round {r.round} on body `{r.body[:7]}`: {r.result.replace('-', ' ')}. Reviewer: Checker.\n{r.line()}\n{AGENT_MARKER}\n"
     if r.kind == "spec":
         what, on = f"Spec review round {r.round}", f"body `{r.body[:7]}`"
     else:
@@ -469,14 +484,22 @@ def read(comments) -> list[Record]:
     return out
 
 
-def spec_reviewed(records, body) -> bool:
-    """Whether `records` (in the order posted, oldest first) hold a clean
-    review of this spec body: the latest spec record for its `body_hash` is
-    clean. Records of other bodies, and round and pass records, don't count.
-    It doesn't judge who posted them: a caller that counts only accounts with
-    write access leaves the others out first."""
+def spec_record_for(records, body) -> Record | None:
+    """The latest spec record in `records` (in the order posted, oldest first)
+    for this spec body's `body_hash`, a checker's read included (#898), or
+    None when there is none, or the body is empty or not text. Records of
+    other bodies, and round and pass records, don't count. It doesn't judge
+    who posted them: a caller that counts only accounts with write access
+    leaves the others out first."""
     if not isinstance(body, str) or not plain_body(body):
-        return False
+        return None
     digest = body_hash(body)
     mine = [r for r in records if r.kind == "spec" and r.body == digest]
-    return bool(mine) and mine[-1].clean
+    return mine[-1] if mine else None
+
+
+def spec_reviewed(records, body) -> bool:
+    """Whether `records` hold a clean review of this spec body: its latest
+    spec record (`spec_record_for`) is clean."""
+    r = spec_record_for(records, body)
+    return r is not None and r.clean

@@ -3,6 +3,7 @@ writes a record keyed by the SHA-256 of a spec's body, `reviews.read` reads it
 back, and `reviews.spec_reviewed` says whether a body has a clean one."""
 
 import hashlib
+import re
 
 import pytest
 
@@ -394,6 +395,103 @@ def test_a_spec_record_on_a_pull_request_leaves_merge_check_as_it_was(project, c
     data["pr"]["comments"] = 1
     got, _ = check(project, capsys, data)
     assert "no_review" in [r["id"] for r in got["reasons"]]
+
+
+# The one read after the last round: `checker` (#898) ---------------------------
+
+
+@pytest.fixture
+def ready_project(tmp_path, monkeypatch):
+    root = tmp_path / "proj"
+    (root / ".claude/workflow").mkdir(parents=True)
+    (root / ".claude/workflow/profile.toml").write_text('[project]\nname = "demo"\nrepo = "acme/demo"\n')
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(root))
+    return root
+
+
+def test_checker_writes_a_spec_record_read_back_as_the_body_s_read(capsys, spec_file):
+    for result, word in (("--clean", "clean"), ("--not-clean", "not-clean")):
+        out = spec_record(capsys, spec_file(), round="3", reviewers="checker", result=result)
+        assert f"<!-- workflow:review kind=spec round=3 body={SPEC_HASH} reviewers=checker result={word} -->" in out.splitlines()
+        assert out.splitlines()[0].startswith(f"Spec read after round 3 on body `{SPEC_HASH[:7]}`: ")
+        (r,) = reviews.records_in(out)
+        assert (r.kind, r.round, r.body, r.reviewers, r.result) == ("spec", 3, SPEC_HASH, ("checker",), word)
+    # Read in any case, as the other names are.
+    assert "reviewers=checker " in spec_record(capsys, spec_file(), reviewers="Checker")
+
+
+def test_a_spec_whose_only_record_for_its_body_is_the_checkers_gets_no_note(capsys, spec_file, ready_project, tmp_path, monkeypatch):
+    import json
+
+    import fake_gh
+
+    out = spec_record(capsys, spec_file(), round="3", reviewers="checker")
+    fake_gh.install(tmp_path, monkeypatch, {"repos/acme/demo/collaborators/owner/permission": {"permission": "admin", "user": {"login": "owner"}}})
+    spec = {
+        "number": 10, "title": "Spec", "state": "open", "labels": [{"name": "spec"}], "body": SPEC,
+        "created_at": "2026-11-01T00:00:00Z",
+        "comments": [{"id": 1, "user": {"login": "owner"}, "body": out, "created_at": "2026-11-02T00:00:00Z"}],
+    }
+    ticket = {
+        "number": 11, "title": "Ticket", "state": "open", "labels": [{"name": "ready-for-agent"}],
+        "body": "Area: notes\n\n## Parent\n\n#10\n\n## Blocked by\n\nNone", "created_at": "2026-11-01T00:00:00Z", "comments": 0,
+    }
+
+    def notes(issues):
+        (ready_project / "issues.json").write_text(json.dumps(issues))
+        (ready_project / "prs.json").write_text("[]")
+        assert cli.main(["ready", "--issues", str(ready_project / "issues.json"), "--prs", str(ready_project / "prs.json"), "--json"]) == 0
+        got = json.loads(capsys.readouterr().out)
+        (v,) = [v for v in got["ready"] if v["number"] == 11]
+        return v["notes"]
+
+    assert notes([spec, ticket]) == []
+    # The same spec with no record at all is noted as unread.
+    assert notes([{**spec, "comments": []}, ticket]) == ["spec #10: no review has read its current body"]
+
+
+@pytest.mark.parametrize("kind", ["round", "pass"])
+def test_checker_is_refused_for_a_round_or_a_pass(capsys, kind):
+    for who in ("checker", "correctness,checker"):
+        code, out, err = run(capsys, "--kind", kind, "--round", "1", "--commit", SHA, "--reviewers", who, "--clean")
+        assert code != 0 and out == "" and err.startswith("workflow review-record: "), (kind, who)
+        assert "`checker` reads only a spec's body" in err and "--kind spec" in err, err
+
+
+def test_checker_is_refused_for_a_research_record(capsys):
+    code, out, err = run(capsys, "--kind", "research", "--round", "1", "--commit", SHA, "--reviewers", "checker", "--clean")
+    assert code != 0 and out == "" and "research" in err
+
+
+@pytest.mark.parametrize("who", ["spec,checker", "checker,correctness"])
+def test_checker_reads_alone(capsys, spec_file, who):
+    code, out, err = run(capsys, "--kind", "spec", "--round", "1", "--body", spec_file(), "--reviewers", who, "--clean")
+    assert code != 0 and out == ""
+    assert "the one read after the last round is recorded alone: give --reviewers checker" in err
+
+
+@pytest.mark.parametrize("who", [["--reviewers", "standards"], ["--reviewers", "spec,security"], ["--reviewers", "explorer"], []])
+def test_a_spec_records_reviewer_hint_never_mixes_checker_with_the_panel(capsys, spec_file, who):
+    code, out, err = run(capsys, "--kind", "spec", "--round", "1", "--body", spec_file(), *who, "--clean")
+    assert code != 0 and out == ""
+    assert "checker alone" in err and "correctness,checker" not in err and "correctness, checker" not in err, err
+    # Each value the hint gives is accepted as it stands.
+    for value in re.findall(r"give --reviewers ([\w,]+)", err) + ["spec,correctness", "checker"]:
+        spec_record(capsys, spec_file(), reviewers=value)
+
+
+def test_a_round_record_line_naming_checker_isnt_read():
+    line = f"<!-- workflow:review kind=round round=1 commit={SHA} reviewers=checker result=clean -->"
+    assert reviews.records_in(line) == []
+    ok = f"<!-- workflow:review kind=spec round=1 body={SPEC_HASH} reviewers=checker result=clean -->"
+    assert [r.reviewers for r in reviews.records_in(ok)] == [("checker",)]
+
+
+def test_the_help_says_a_spec_record_takes_checker(capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["review-record", "--help"])
+    out = " ".join(capsys.readouterr().out.split())
+    assert "checker" in out and "the one read after the last round" in out
 
 
 # The docs ------------------------------------------------------------------
