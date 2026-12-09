@@ -449,6 +449,15 @@ def test_the_conductors_kick_off_lists_tickets_of_unreviewed_specs():
     assert "whose `## Parent` names it" in unreviewed
 
 
+def test_the_shared_utc_day_reader_is_listed_on_its_page():
+    # The overview's "Reuse, not copies": both cutoffs read a day through one helper, listed in its page.
+    page = _read("docs/architecture/scripts--workflow.md")
+    helpers = page.split("\n## Helpers\n", 1)[1].split("\n## ", 1)[0]
+    item = re.search(r"^- `_utc_day`: in `issues\.py`.*$", helpers, re.M)
+    assert item, "no `_utc_day` item under ## Helpers"
+    assert "`_created_on`" in item.group(0) and "`_posted_since`" in item.group(0)
+
+
 def test_the_changelog_notes_it_and_version_is_not_bumped():
     notes = since_0110()
     assert "#234" in notes and "has no clean review: check it before building" in notes
