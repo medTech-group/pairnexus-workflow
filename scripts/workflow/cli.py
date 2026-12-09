@@ -2680,7 +2680,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--commit", action="append", help="the full SHA of the head the hand-off covers (`git rev-parse HEAD`)")
     s.add_argument("--round", action="append", help="the review rounds so far (0 for none)")
     s.add_argument("--passes", action="append", help="the Correctness passes so far (0 for none)")
-    s.add_argument("--record", action="append", metavar="FILE", help="the last review's record as posted (its record.md, a rule=2 one), from the first round on: its findings marked blocks are the open ones, a security finding shown by its area only")
+    s.add_argument("--record", action="append", metavar="FILE", help="the last review's record as posted (its record.md, a rule=2 one), from the first round on: its findings that block are the open ones (those marked blocks, and a security problem the change adds marked a ticket to fix it), a security finding shown by its area only")
     s.add_argument("--tickets", action="append", metavar="N,N", help="the tickets filed so far, comma-separated (the record's own are added)")
     s.set_defaults(fn=cmd_hand_off)
 

@@ -73,6 +73,7 @@ A small page: only the lines changes have written so far. The rest of the folder
 ## Rules
 
 - `findings.py`: a finding marked `ticket` names why in `floor` (`security`, `safety`, `data`, `test`, `reuse` or `late`), and `known` marks a note below the floor for "Known defects" (#900). Both, like `reproducer`, are the file's alone: the checks that only the file can make live in `_finding` and `_floor`, and `checked`, which the record's reader shares, never sees them, so a record's lines read as before.
+- `findings.py`: what holds the merge is `Finding.blocks`: a finding marked `blocks`, or a security problem the change adds (`security: change`) marked `ticket`, which takes the floor `security` (`_floor`), carries no `issue` (`checked`, so the reader refuses one too) and is fixed in the pull request (#923). `Findings.clean`, so a record's result and `merge-check`, and the hand-off's open blocking findings read it, never `mark` alone.
 
 - `fallback.sh`: the guard's fallback without Python reads the profile only through `PROFILE_TOML`, set once, which reads it only when it is a file, else as an empty profile, as `_open_file` does for the old-Python path; a new read of the profile there goes through `PROFILE_TOML` too (#859).
 
