@@ -767,7 +767,8 @@ def test_a_security_change_ticket_with_an_issue_is_refused_in_one_line_naming_it
     err = refused(capsys, tmp_path, [{"mark": "note", "mechanism": "a"}, entry])
     assert len(err.strip().splitlines()) == 1, err
     assert "finding 2" in err and "`issue`" in err and "never filed" in err
-    assert "SECRET-DETAIL" not in err and "sign-in" not in err and "415" not in err
+    said = err.split("findings.json", 1)[1]  # past the file's path, which may hold any digits
+    assert "SECRET-DETAIL" not in said and "sign-in" not in said and "415" not in said
 
 
 @pytest.mark.parametrize("reproducer", [None, "", "  "])
