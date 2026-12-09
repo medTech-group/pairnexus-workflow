@@ -1,7 +1,13 @@
 """#234: `workflow ready` notes a ticket whose parent spec has no clean review
 for its current body, and `next`, `start` and the conductor's kick-off show
 it. Through `cli.main`, fed issue JSON and the fake `gh` (#232's seam 2), and
-the kit's text (seam 3)."""
+the kit's text (seam 3).
+
+#898 splits it in two: "no review has read its current body" for a spec whose
+current body has no record from an account with write access, and today's
+"has no clean review" only for a not-clean record posted before the second
+cutoff (`SPEC_FINDINGS_SINCE`). A not-clean record from on or after it gives
+no note: its open findings hold their tickets (`needs-info`) instead."""
 
 import json
 import re
@@ -13,17 +19,23 @@ import fake_gh
 from changelog_notes import since_0110
 from conftest import KIT
 from workflow import cli
-from workflow.issues import SPEC_REVIEW_SINCE
+from workflow.issues import SPEC_FINDINGS_SINCE, SPEC_REVIEW_SINCE
 from workflow.reviews import record
 
 SPEC_BODY = "## Problem Statement\r\n\r\nThe notes list shows the oldest note first.\r\n"
 NOTE = "spec #10 has no clean review: check it before building"
+UNREAD_BODY = "spec #10: no review has read its current body"
 UNREAD = "spec #10: couldn't read its reviews"
 PERM = "repos/acme/demo/collaborators/{}/permission"
 
 
 def _day(offset: int) -> str:
     return (SPEC_REVIEW_SINCE + timedelta(days=offset)).isoformat()
+
+
+def _posted(offset: int, time: str = "10:00:00Z") -> str:
+    """A comment's time, `offset` days from the second cutoff (#898)."""
+    return f"{(SPEC_FINDINGS_SINCE + timedelta(days=offset)).isoformat()}T{time}"
 
 
 def spec(number=10, created=None, body=SPEC_BODY, comments=None, **kw) -> dict:
@@ -103,7 +115,7 @@ def test_a_post_cutoff_spec_with_no_record_notes_its_ticket_which_stays_ready(pr
     gh = owner_can_write(tmp_path, monkeypatch)
     v = run_ready(project, capsys, [spec(), ticket()])
     assert v[11]["ready"] is True and v[11]["reasons"] == []
-    assert v[11]["notes"] == [NOTE]
+    assert v[11]["notes"] == [UNREAD_BODY]
     assert routes_asked(gh) == []  # comments carried, and no record to ask about
 
 
@@ -122,7 +134,7 @@ def test_a_cloud_sessions_footer_on_the_published_body_gives_no_note(project, ca
     assert v[11]["ready"] is True and v[11]["notes"] == []
     # Another change beside it still gives the note.
     edited = published.replace("oldest", "newest")
-    assert run_ready(project, capsys, [spec(body=edited, comments=[comment(spec_record(body=SPEC_BODY))]), ticket()])[11]["notes"] == [NOTE]
+    assert run_ready(project, capsys, [spec(body=edited, comments=[comment(spec_record(body=SPEC_BODY))]), ticket()])[11]["notes"] == [UNREAD_BODY]
 
 
 def test_only_a_not_clean_record_gives_the_note(project, capsys, tmp_path, monkeypatch):
@@ -144,20 +156,20 @@ def test_a_clean_record_for_an_older_body_gives_the_note(project, capsys, tmp_pa
     owner_can_write(tmp_path, monkeypatch)
     old = comment(spec_record(body="## Problem Statement\n\nAn earlier draft.\n"))
     v = run_ready(project, capsys, [spec(comments=[old]), ticket()])
-    assert v[11]["notes"] == [NOTE]
+    assert v[11]["notes"] == [UNREAD_BODY]
 
 
 def test_a_clean_record_from_an_account_without_write_access_gives_the_note(project, capsys, tmp_path, monkeypatch):
     gh = owner_can_write(tmp_path, monkeypatch)
     v = run_ready(project, capsys, [spec(comments=[comment(spec_record(), login="visitor")]), ticket()])
-    assert v[11]["notes"] == [NOTE]
+    assert v[11]["notes"] == [UNREAD_BODY]
     assert routes_asked(gh) == [PERM.format("visitor")]
 
 
 def test_an_account_github_doesnt_know_counts_as_without_write_access(project, capsys, tmp_path, monkeypatch):
     owner_can_write(tmp_path, monkeypatch)  # no route for "stranger": gh answers 404
     v = run_ready(project, capsys, [spec(comments=[comment(spec_record(), login="stranger")]), ticket()])
-    assert v[11]["notes"] == [NOTE]
+    assert v[11]["notes"] == [UNREAD_BODY]
 
 
 def test_a_writers_clean_record_counts_beside_a_visitors_later_one(project, capsys, tmp_path, monkeypatch):
@@ -191,7 +203,7 @@ def test_the_sub_issue_link_names_the_parent_too(project, capsys, tmp_path, monk
         ticket(13, section="", parent_issue_url="https://api.github.com/repos/other/lib/issues/10"),
     ]
     v = run_ready(project, capsys, issues)
-    assert v[11]["notes"] == [NOTE] and v[12]["notes"] == [NOTE]
+    assert v[11]["notes"] == [UNREAD_BODY] and v[12]["notes"] == [UNREAD_BODY]
     assert v[13]["notes"] == []  # another repository's #10 isn't this spec
 
 
@@ -200,6 +212,98 @@ def test_the_note_never_changes_readiness_and_a_waiting_ticket_gets_none(project
     v = run_ready(project, capsys, [spec(comments=2), ticket(labels=("ready-for-agent", "needs-human"))])
     assert v[11]["ready"] is False and v[11]["notes"] == []
     assert routes_asked(gh) == []  # not fetched for a ticket that isn't ready
+
+
+# ---------- the two notes (#898) ----------
+
+
+def test_a_not_clean_record_from_on_or_after_the_second_cutoff_gives_no_note(project, capsys, tmp_path, monkeypatch):
+    owner_can_write(tmp_path, monkeypatch)
+    for at in (_posted(0, "00:00:00Z"), _posted(3)):
+        v = run_ready(project, capsys, [spec(comments=[comment(spec_record(clean=False), at=at)]), ticket()])
+        assert v[11]["ready"] is True and v[11]["reasons"] == [] and v[11]["notes"] == [], at
+
+
+def test_the_second_cutoff_day_is_read_in_utc(project, capsys, tmp_path, monkeypatch):
+    owner_can_write(tmp_path, monkeypatch)
+    # 02:00 at +05:00 on the cutoff day is the day before in UTC; 22:00 at -05:00 the day before is the cutoff day.
+    before = comment(spec_record(clean=False), at=_posted(0, "02:00:00+05:00"))
+    on = comment(spec_record(clean=False), at=_posted(-1, "22:00:00-05:00"))
+    assert run_ready(project, capsys, [spec(comments=[before]), ticket()])[11]["notes"] == [NOTE]
+    assert run_ready(project, capsys, [spec(comments=[on]), ticket()])[11]["notes"] == []
+
+
+def test_a_not_clean_record_from_before_the_second_cutoff_keeps_todays_note(project, capsys, tmp_path, monkeypatch):
+    owner_can_write(tmp_path, monkeypatch)
+    old = comment(spec_record(clean=False), cid=1, at=_posted(-1, "23:59:59Z"))
+    v = run_ready(project, capsys, [spec(comments=[old]), ticket()])
+    assert v[11]["ready"] is True and v[11]["notes"] == [NOTE]
+    # A later record for the same body, clean or not, posted on or after it lifts the note:
+    # the one round under the new rule.
+    for clean in (True, False):
+        new = comment(spec_record(clean=clean, round=4), cid=2, at=_posted(1))
+        assert run_ready(project, capsys, [spec(comments=[old, new]), ticket()])[11]["notes"] == [], clean
+    # A later one from before the cutoff doesn't.
+    still_old = comment(spec_record(clean=False, round=4), cid=2, at=_posted(-1, "23:59:59Z"))
+    assert run_ready(project, capsys, [spec(comments=[old, still_old]), ticket()])[11]["notes"] == [NOTE]
+
+
+def test_a_not_clean_record_whose_time_cant_be_read_keeps_todays_note(project, capsys, tmp_path, monkeypatch):
+    owner_can_write(tmp_path, monkeypatch)
+    for at in (None, "", "yesterday"):
+        c = comment(spec_record(clean=False), at=at)
+        assert run_ready(project, capsys, [spec(comments=[c]), ticket()])[11]["notes"] == [NOTE], at
+
+
+def test_a_spec_whose_current_body_has_no_record_says_no_review_has_read_it(project, capsys, tmp_path, monkeypatch):
+    owner_can_write(tmp_path, monkeypatch)
+    never = run_ready(project, capsys, [spec(), ticket()])
+    assert never[11]["ready"] is True and never[11]["reasons"] == [] and never[11]["notes"] == [UNREAD_BODY]
+    # Edited since its records: they are for another body, clean or not, old or new.
+    for clean, at in ((True, _posted(1)), (False, _posted(1)), (False, _posted(-5))):
+        older = comment(spec_record(clean=clean, body="## Problem Statement\n\nAn earlier draft.\n"), at=at)
+        v = run_ready(project, capsys, [spec(comments=[older]), ticket()])
+        assert v[11]["ready"] is True and v[11]["notes"] == [UNREAD_BODY], (clean, at)
+
+
+def test_a_record_for_the_current_body_from_an_account_without_write_access_doesnt_count(project, capsys, tmp_path, monkeypatch):
+    owner_can_write(tmp_path, monkeypatch)
+    for clean, at in ((True, _posted(1)), (False, _posted(1)), (False, _posted(-1))):
+        theirs = comment(spec_record(clean=clean), login="visitor", at=at)
+        v = run_ready(project, capsys, [spec(comments=[theirs]), ticket()])
+        assert v[11]["ready"] is True and v[11]["notes"] == [UNREAD_BODY], (clean, at)
+    # Beside a writer's old not-clean record, a visitor's new one doesn't lift today's note.
+    mine = comment(spec_record(clean=False), cid=1, at=_posted(-1))
+    theirs = comment(spec_record(round=4), login="visitor", cid=2, at=_posted(1))
+    assert run_ready(project, capsys, [spec(comments=[mine, theirs]), ticket()])[11]["notes"] == [NOTE]
+
+
+def test_old_specs_and_unreadable_comments_are_as_before(project, capsys, tmp_path, monkeypatch):
+    owner_can_write(tmp_path, monkeypatch, {"repos/acme/demo/issues/10/comments": fake_gh.reply(exit=1, stderr="gh: Server Error (HTTP 500)")})
+    old = run_ready(project, capsys, [spec(created=f"{_day(-1)}T12:00:00Z"), ticket()])
+    assert old[11]["notes"] == []
+    unread = run_ready(project, capsys, [spec(comments=2), ticket()])
+    assert len(unread[11]["notes"]) == 1 and unread[11]["notes"][0].startswith(UNREAD)
+
+
+def test_a_ticket_held_by_the_planning_review_isnt_ready_and_status_lists_it_waiting(project, capsys, tmp_path, monkeypatch):
+    owner_can_write(tmp_path, monkeypatch)
+    section = (
+        "## Parent\n\n#10 (newest note first)\n\n## Planning review\n\n"
+        "Held back by spec #10's planning review: settled through `/start`, not by triage\n\n"
+        "- Open: a contradiction with ADR 0002 about the notes' order, touching criterion 2.\n"
+    )
+    held = ticket(12, section=section, labels=("needs-info",))
+    issues = [spec(comments=[comment(spec_record(clean=False), at=_posted(1))]), ticket(), held]
+    v = run_ready(project, capsys, issues)
+    assert 12 not in v  # not listed as ready, nor as blocked
+    assert v[11]["ready"] is True and v[11]["notes"] == []  # the spec's other tickets may be built
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("WORKFLOW_UPDATE_CHECK", "off")
+    assert cli.main(["status", "--issues", str(project / "issues.json"), "--prs", str(project / "prs.json"), "--json"]) == 0
+    st = json.loads(capsys.readouterr().out)
+    waiting = {i["number"]: i for i in st["waiting"]}
+    assert 12 in waiting and "needs-info" in waiting[12]["detail"]
 
 
 # ---------- where the comments come from ----------
@@ -222,7 +326,7 @@ def test_without_them_they_are_fetched_through_gh_once_per_spec(project, capsys,
 def test_a_spec_with_no_comments_is_not_fetched(project, capsys, tmp_path, monkeypatch):
     gh = owner_can_write(tmp_path, monkeypatch)
     v = run_ready(project, capsys, [spec(comments=0), ticket()])
-    assert v[11]["notes"] == [NOTE]
+    assert v[11]["notes"] == [UNREAD_BODY]
     assert routes_asked(gh) == []
 
 
@@ -234,7 +338,7 @@ def test_only_parent_specs_of_ready_tickets_are_fetched(project, capsys, tmp_pat
     gh = owner_can_write(tmp_path, monkeypatch, routes)
     issues = [spec(comments=1), spec(20, comments=1), ticket(), ticket(21, section="## Parent\n\n#20", labels=("ready-for-agent", "owner-task"))]
     v = run_ready(project, capsys, issues)
-    assert v[11]["notes"] == [NOTE] and v[21]["notes"] == []
+    assert v[11]["notes"] == [UNREAD_BODY] and v[21]["notes"] == []
     assert routes_asked(gh) == ["repos/acme/demo/issues/10/comments"]
 
 
@@ -242,7 +346,7 @@ def test_only_fetches_for_the_tickets_asked_about(project, capsys, tmp_path, mon
     gh = owner_can_write(tmp_path, monkeypatch, {"repos/acme/demo/issues/20/comments": fake_gh.pages([])})
     issues = [spec(comments=1), spec(20, comments=1), ticket(), ticket(21, section="## Parent\n\n#20")]
     v = run_ready(project, capsys, issues, "--only", "21")
-    assert set(v) == {21} and v[21]["notes"] == ["spec #20 has no clean review: check it before building"]
+    assert set(v) == {21} and v[21]["notes"] == ["spec #20: no review has read its current body"]
     assert routes_asked(gh) == ["repos/acme/demo/issues/20/comments"]
 
 
@@ -252,7 +356,7 @@ def test_permissions_given_as_a_file_need_no_gh(project, capsys, tmp_path, monke
     issues = [spec(comments=[comment(spec_record())]), ticket()]
     assert run_ready(project, capsys, issues, "--permissions", str(project / "perms.json"))[11]["notes"] == []
     issues = [spec(comments=[comment(spec_record(), login="visitor")]), ticket()]
-    assert run_ready(project, capsys, issues, "--permissions", str(project / "perms.json"))[11]["notes"] == [NOTE]
+    assert run_ready(project, capsys, issues, "--permissions", str(project / "perms.json"))[11]["notes"] == [UNREAD_BODY]
 
 
 # ---------- what can't be read ----------
@@ -297,7 +401,7 @@ def test_a_proxy_that_refuses_the_route_gives_the_tokens_own_permission(project,
     fake_gh.install(tmp_path, monkeypatch, routes)
     assert run_ready(project, capsys, [spec(comments=[comment(spec_record())]), ticket()])[11]["notes"] == []
     v = run_ready(project, capsys, [spec(comments=[comment(spec_record(), login="visitor")]), ticket()])
-    assert v[11]["notes"] == [NOTE]  # anyone else's can't be shown: no write access
+    assert v[11]["notes"] == [UNREAD_BODY]  # anyone else's can't be shown: no write access
 
 
 def test_the_text_output_shows_the_note(project, capsys, tmp_path, monkeypatch):
@@ -306,7 +410,7 @@ def test_the_text_output_shows_the_note(project, capsys, tmp_path, monkeypatch):
     (project / "prs.json").write_text("[]")
     assert cli.main(["ready", "--issues", str(project / "issues.json"), "--prs", str(project / "prs.json")]) == 0
     out = capsys.readouterr().out
-    assert "READY #11 [notes]" in out and f"note: {NOTE}" in out
+    assert "READY #11 [notes]" in out and f"note: {UNREAD_BODY}" in out
 
 
 # ---------- the kit's text ----------
@@ -361,17 +465,17 @@ def test_a_spec_with_no_readable_creation_date_counts_as_new(project, capsys, tm
     for created in (None, "yesterday"):
         s = spec()
         s.pop("created_at") if created is None else s.update(created_at=created)
-        assert run_ready(project, capsys, [s, ticket()])[11]["notes"] == [NOTE]
+        assert run_ready(project, capsys, [s, ticket()])[11]["notes"] == [UNREAD_BODY]
     # A date at the calendar's edge, which GitHub never gives: no traceback.
     v = run_ready(project, capsys, [spec(created="0001-01-01T00:00:00+14:00"), ticket()])
-    assert v[11]["ready"] is True and v[11]["notes"] == [NOTE]
+    assert v[11]["ready"] is True and v[11]["notes"] == [UNREAD_BODY]
 
 
 def test_a_spec_body_that_isnt_text_is_noted_not_a_traceback(project, capsys, tmp_path, monkeypatch):
     owner_can_write(tmp_path, monkeypatch)
     for body in (None, 12345, ["a"]):
         v = run_ready(project, capsys, [spec(body=body, comments=[comment(spec_record())]), ticket()])
-        assert v[11]["ready"] is True and v[11]["notes"] == [NOTE]
+        assert v[11]["ready"] is True and v[11]["notes"] == [UNREAD_BODY]
 
 
 def test_each_login_is_looked_up_once_across_specs(project, capsys, tmp_path, monkeypatch):
@@ -421,7 +525,7 @@ def test_without_a_profile_both_sub_issue_links_agree(project, capsys, tmp_path,
         ticket(12, section="", parent_issue_url="https://api.github.com/repos/acme/demo/issues/10"),
     ]
     v = run_ready(project, capsys, issues)
-    assert v[11]["notes"] == [NOTE] and v[12]["notes"] == [NOTE]
+    assert v[11]["notes"] == [UNREAD_BODY] and v[12]["notes"] == [UNREAD_BODY]
     notes = run_ready(project, capsys, [spec(comments=1), ticket()])[11]["notes"]
     assert len(notes) == 1 and notes[0].startswith(UNREAD) and "project.repo" in notes[0]
 
@@ -480,7 +584,7 @@ def test_a_refusing_proxy_reads_the_tokens_own_permission_once_per_run(project, 
     gh = fake_gh.install(tmp_path, monkeypatch, routes)
     issues = [spec(comments=[comment(spec_record())]), spec(20, comments=[comment(spec_record(), login="alice")]), ticket(), ticket(21, section="## Parent\n\n#20")]
     v = run_ready(project, capsys, issues)
-    assert v[11]["notes"] == [] and v[21]["notes"] == ["spec #20 has no clean review: check it before building"]
+    assert v[11]["notes"] == [] and v[21]["notes"] == ["spec #20: no review has read its current body"]
     assert routes_asked(gh) == [PERM.format("owner"), "user", "repos/acme/demo", PERM.format("alice")]
 
 
@@ -509,7 +613,7 @@ def test_the_permissions_file_is_read_once_as_merge_check_reads_it(project, caps
     (project / "perms.json").write_text("﻿" + pages, encoding="utf-8")  # two pages in a row, with a byte order mark
     issues = [spec(comments=[comment(spec_record())]), spec(20, comments=[comment(spec_record(), login="alice")]), ticket(), ticket(21, section="## Parent\n\n#20")]
     v = run_ready(project, capsys, issues, "--permissions", str(project / "perms.json"))
-    assert v[11]["notes"] == [] and v[21]["notes"] == ["spec #20 has no clean review: check it before building"]
+    assert v[11]["notes"] == [] and v[21]["notes"] == ["spec #20: no review has read its current body"]
     assert reads == [1]
 
 
@@ -527,7 +631,7 @@ def test_the_cutoff_day_is_read_in_utc(project, capsys, tmp_path, monkeypatch):
     owner_can_write(tmp_path, monkeypatch)
     # 02:00 at +05:00 on the cutoff day is the day before in UTC; 22:00 at -05:00 the day before is the cutoff day.
     assert run_ready(project, capsys, [spec(created=f"{_day(0)}T02:00:00+05:00"), ticket()])[11]["notes"] == []
-    assert run_ready(project, capsys, [spec(created=f"{_day(-1)}T22:00:00-05:00"), ticket()])[11]["notes"] == [NOTE]
+    assert run_ready(project, capsys, [spec(created=f"{_day(-1)}T22:00:00-05:00"), ticket()])[11]["notes"] == [UNREAD_BODY]
 
 
 def test_permissions_on_standard_input_already_read_say_so(project, capsys, tmp_path, monkeypatch):
