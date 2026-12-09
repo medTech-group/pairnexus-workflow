@@ -867,15 +867,20 @@ def parent_of(issue: dict, repo: str | None = None) -> int | None:
     return None
 
 
-def _created_on(issue: dict) -> date | None:
-    """The day an issue was created, in UTC, or None when it can't be read."""
+def _utc_day(value) -> date | None:
+    """The day of a GitHub timestamp, in UTC, or None when it can't be read."""
     from .merge import _time
 
-    t = _time(issue.get("created_at") or issue.get("createdAt"))
+    t = _time(value)
     try:
         return t.astimezone(timezone.utc).date() if t else None
     except OverflowError:  # a date at the edge of the calendar, which GitHub never gives
         return None
+
+
+def _created_on(issue: dict) -> date | None:
+    """The day an issue was created, in UTC, or None when it can't be read."""
+    return _utc_day(issue.get("created_at") or issue.get("createdAt"))
 
 
 def parent_spec(issue: dict, by_num: dict[int, dict], repo: str | None = None, since: date = SPEC_REVIEW_SINCE) -> dict | None:
@@ -906,13 +911,8 @@ def _posted_since(r, since: date) -> bool:
     """The record's comment was posted on or after `since`, in UTC. A time
     that can't be read counts as before it: the note stays, as a note costs a
     question."""
-    from .merge import _time
-
-    t = _time(r.created_at)
-    try:
-        return t is not None and t.astimezone(timezone.utc).date() >= since
-    except OverflowError:  # a date at the edge of the calendar, which GitHub never gives
-        return False
+    day = _utc_day(r.created_at)
+    return day is not None and day >= since
 
 
 def _spec_note(
