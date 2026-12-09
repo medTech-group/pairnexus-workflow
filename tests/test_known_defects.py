@@ -245,6 +245,19 @@ def test_a_security_fix_in_the_run_report():
     assert "carrying the agents' marker" in known
 
 
+def test_the_run_report_finds_known_defects_as_build_ticket_does_and_counts_a_copy_by_its_first_time():
+    gather = _flatten(_between(_read(REPORT), "## Gather the record", "## Its sections"))
+    known = _between(gather, '**"Known defects":**', "- **")
+    assert "**Finding it**" in known and "the lower number" in known
+    # A copy says where it came from and when it was first posted, in the same words each time.
+    copied = '"Copied from #<n>, posted <time>."'
+    assert copied in _flatten(_lead(_known(), "Two of them:"))
+    follow = _flatten(_between(_read(REPORT), "**Follow-ups.**", "8. **"))
+    assert copied in follow
+    # A defect found before the run and copied across during it isn't what the run added.
+    assert "by the time it gives" in follow
+
+
 def test_the_flow_says_what_a_reviews_findings_become():
     step = _flatten(_between(_read(FLOW), "**What blocks.**", "\n   - **The fixer.**"))
     assert "above the floor" in step
