@@ -61,16 +61,31 @@ def test_round_1_reads_the_whole_document():
 
 BEFORE = "<the round before's spec.md>"
 AFTER = "<this round's spec.md>"
+SCRATCH = "/tmp/review-<issue>-spec-r<n>/"
 
 
-def _since_md(scratch, before, after) -> subprocess.CompletedProcess:
-    """§8's `since.md` recipe as written, run through bash in `scratch` on two spec files."""
+def _since_md(scratch, before, after, cwd) -> subprocess.CompletedProcess:
+    """§8's `since.md` recipe as written, its scratch directory filled in as `scratch`,
+    run through bash in `cwd` (where the session's shell is, never the scratch directory)
+    on two spec files."""
     found = re.findall(r"`(diff -U3 -F [^`]*)`", _since_input())
     assert len(found) == 1, "one `since.md` recipe"
     recipe = found[0]
     assert BEFORE in recipe and AFTER in recipe
-    command = recipe.replace(BEFORE, shlex.quote(str(before))).replace(AFTER, shlex.quote(str(after)))
-    return subprocess.run(["bash", "-c", command], cwd=scratch, capture_output=True, text=True)
+    command = (
+        recipe.replace(BEFORE, shlex.quote(str(before)))
+        .replace(AFTER, shlex.quote(str(after)))
+        .replace(SCRATCH, shlex.quote(f"{scratch}/"))
+    )
+    return subprocess.run(["bash", "-c", command], cwd=cwd, capture_output=True, text=True)
+
+
+def _rounds(tmp_path):
+    """Round 1's and round 2's scratch directories, and the repository's root, apart."""
+    r1, r2, root = tmp_path / "spec-r1", tmp_path / "spec-r2", tmp_path / "root"
+    for d in (r1, r2, root):
+        d.mkdir()
+    return r1, r2, root
 
 
 SPEC = (
@@ -81,11 +96,14 @@ SPEC = (
 
 
 def test_since_md_holds_each_change_under_the_heading_it_sits_in(tmp_path):
-    before, after = tmp_path / "r1-spec.md", tmp_path / "r2-spec.md"
+    r1, r2, root = _rounds(tmp_path)
+    before, after = r1 / "spec.md", r2 / "spec.md"
     before.write_text(SPEC, encoding="utf-8")
     after.write_text(SPEC.replace("Sent by email.", "Sent by text message."), encoding="utf-8")
-    _since_md(tmp_path, before, after)
-    since = (tmp_path / "since.md").read_text(encoding="utf-8")
+    _since_md(r2, before, after, cwd=root)
+    # Written in this round's scratch directory, wherever the shell runs it from.
+    assert list(root.iterdir()) == []
+    since = (r2 / "since.md").read_text(encoding="utf-8")
     # diff exits 1 when they differ, and the recipe keeps since.md then.
     hunks = [line for line in since.splitlines() if line.startswith("@@")]
     assert len(hunks) == 1 and hunks[0].endswith("@@ ## What to build"), hunks
@@ -95,13 +113,15 @@ def test_since_md_holds_each_change_under_the_heading_it_sits_in(tmp_path):
 def test_since_md_is_never_left_empty_or_from_a_failed_run(tmp_path):
     """The same body twice (diff exits 0), or a file gone (diff exits 2): no `since.md`,
     so the round reads the whole document, as round 1 does."""
-    before, after = tmp_path / "r1-spec.md", tmp_path / "r2-spec.md"
+    r1, r2, root = _rounds(tmp_path)
+    before, after = r1 / "spec.md", r2 / "spec.md"
     before.write_text(SPEC, encoding="utf-8")
     after.write_text(SPEC, encoding="utf-8")
-    _since_md(tmp_path, before, after)
-    assert not (tmp_path / "since.md").exists()
-    _since_md(tmp_path, tmp_path / "gone-spec.md", after)
-    assert not (tmp_path / "since.md").exists()
+    _since_md(r2, before, after, cwd=root)
+    assert not (r2 / "since.md").exists()
+    _since_md(r2, r1 / "gone.md", after, cwd=root)
+    assert not (r2 / "since.md").exists()
+    assert list(root.iterdir()) == []
     since = _since_input()
     assert "any other exit (the same text, or a failure) leaves none" in since
 
