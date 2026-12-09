@@ -5,10 +5,18 @@ conductor, the charter page, the run report and the flow, by bold lead and key
 phrase as `tests/test_review_floor.py` reads `review-panel` §10: each test
 checks what a part says, not its exact wording."""
 
+import json
 import re
+import shutil
+import subprocess
+
+import pytest
 
 from changelog_notes import entry
+from conftest import git
 from test_planning_six_kinds import _between, _flatten, _lead, _read
+from workflow.guard import decide
+from workflow.profile import load
 
 BUILD = "skills/build-ticket/SKILL.md"
 CONDUCTOR = "skills/conductor/SKILL.md"
@@ -93,6 +101,46 @@ def test_it_is_found_by_its_marker_among_the_open_issues_from_an_account_with_wr
     assert "never by its title" in found
     # The permission it reads, so a person's issue copying the marker never counts.
     assert "collaborators/<login>/permission" in found
+
+
+def _finding_listing() -> str:
+    """The command in **Finding it:** that lists the open issues holding the line."""
+    return _lead(_known(), "Finding it:").split("```\n", 2)[1].strip()
+
+
+def test_finding_it_has_its_own_listing_of_the_open_issues():
+    # Not "This ticket's own fix tickets"'s listing: that one prints only a fix-ticket line.
+    assert _finding_listing().startswith("gh api 'repos/<repo>/issues?state=open&per_page=100' --paginate --jq '")
+    assert "workflow:fix-ticket" not in _finding_listing()
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="jq isn't installed")
+def test_the_finding_listing_prints_each_issue_holding_the_line(tmp_path):
+    jq = _finding_listing().split("--jq '", 1)[1].rsplit("'", 1)[0]
+    issues = [
+        {"number": 50, "title": "Known defects", "user": {"login": "owner"},
+         "body": f"Lesser defects.\n{MARKER}\n<!-- workflow:agent -->"},
+        {"number": 51, "title": "Known defects", "user": {"login": "owner"}, "body": "No line here."},
+        {"number": 52, "title": "Renamed", "user": {"login": "owner"}, "body": f"Edited on the web.\r\n{MARKER}\r\n"},
+        {"number": 53, "title": "Someone's copy", "user": {"login": "someone"}, "body": MARKER},
+        # A ticket quoting the line inside its text isn't it.
+        {"number": 54, "title": "A ticket about it", "user": {"login": "owner"},
+         "body": f"Its body ends with `{MARKER}`.\n<!-- workflow:agent -->"},
+        {"number": 55, "title": "a pull request", "pull_request": {}, "user": {"login": "owner"}, "body": MARKER},
+        {"number": 56, "title": "No body", "user": {"login": "owner"}, "body": None},
+    ]
+    (tmp_path / "page.json").write_text(json.dumps(issues))
+    out = subprocess.run(["jq", "-r", jq, str(tmp_path / "page.json")], capture_output=True, text=True, check=True).stdout
+    # The author is listed, for the write-access check that follows.
+    assert out.splitlines() == ["#50 owner", "#52 owner", "#53 someone"]
+
+
+def test_the_guard_lets_the_finding_listing_through_in_a_ticket_session(repo):
+    branch = "claude/build-87"
+    git(repo, "checkout", "-qb", branch)
+    cmd = _finding_listing().replace("<repo>", "acme/demo")
+    d = decide({"tool_name": "Bash", "tool_input": {"command": cmd}}, load(repo), "ticket", repo, branch)
+    assert d.action == "allow", d.reason
 
 
 def test_it_is_filed_when_there_is_none_with_its_title_and_marker():

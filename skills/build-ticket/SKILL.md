@@ -160,7 +160,13 @@ In the findings table, a finding filed or found as above has the outcome "Filed 
 
 Under the rule, "Known defects" is the project's one open issue for the defects reviews find outside their changes and file no ticket for: each finding marked a note with `known: true` (below the floor: `review-panel` §10, **The floor**), and each finding a ticket a review filed doesn't file (**No chain**, above). Add them after each review, once its findings file is written and before its record, as tickets are filed:
 - **The comment:** one comment for each defect, never an edit of its body, so two sessions at once never overwrite each other: what is wrong, in plain words; the file; and the pull request and review that found it ("found by review 2 of #<PR>"), ending with the agents' marker.
-- **Finding it:** among the open issues, listed as for "This ticket's own fix tickets" (above), the ones whose body holds the line `<!-- workflow:known-defects -->`, filed by an account with write access (`gh api repos/<repo>/collaborators/<login>/permission --jq .permission` gives `admin`, `maintain` or `write`). It is found by that line, never by its title, so renaming it is safe.
+- **Finding it:** list the open issues whose body holds the line `<!-- workflow:known-defects -->` on a line of its own, with their authors, rather than searching:
+
+  ```
+  gh api 'repos/<repo>/issues?state=open&per_page=100' --paginate --jq '.[] | select(.pull_request == null) | select(any((.body // "") | splits("\r?\n"); . == "<!-- workflow:known-defects -->")) | "#\(.number) \(.user.login)"'
+  ```
+
+  Of those, only the ones filed by an account with write access count (`gh api repos/<repo>/collaborators/<login>/permission --jq .permission` gives `admin`, `maintain` or `write`). It is found by that line, never by its title, so renaming it is safe.
 - **Filing it:** when there is none, file it, titled "Known defects", never `ready-for-agent` or any other label that starts a build: a body saying in plain words that it lists, one comment each, lesser defects reviews found outside their changes, to fix when the owner chooses. The body ends with the line `<!-- workflow:known-defects -->`, then the agents' marker, as a ticket's machine line does.
 - **Two of them:** when more than one is found, the one with the lower number stands: comment on that one. Close each other one (as not planned) once its comments are copied across, each as a comment on the one that stands naming where it came from, with a last comment naming the one that stands ("Moved to #<n>").
 - **What never goes on it:** sensitive data (`profile.md`'s list), and a security or safety finding's details. A finding with `security: main` goes the owner's way (above), and one with `security: change` is fixed in this pull request, whatever their marks: neither is ever listed there.
