@@ -135,6 +135,15 @@ def _flow() -> str:
     return _read("docs/flow.md")
 
 
+def test_flow_2_names_the_protected_paths_as_flow_5_does():
+    """The room #897's words take in §1 and §2 (the hook's first flow context) is never
+    made by renaming a thing: §2 item 4 lists the protected paths in §5's words."""
+    flow = _flatten(_flow())
+    item_4 = _between(flow, "4. **A change to a protected path**", " 5. **A ticket that fixes")
+    assert "the kit, CI config, CODEOWNERS, secrets files)" in item_4
+    assert "- protected paths: the kit, CI config, CODEOWNERS, secrets files;" in flow
+
+
 def test_flow_2_says_an_edit_reads_as_unreviewed_until_its_one_round():
     s2 = _flatten(_between(_flow(), "\n## 2. ", "\n**Checklist:**"))
     assert "an edit after the review makes the spec read as unreviewed until its one round" in s2
