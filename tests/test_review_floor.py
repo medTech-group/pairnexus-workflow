@@ -97,6 +97,16 @@ def test_a_security_problem_the_change_adds_marked_ticket_names_its_floor_in_sec
     assert re.search(r"its floor is `security` or `safety`", exception)
 
 
+def test_a_data_or_test_ticket_gives_a_reproducer_in_the_report_and_under_reproducers():
+    # The findings file refuses a `data` or `test` ticket with no reproducer,
+    # so the reviewer is told to give one where it reads what to report.
+    report = _flatten(_lead(_rule(), "How to report"))
+    line = re.search(r"\*\*Reproducer:\*\* ([^;]*);", report).group(1)
+    assert "blocks" in line and re.search(r"ticket with the floor `data` or `test`", line), line
+    reproducers = _flatten(_lead(_rule(), "Reproducers")).split(":", 1)[0]
+    assert "marked blocks" in reproducers and re.search(r"ticket with the floor `data` or `test`", reproducers), reproducers
+
+
 # --- what doesn't change ------------------------------------------------------
 
 

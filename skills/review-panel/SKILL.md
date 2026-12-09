@@ -386,7 +386,7 @@ The reviewer places each finding against the floor, never the session. Anything 
 
 **The project's safety rules** are the rules its rule documents (`project.rules`, copied into `rules.md`) list under a heading that names safety, security or what must not break ("Safety rules", "Security", "Must not break"), and `profile.md`'s sensitive-data and secrets sections. They need not be about safety in the narrow sense: a rule about money, stored data, a public interface, approved wording or a legal duty is one when the project lists it there. A rule listed elsewhere is not one, however firmly it is written, and a project that lists none has none. A safety problem is wider than the list: report one that no listed rule names.
 
-**Reproducers.** A finding marked blocks gives one, by what it is about:
+**Reproducers.** A finding marked blocks gives one, and so does a ticket with the floor `data` or `test`, by what it is about:
 - code: an input, and the result it should give;
 - skill or doc text: a concrete scenario, and the two lines that answer it differently;
 - an unmet acceptance criterion or untested behaviour: the criterion or behaviour quoted, and the test that should exist;
@@ -424,7 +424,7 @@ Where the hunt stops:
 - **Severity:** critical, important or minor;
 - **Part:** its name;
 - **Where:** file and line, or the criterion or rule;
-- **Reproducer:** for a finding marked blocks (above);
+- **Reproducer:** for a finding marked blocks, or a ticket with the floor `data` or `test` (above);
 - **Covered:** yes when the bar's fail-closed form covers the part, else no;
 - **Security:** none, change or main, with its area;
 - **Floor:** for a finding marked ticket, `security`, `safety`, `data` or `test`, or `reuse` or `late` (**The floor**);
