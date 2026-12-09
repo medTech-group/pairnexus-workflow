@@ -93,7 +93,9 @@ def test_every_build_reviewer_follows_it_and_planning_reviews_dont_get_it():
     assert "Planning reviews (section 8) don't get it" in rule
     planning = _flat(_section(PANEL, ". The planning review\n"))
     assert "Planning reviews don't get section 10" in planning
-    assert "no `rule.md`, `bar.md` or `since.patch`" in planning
+    # #897: from round 2 a planning review gets its own `since.md` or `since.patch` (§8's
+    # **The inputs**, tests/test_planning_rounds.py), never section 10's rule.md or bar.md.
+    assert "no `rule.md` or `bar.md`" in planning
 
 
 def test_it_applies_to_records_written_with_findings_and_a_run_keeps_its_rule():
