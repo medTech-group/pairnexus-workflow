@@ -35,6 +35,7 @@ PARTS = {
         "Study": "study",
         "Review panel": "review-panel",
         "Bar": "bar",
+        "Safety rules": "safety-rules",
         "Architecture": "architecture",
         "Solo mode": "solo-mode",
         "Protect `main`": "protect-main",
@@ -67,6 +68,7 @@ MENTIONS = {
     "study": r"\bstud(?:y|ies)\b",
     "review-panel": r"\breview panels?\b",
     "bar": r"\bbars?\b",
+    "safety-rules": r"\bsafety rules?\b",
     "architecture": r"\barchitectures?\b",
     "solo-mode": r"\bsolo mode\b",
     "protect-main": r"Protect `main`",
@@ -119,7 +121,7 @@ def test_the_glossary_has_the_two_parts_with_each_word_under_its_part():
     assert list(parts) == list(PARTS)
     for part, words in PARTS.items():
         assert list(parts[part]) == list(words), part
-    assert sum(len(w) for w in PARTS.values()) == 26
+    assert sum(len(w) for w in PARTS.values()) == 27
 
 
 def test_each_heading_has_its_stable_anchor():
