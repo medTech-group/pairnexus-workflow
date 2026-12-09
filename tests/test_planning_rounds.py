@@ -102,6 +102,21 @@ def test_the_limit_counts_once_in_a_document_s_life():
     assert "**An edit after publishing**" in rounds and "outside" in rounds
 
 
+def test_a_later_session_that_can_t_tell_the_count_gives_the_draft_one_whole_round():
+    """A draft's records are posted only once the spec is published, so a later session
+    (a fresh container) may not know how many rounds the draft had: it gives the draft
+    one round reading the whole document, and no more (§8's **Rounds**); the guided
+    start's Spec step points there."""
+    rounds = _lead("Rounds:")
+    # One that can tell goes on from the count; one that can't gets one whole round.
+    assert "a draft picked up again in a later session goes on from its last round, never from 1" in rounds
+    assert "A later session that can't tell how many rounds the draft has had" in rounds
+    assert "gives the draft one round reading the whole document, and no more" in rounds
+    text = _flatten(_read(START))
+    review = _between(text, "- Review the draft before publishing it:", " - Publish the reviewed text as is")
+    assert "even across sessions (§8, **Rounds**)" in review
+
+
 # --- §8: an edit after publishing ---------------------------------------------
 
 
