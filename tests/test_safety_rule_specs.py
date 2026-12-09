@@ -244,3 +244,18 @@ def test_the_round_with_the_one_read_after_it_releases_the_tickets_on_the_body_a
     assert "that round with the one read after it, on the body as published (its `--reviewers checker` record), counting as one" in o
     two = _flatten(_between(_read(FLOW), "## 2. A spec and its build tickets", "\n## "))
     assert "(the one read after it included:" in two
+
+
+def test_a_rule_first_named_where_no_round_follows_sends_the_spec_to_one_more_round():
+    # Round 1, finding 9: a rule first named by a read after the rounds, or in a round with no
+    # finding of the six kinds, is read against by one more round before any ticket is ready.
+    r = _lead("Rounds:")
+    assert "A rule first named where no round follows that reads the whole document against it" in r
+    for read in ("in a round with no finding of the six kinds", "the one read after the last round",
+                 "a re-read", "the breakdown check"):
+        assert read in r, read
+    assert "sends the spec to one more round" in r and "before any ticket is ready" in r
+    assert "an edit's rounds (**An edit after publishing**)" in r
+    # The reads whose result nothing reads again say the exception.
+    for lead in ("One read after the last round.", "The re-read:"):
+        assert "a rule it first names excepted (**Rounds**)" in _lead(lead), lead
