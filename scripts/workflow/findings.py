@@ -29,7 +29,8 @@ A finding, one for each this review reported:
   about ("the part", in what a person reads), at most 80 characters, with no
   backtick, `~~~` or control character;
 - `reproducer`: the concrete failing case; a finding marked `blocks` needs
-  one. It stays in the file: the record never carries it;
+  one, and so does a `ticket` with `security: change` (#923), which blocks
+  too. It stays in the file: the record never carries it;
 - `covered` (default false): the bar's fail-closed form covers it;
 - `contested` (default false): a finding the last review reported, contested
   and kept by this one, re-entered here; it is marked `blocks`;
@@ -491,6 +492,8 @@ def _floor(raw: dict, where: str, reproducer, security) -> None:
     if security == "change":
         if floor != "security":
             raise FindingsError(f"{where}: {_CHANGE_TICKET}: its `floor` is `security`")
+        if not (reproducer or "").strip():
+            raise FindingsError(f"{where}: {_CHANGE_TICKET}, so it has a `reproducer`: give the concrete failing case, or mark it `note`")
     elif floor in _OWNERS_FLOORS and security != "main":
         raise FindingsError(
             f"{where}: a `{floor}` floor goes with `security: main` and its `area`, the owner's way"

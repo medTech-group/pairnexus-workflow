@@ -172,7 +172,7 @@ Post a record on the pull request after every round, whatever it found, and afte
   WF review-record --kind pass --round <last round> --commit <sha> --reviewers correctness --findings /tmp/review-<ticket>-pass<k>/findings.json > /tmp/review-<ticket>-pass<k>/record.md
   ```
 
-  The file is a JSON object, always, so no outcome or split flag is ever lost: `findings`, the list, empty when no reviewer reported anything; `outcomes`; and `split`. Each finding (section 3) gives its `mark` (`blocks`, `ticket` or `note`), its part as `mechanism`, its `reproducer` (needed for `blocks`, and never shown in the record), `covered` (the bar's fail-closed form covers it), `contested` (a finding of the last review kept after a contest, re-entered here), `security` (`change` or `main`) with its `area`, `issue` once its ticket is filed, `floor` on a finding marked `ticket` (`security`, `safety`, `data`, `test`, `reuse` or `late`: section 10, **The floor**; `data` and `test` need a `reproducer`; `security` needs `security: main` or `security: change` with its `area`, and `safety` needs `security: main` with its `area`; a `ticket` with `security: change` has no `issue`, and makes the result not clean), and `known` (true on a note below the floor, for "Known defects"). `floor`, `known` and `reproducer` stay in the file: the record never shows them. `outcomes` gives what became of the last review's findings after its record was posted (each contest's ruling, a part that took the bar's fail-closed form, a part split out to a ticket), and `split` is true when the ticket was itself made by a split. For example:
+  The file is a JSON object, always, so no outcome or split flag is ever lost: `findings`, the list, empty when no reviewer reported anything; `outcomes`; and `split`. Each finding (section 3) gives its `mark` (`blocks`, `ticket` or `note`), its part as `mechanism`, its `reproducer` (needed for `blocks`, and never shown in the record), `covered` (the bar's fail-closed form covers it), `contested` (a finding of the last review kept after a contest, re-entered here), `security` (`change` or `main`) with its `area`, `issue` once its ticket is filed, `floor` on a finding marked `ticket` (`security`, `safety`, `data`, `test`, `reuse` or `late`: section 10, **The floor**; `data` and `test` need a `reproducer`; `security` needs `security: main` or `security: change` with its `area`, and `safety` needs `security: main` with its `area`; a `ticket` with `security: change` has a `reproducer` and no `issue`, and makes the result not clean), and `known` (true on a note below the floor, for "Known defects"). `floor`, `known` and `reproducer` stay in the file: the record never shows them. `outcomes` gives what became of the last review's findings after its record was posted (each contest's ruling, a part that took the bar's fail-closed form, a part split out to a ticket), and `split` is true when the ticket was itself made by a split. For example:
 
   ```
   {
@@ -393,7 +393,7 @@ The reviewer places each finding against the floor, never the session. Anything 
 
 **The project's safety rules** are the rules its rule documents (`project.rules`, copied into `rules.md`) list under a heading that names safety, security or what must not break ("Safety rules", "Security", "Must not break"), and `profile.md`'s sensitive-data and secrets sections. They need not be about safety in the narrow sense: a rule about money, stored data, a public interface, approved wording or a legal duty is one when the project lists it there. A rule listed elsewhere is not one, however firmly it is written, and a project that lists none has none. A safety problem is wider than the list: report one that no listed rule names.
 
-**Reproducers.** A finding marked blocks gives one, and so does a ticket with the floor `data` or `test`, by what it is about:
+**Reproducers.** A finding marked blocks gives one, and so do a security problem the change adds marked a ticket to fix it, which blocks too, and a ticket with the floor `data` or `test`, by what it is about:
 - code: an input, and the result it should give;
 - skill or doc text: a concrete scenario, and the two lines that answer it differently;
 - an unmet acceptance criterion or untested behaviour: the criterion or behaviour quoted, and the test that should exist;
@@ -431,7 +431,7 @@ Where the hunt stops:
 - **Severity:** critical, important or minor;
 - **Part:** its name;
 - **Where:** file and line, or the criterion or rule;
-- **Reproducer:** for a finding marked blocks, or a ticket with the floor `data` or `test` (above);
+- **Reproducer:** for a finding marked blocks, a security problem the change adds marked a ticket, or a ticket with the floor `data` or `test` (above);
 - **Covered:** yes when the bar's fail-closed form covers the part, else no;
 - **Security:** none, change or main, with its area;
 - **Floor:** for a finding marked ticket, `security`, `safety`, `data` or `test`, or `reuse` or `late` (**The floor**);

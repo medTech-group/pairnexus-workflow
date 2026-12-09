@@ -31,7 +31,7 @@ NOTE = {"mark": "note", "mechanism": "wording"}
 ELSEWHERE = {**BLOCKS, "mechanism": "the label sync"}
 SECURITY_NOTE = {"mark": "note", "mechanism": "token scope", "security": "change", "area": "sign-in"}
 # A security problem the change adds marked a ticket to fix it (#923): never filed, it still blocks.
-SECURITY_TICKET = {"mark": "ticket", "mechanism": "token scope", "security": "change", "area": "sign-in", "floor": "security"}
+SECURITY_TICKET = {"mark": "ticket", "mechanism": "token scope", "reproducer": "a stale token signs in", "security": "change", "area": "sign-in", "floor": "security"}
 
 
 def new(found=(), kind="round", rnd=1, commit=HEAD, outcomes=(), split=False, reviewers=None, hashes=(None, None)):

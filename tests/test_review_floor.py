@@ -139,6 +139,19 @@ def test_the_merge_rule_says_a_security_change_ticket_keeps_a_review_unclean():
     assert "a security problem the change adds marked a ticket to fix it is one too" in flow
 
 
+def test_a_security_change_ticket_gives_a_reproducer_in_the_report_under_reproducers_and_in_section_4():
+    # The findings file refuses a `security: change` ticket with no
+    # reproducer, as it refuses `blocks` without one: it blocks too.
+    report = _flatten(_lead(_rule(), "How to report"))
+    line = re.search(r"\*\*Reproducer:\*\* ([^;]*);", report).group(1)
+    assert "blocks" in line and "security problem the change adds" in line, line
+    reproducers = _flatten(_lead(_rule(), "Reproducers")).split(":", 1)[0]
+    assert "marked blocks" in reproducers and "security problem the change adds" in reproducers, reproducers
+    four = _flatten(_between(_read(PANEL), "\n## 4. Post the review record\n", "\n## 5."))
+    keys = four.split("Each finding (section 3) gives", 1)[1].split(" For example:", 1)[0]
+    assert re.search(r"a `ticket` with `security: change` (has|needs) a `reproducer`", keys), keys
+
+
 def _blocking_said(text: str) -> None:
     """A place that says which findings block names both kinds: marked
     `blocks`, and a security problem the change adds marked a ticket."""

@@ -741,12 +741,11 @@ def test_a_ticket_without_a_floor_is_refused_from_the_python_reader_too():
 # It is never filed but fixed in the pull request, since it still blocks: its
 # floor is `security`, it carries no `issue`, and its review isn't clean.
 
-CHANGE = {"security": "change", "area": "sign-in"}
+CHANGE = {"security": "change", "area": "sign-in", "reproducer": "GET /x: SECRET-DETAIL"}
 
 
-@pytest.mark.parametrize("reproducer", [{}, {"reproducer": "GET /x: SECRET-DETAIL"}])
-def test_a_security_change_ticket_with_the_security_floor_reads_and_the_round_is_not_clean(capsys, tmp_path, reproducer):
-    out = written(capsys, tmp_path, [{"mark": "note", "mechanism": "wording"}, ticket(floor="security", **CHANGE, **reproducer)])
+def test_a_security_change_ticket_with_the_security_floor_reads_and_the_round_is_not_clean(capsys, tmp_path):
+    out = written(capsys, tmp_path, [{"mark": "note", "mechanism": "wording"}, ticket(floor="security", **CHANGE)])
     assert "result=not-clean" in out and "result=clean" not in out
     assert "<!-- workflow:finding n=2 mark=ticket mechanism=sign-in covered=no contested=no security=change issue=none -->" in out
     assert "a security problem the change adds, in `sign-in`" in out
@@ -755,7 +754,7 @@ def test_a_security_change_ticket_with_the_security_floor_reads_and_the_round_is
 
 @pytest.mark.parametrize("floor", ["safety", "data", "test", "reuse", "late"])
 def test_a_security_change_ticket_with_any_other_floor_is_refused_in_one_line_naming_it(capsys, tmp_path, floor):
-    entry = ticket(floor=floor, reproducer="token SECRET-DETAIL", **CHANGE)
+    entry = ticket(floor=floor, **CHANGE)
     err = refused(capsys, tmp_path, [{"mark": "note", "mechanism": "a"}, entry])
     assert len(err.strip().splitlines()) == 1, err
     assert "finding 2" in err and "`security`" in err and "`security: change`" in err
@@ -764,11 +763,28 @@ def test_a_security_change_ticket_with_any_other_floor_is_refused_in_one_line_na
 
 @pytest.mark.parametrize("issue", [415, "#415"])
 def test_a_security_change_ticket_with_an_issue_is_refused_in_one_line_naming_it(capsys, tmp_path, issue):
-    entry = ticket(floor="security", reproducer="token SECRET-DETAIL", issue=issue, **CHANGE)
+    entry = ticket(floor="security", issue=issue, **CHANGE)
     err = refused(capsys, tmp_path, [{"mark": "note", "mechanism": "a"}, entry])
     assert len(err.strip().splitlines()) == 1, err
     assert "finding 2" in err and "`issue`" in err and "never filed" in err
     assert "SECRET-DETAIL" not in err and "sign-in" not in err and "415" not in err
+
+
+@pytest.mark.parametrize("reproducer", [None, "", "  "])
+def test_a_security_change_ticket_without_a_reproducer_is_refused_in_one_line_naming_it(capsys, tmp_path, reproducer):
+    # It blocks, so it gives the fixer a case to run, as `blocks` does.
+    entry = ticket(floor="security", security="change", area="sign-in")
+    if reproducer is not None:
+        entry["reproducer"] = reproducer
+    err = refused(capsys, tmp_path, [{"mark": "note", "mechanism": "a"}, entry])
+    assert len(err.strip().splitlines()) == 1, err
+    assert "finding 2" in err and "`reproducer`" in err and "`security: change`" in err
+    assert "sign-in" not in err.split("findings.json", 1)[1] and "label sync" not in err
+
+
+def test_a_security_change_ticket_without_a_reproducer_is_refused_from_the_python_reader_too():
+    with pytest.raises(findings_mod.FindingsError, match="reproducer"):
+        findings_mod.load(json.dumps([ticket(floor="security", security="change", area="sign-in")]))
 
 
 def test_a_security_change_ticket_is_not_clean_from_the_python_reader_too():
