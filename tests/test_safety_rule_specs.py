@@ -229,3 +229,18 @@ def test_every_edit_path_in_start_gives_a_spec_under_its_safety_rules_its_rounds
         assert "**A spec under its safety rules**" in part, where
     # §8 closes an open finding the same way.
     assert "for a spec under its safety rules, its rounds" in _lead("Open findings.")
+
+
+def test_the_round_with_the_one_read_after_it_releases_the_tickets_on_the_body_as_published():
+    # Round 1, findings 8 and 12: the fixes after the last round change the body; the one read
+    # after it, recorded with `--reviewers checker`, carries that round to the body as published.
+    b = _bullet(_spec_path(), "A spec under its safety rules")
+    assert "with the one read after it" in b and "`--reviewers checker`" in b
+    assert "counts as a round on its current body" in b
+    assert "When that round is recorded (with the one read's record, where there is one" in b
+    assert "A ticket written after that is published `ready-for-agent`" in b
+    assert "held only by an open finding" in b
+    o = _lead("Open findings.")
+    assert "that round with the one read after it, on the body as published (its `--reviewers checker` record), counting as one" in o
+    two = _flatten(_between(_read(FLOW), "## 2. A spec and its build tickets", "\n## "))
+    assert "(the one read after it included:" in two
