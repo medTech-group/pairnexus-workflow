@@ -1,0 +1,192 @@
+"""#897: planning rounds after the first read what changed, a document gets its
+rounds once in its life, and an edit after publishing gets one round (ADR 0003,
+item 2; parent #363). Read as a text contract on `review-panel` §8, the flow and
+the guided start, by bold lead as `tests/test_planning_six_kinds.py` reads them:
+each test checks what a part says, not its exact wording."""
+
+import re
+
+from changelog_notes import entry
+from conftest import KIT
+
+PANEL = "skills/review-panel/SKILL.md"
+START = "skills/start/SKILL.md"
+
+
+def _read(rel: str) -> str:
+    return (KIT / rel).read_text(encoding="utf-8")
+
+
+def _flatten(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _between(text: str, start: str, end: str) -> str:
+    assert start in text, f"has {start!r}"
+    return text.split(start, 1)[1].split(end, 1)[0]
+
+
+def _planning() -> str:
+    """`review-panel` §8, up to the next heading, as written."""
+    return _between(_read(PANEL), ". The planning review\n", "\n## ")
+
+
+def _lead(lead: str) -> str:
+    """§8's paragraph (with its list) that opens with the bold `lead`, flattened."""
+    text = _planning()
+    start = f"\n**{lead}"
+    assert text.count(start) == 1, f"one paragraph opens with **{lead}"
+    return _flatten(text.split(start, 1)[1].split("\n\n**", 1)[0])
+
+
+# --- §8: what a later round is given ------------------------------------------
+
+
+def test_section_8_s_opening_says_planning_reviews_get_their_own_since_files():
+    opening = _flatten(_planning().split("\n**The inputs,**", 1)[0])
+    assert "no `rule.md`, `bar.md` or `since.patch`" not in opening
+    assert "no `rule.md` or `bar.md`" in opening
+    assert "`since.md`" in opening and "`since.patch`" in opening and "**The inputs**" in opening
+
+
+def _since_input() -> str:
+    inputs = _lead("The inputs,")
+    found = [b for b in inputs.split(" - ") if "`since.md`" in b]
+    assert len(found) == 1, "one input names `since.md`"
+    return found[0]
+
+
+def test_a_later_round_is_given_since_md_or_since_patch():
+    since = _since_input()
+    assert "from round 2" in since
+    assert "`since.patch`" in since and "pull request" in since
+    # What goes in it: the changed passages, each under the heading it sits in.
+    assert "each under the heading it sits in" in since
+    assert "since the round before" in since
+    # The whole document is still given, to read around the change.
+    assert "still given" in since and "read around the change" in since
+    # How to write each: a recipe, and section 1's for a pull request.
+    assert "diff -U3 -F '^#'" in since
+    assert "section 1's `since.patch`" in since
+    # When it can't be written, the round reads the whole document.
+    assert "as round 1 does" in since
+
+
+def test_round_1_reads_the_whole_document():
+    since = _since_input()
+    assert "Round 1 reads the whole document" in since or "round 1 reads the whole document" in since
+
+
+# --- §8: what a later round reports on ----------------------------------------
+
+
+def test_both_briefs_say_what_a_later_round_reports_on():
+    later = _lead("A later round's briefs")
+    assert "both briefs" in later
+    assert "what it cites" in later
+    assert "report findings on the changed text" in later
+    assert "on unchanged text only where the change makes it wrong" in later
+    assert "a contradiction it creates" in later and "an answer it drops" in later
+    # It sits with the reviewers, before what blocks.
+    p = _planning()
+    assert p.index("**The reviewers,**") < p.index("**A later round's briefs") < p.index("**What blocks.**")
+
+
+# --- §8: the limit counts once ------------------------------------------------
+
+
+def test_the_limit_counts_once_in_a_document_s_life():
+    rounds = _lead("Rounds:")
+    assert "`run.review_rounds`" in rounds
+    assert "once" in rounds and "whole life" in rounds
+    assert "counted from round 1 of its draft" in rounds
+    # The round after the limit doesn't run: published or offered with what's open named.
+    assert "The round after the limit doesn't run" in rounds
+    assert "Anything still open after the last round goes to the owner" in rounds
+    # An edit's one round is outside the limit.
+    assert "**An edit after publishing**" in rounds and "outside" in rounds
+
+
+# --- §8: an edit after publishing ---------------------------------------------
+
+
+def test_an_edit_after_publishing_gets_one_round_on_its_change():
+    edit = _lead("An edit after publishing")
+    assert "one round, on its change, whatever rounds the spec has had" in edit
+    assert "the next round number" in edit
+    assert "No second round follows it" in edit
+    assert "named in a comment on the spec's issue" in edit
+    # Still unreviewed until that round is recorded.
+    assert "reads as unreviewed until that round is recorded" in edit
+    # Its `since.md` is the edit against the body as published.
+    assert "`since.md`" in edit and "as published before the edit" in edit
+
+
+def test_each_record_is_for_the_body_its_round_read_around():
+    records = _lead("Records:")
+    assert "each round's record is for the body that round read around" in records
+    assert "never `since.md`" in records
+
+
+# --- the flow and the guided start say the same ---------------------------------
+
+
+def _flow() -> str:
+    return _read("docs/flow.md")
+
+
+def test_flow_2_says_an_edit_reads_as_unreviewed_until_its_one_round():
+    s2 = _flatten(_between(_flow(), "\n## 2. ", "\n**Checklist:**"))
+    assert "an edit after the review makes the spec read as unreviewed until its one round" in s2
+
+
+def test_flow_s_decision_questions_say_the_rounds_rule():
+    dq = _flatten(_between(_flow(), "\n## Decision questions\n", "\n## "))
+    bullet = dq.split("**Not the planning review.**", 1)[1].split(" - **", 1)[0]
+    assert "Round 1 reads the whole document, later rounds what changed since the round before" in bullet
+    assert "at most `run.review_rounds` rounds in its whole life" in bullet
+    assert "an edit after publishing one round on its change" in bullet
+
+
+def test_no_part_of_the_flow_or_start_says_an_edit_gets_rounds():
+    for rel in ("docs/flow.md", START, PANEL):
+        flat = _flatten(_read(rel))
+        assert not re.search(r"edit[^.]*gets? (?:more|further|its own) (?:planning )?rounds", flat), rel
+
+
+def test_start_s_spec_step_says_the_rounds_rule():
+    text = _flatten(_read(START))
+    review = _between(text, "- Review the draft before publishing it:", " - Publish the reviewed text as is")
+    assert "later rounds what changed since the round before" in review
+    assert "at most `run.review_rounds` rounds in its whole life" in review
+
+
+def test_start_s_edits_get_one_round_on_their_change():
+    text = _flatten(_read(START))
+    first = _between(text, "**Edit the spec first**:", ";")
+    assert "one round, on its change, with no second" in first
+    add = _between(text, "If it's a spec, its edited body gets another planning round", ". If its tickets")
+    assert "one round, on its change, with no second" in add
+    course = _between(text, "a spec you edit gets another planning round", ";")
+    assert "one round, on its change, with no second" in course
+
+
+# --- the changelog -------------------------------------------------------------
+
+
+def test_the_changelog_notes_it_under_unreleased():
+    notes = _read("CHANGELOG.md")
+    unreleased = notes.split("## Unreleased", 1)[1].split("\n## ", 1)[0]
+    assert "(#897)." in unreleased
+    note = _flatten(entry("#897"))
+    assert "`since.md`" in note
+    assert "draft's earlier rounds count toward its three" in note
+    assert "one round" in note
+    assert "tests/test_planning_rounds.py" in note
+
+
+def test_the_correctness_reviewer_s_file_names_the_planning_since_files():
+    text = _flatten(_read("agents/correctness-reviewer.md"))
+    item = text.split("- in a planning review, from round 2:", 1)[1].split(" - ", 1)[0]
+    assert "`since.md`" in item and "`since.patch`" in item
+    assert "on unchanged text only where the change makes it wrong" in item

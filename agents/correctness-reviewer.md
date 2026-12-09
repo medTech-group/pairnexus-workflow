@@ -16,6 +16,7 @@ You are given a scratch directory, which holds:
 - `pages.md`: every architecture page's file, `Covers:`, interface and helpers;
 - `run.md`, in a run: the ticket's area and its globs, what runs alongside it, and the protected paths. `docs/architecture/` is never another area's files;
 - `previous.md`, from round 2: the earlier findings and what was done;
+- in a planning review, from round 2: `since.md` (a spec's draft) or `since.patch` (a pull request), what changed since the round before. Report findings on the changed text, and on unchanged text only where the change makes it wrong (a contradiction it creates, an answer it drops);
 - in a build review under the rule for build reviewers: `rule.md`, the rule itself; `bar.md`, the ticket's bar; and, from the second review, `since.patch`, the pull request's own changes since the last review.
 
 **When the scratch directory holds `rule.md`, follow it:** it is the rule for build reviewers. Where it and this file differ, `rule.md` wins. Without it (a planning review, or a build review under today's rule), review and report as below.
