@@ -237,6 +237,14 @@ def test_the_run_report_lists_what_the_run_added_to_known_defects():
     assert '"Known defects"' in joined
 
 
+def test_a_security_fix_in_the_run_report():
+    """A security fix in the run report."""
+    follow = _flatten(_between(_read(REPORT), "**Follow-ups.**", "8. **"))
+    known = follow.split('"Known defects"', 1)[1]
+    assert "by an account with write access" in known
+    assert "carrying the agents' marker" in known
+
+
 def test_the_flow_says_what_a_reviews_findings_become():
     step = _flatten(_between(_read(FLOW), "**What blocks.**", "\n   - **The fixer.**"))
     assert "above the floor" in step

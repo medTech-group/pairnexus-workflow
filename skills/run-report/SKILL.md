@@ -43,7 +43,7 @@ One comment on the tracking issue, written for the owner to act on. Build it onl
    - each PR that merged with a request made after it was queued: changes requested, or an open review thread, from after it was last added to the queue. The queue doesn't stop for one (flow §4), so flag it with the request's link, and offer a revert: a pull request reverting its merge commit (`git revert -m 1 <merge commit>`), for the owner to decide. The conductor makes it only once the owner allows it, recorded in the ledger first (the `conductor` skill's "Reverting a merged change"), and pushes it in a command of its own, never chained with the revert;
    - the owner tasks still open;
    - the by-hand issue's open checkboxes, counted, with a link.
-7. **Follow-ups.** What the reviews found that wasn't this run's to fix, each with a suggested ticket. Then what the run added to the project's "Known defects" issue (`build-ticket` §3): each comment posted on it during the run (since the go, the charter's `approved.at`, carrying the agents' marker), one line each with its defect and the pull request that found it, and a link to the issue; or "Known defects: nothing added".
+7. **Follow-ups.** What the reviews found that wasn't this run's to fix, each with a suggested ticket. Then what the run added to the project's "Known defects" issue (`build-ticket` §3): each comment posted on it during the run (since the go, the charter's `approved.at`) by an account with write access, as `build-ticket` checks it, and carrying the agents' marker, one line each with its defect and the pull request that found it, and a link to the issue; or "Known defects: nothing added".
 8. **The project's health:**
    - CI duration on the base branch, now and at the start;
    - flaky tests seen;
