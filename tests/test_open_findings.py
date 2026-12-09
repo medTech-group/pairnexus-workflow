@@ -5,6 +5,7 @@ text: `start`, `next`, the conductor, `review-panel` §8 and `docs/charter.md`
 
 import re
 import shlex
+import subprocess
 
 from changelog_notes import entry, since_0110
 from test_planning_six_kinds import _between, _flatten, _lead as _lead_in, _planning, _read
@@ -117,6 +118,35 @@ def test_start_describes_the_one_read_and_its_checker_record():
     assert "What it finds wrong you fix and list in the handover, marked open" in b
     assert "With nothing changed since the last round, there is no read" in b
     assert "last the one read's record, with `--reviewers checker`" in _spec_step_2()
+
+
+def test_the_one_read_diffs_a_copy_kept_before_the_last_round_s_fixes(tmp_path):
+    """The last round's fixes go into its own `spec.md` (**Records**), so the one read's
+    `since.md` comes from a copy of that body kept before them, never from the fixed file
+    against itself, which would leave no `since.md`, no read and no `checker` record."""
+    from test_planning_rounds import SPEC, _since_md
+
+    read = _lead("One read after the last round.")
+    assert "with the last round's `spec.md` and the body about to be published" not in read
+    assert "`/tmp/plan-check-<issue>-after/round.md`" in read and "never over the round's own `since.md`" in read
+    records = _lead("Records:")
+    (keep,) = re.findall(r"`(mkdir -p /tmp/plan-check-<issue>-after && cp [^`]*)`", records)
+    assert records.index(keep) < records.index("make the fixes in that same `spec.md`")
+    assert "before anything changes its `spec.md`" in records
+    # `start` says the same in short.
+    b = _bullet(_spec_step_2(), "One read after the last round.")
+    assert "a copy of the last round's `spec.md`, kept once its record is written and before its fixes" in b
+    # The scenario: round 3, the last, isn't clean; its fixes are made in its own spec.md.
+    r3, after, root = tmp_path / "review-spec-r3", tmp_path / "plan-check-after", tmp_path / "root"
+    r3.mkdir(), root.mkdir()
+    (r3 / "spec.md").write_text(SPEC, encoding="utf-8")
+    command = keep.replace("/tmp/plan-check-<issue>-after", shlex.quote(str(after))).replace("/tmp/review-<issue>-spec-r<n>/", shlex.quote(f"{r3}/"))
+    assert subprocess.run(["bash", "-c", command], cwd=root).returncode == 0
+    (r3 / "spec.md").write_text(SPEC.replace("Sent by email.", "Sent by text message."), encoding="utf-8")
+    _since_md(after, after / "round.md", r3 / "spec.md", cwd=root)
+    since = (after / "since.md").read_text(encoding="utf-8")
+    assert "-Sent by email." in since and "+Sent by text message." in since
+    assert not (r3 / "since.md").exists()
 
 
 def test_the_checker_record_command_in_section_8_runs(tmp_path, capsys, monkeypatch):
