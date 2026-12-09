@@ -122,7 +122,7 @@ Follow the rule in <scratch>/rule.md: it says how to mark and report each findin
 5. Rerun the typecheck and the affected tests. Under the rule, you fix nothing yourself: a failure goes in the findings table and under "Failures" in the next review's `previous.md`, whose Correctness reviewer reports it as a finding (section 10), so that review's fixer gets it.
 6. Post the round's review record (section 4).
 
-A record under the rule (section 10), written with `--findings` (section 4), comes from the reviewers' reports: every finding a reviewer reported goes in the findings file as reported, even one you judge not a problem. Such a finding marked blocks is contested only when the fixer contests it (**The fix rule**), never by you: its reason, the fixer's, goes in the findings table and in the next review's `previous.md`, under "Contests to rule on", and the next review rules on it. One marked a ticket to fix it is never dropped: it is filed as the reviewer marked it, the way `build-ticket` files tickets to fix findings, and your doubt goes in the findings table. The one exception is a security problem the change adds (`security: change`) marked a ticket to fix it: it is never filed, but fixed in the pull request, since it still blocks (section 10). A note is answered with its reason in the findings table. Neither is ruled on. A finding flagged kept after a contest is never contested again: it is fixed. One entry for each finding each reviewer reported. A mark is the reviewer's: copy it, its part, its reproducer and its flags as written, and never change one.
+A record under the rule (section 10), written with `--findings` (section 4), comes from the reviewers' reports: every finding a reviewer reported goes in the findings file as reported, even one you judge not a problem. Such a finding marked blocks is contested only when the fixer contests it (**The fix rule**), never by you: its reason, the fixer's, goes in the findings table and in the next review's `previous.md`, under "Contests to rule on", and the next review rules on it. One marked a ticket to fix it is never dropped: it is filed as the reviewer marked it, the way `build-ticket` files tickets to fix findings, and your doubt goes in the findings table. The one exception is a security problem the change adds (`security: change`) marked a ticket to fix it: it is never filed, but fixed in the pull request, since it still blocks (section 10). A note is answered with its reason in the findings table. Neither is ruled on. A finding flagged kept after a contest is never contested again: it is fixed. One entry for each finding each reviewer reported. A mark is the reviewer's: copy it, its part, its reproducer, its floor and its flags (`known` among them) as written, and never change one.
 
 **The fixer.** Under the rule (section 10), each review's fixes, round 1's included, go to a fresh `fixer` agent (`pairnexus-workflow:fixer` as a plugin), never one kept from an earlier review, and you make none yourself: you build the change, start the reviewers and the fixers, post the records and keep short summaries. A finding you doubt goes to the fixer all the same: it checks it, and your doubt goes only in the findings table. The order, after each review:
 1. the findings file written, and its tickets filed (`build-ticket`);
@@ -172,14 +172,14 @@ Post a record on the pull request after every round, whatever it found, and afte
   WF review-record --kind pass --round <last round> --commit <sha> --reviewers correctness --findings /tmp/review-<ticket>-pass<k>/findings.json > /tmp/review-<ticket>-pass<k>/record.md
   ```
 
-  The file is a JSON object, always, so no outcome or split flag is ever lost: `findings`, the list, empty when no reviewer reported anything; `outcomes`; and `split`. Each finding (section 3) gives its `mark` (`blocks`, `ticket` or `note`), its part as `mechanism`, its `reproducer` (needed for `blocks`, and never shown in the record), `covered` (the bar's fail-closed form covers it), `contested` (a finding of the last review kept after a contest, re-entered here), `security` (`change` or `main`) with its `area`, and `issue` once its ticket is filed. `outcomes` gives what became of the last review's findings after its record was posted (each contest's ruling, a part that took the bar's fail-closed form, a part split out to a ticket), and `split` is true when the ticket was itself made by a split. For example:
+  The file is a JSON object, always, so no outcome or split flag is ever lost: `findings`, the list, empty when no reviewer reported anything; `outcomes`; and `split`. Each finding (section 3) gives its `mark` (`blocks`, `ticket` or `note`), its part as `mechanism`, its `reproducer` (needed for `blocks`, and never shown in the record), `covered` (the bar's fail-closed form covers it), `contested` (a finding of the last review kept after a contest, re-entered here), `security` (`change` or `main`) with its `area`, `issue` once its ticket is filed, `floor` on a finding marked `ticket` (`security`, `safety`, `data`, `test`, `reuse` or `late`: section 10, **The floor**; `data` and `test` need a `reproducer`, `security` and `safety` need `security: main` and its `area`), and `known` (true on a note below the floor, for "Known defects"). `floor`, `known` and `reproducer` stay in the file: the record never shows them. `outcomes` gives what became of the last review's findings after its record was posted (each contest's ruling, a part that took the bar's fail-closed form, a part split out to a ticket), and `split` is true when the ticket was itself made by a split. For example:
 
   ```
   {
     "findings": [
       {"mark": "blocks", "mechanism": "the requeue order", "reproducer": "a dropped PR requeued twice: queued once", "covered": true},
-      {"mark": "ticket", "mechanism": "label sync", "issue": 415},
-      {"mark": "note", "mechanism": "wording"}
+      {"mark": "ticket", "mechanism": "label sync", "floor": "reuse", "issue": 415},
+      {"mark": "note", "mechanism": "wording", "known": true}
     ],
     "outcomes": [
       {"outcome": "contested", "finding": 2, "ruling": "overturned"},
@@ -372,10 +372,19 @@ This section is copied, as it is, into each build review's scratch directory as 
 
 **Marks.** Mark each finding:
 - **blocks:** it holds the merge until it is fixed. It needs a reproducer (below); without one, mark it a note.
-- **a ticket to fix it** (`ticket`): a real defect that goes to a ticket of its own, built next, not in this pull request: one in code the change neither touches nor reaches, a breach of a written rule (`rules.md` or an architecture document given) outside the change's own lines, a copy of existing logic the reuse rule lets through (moving the logic into one shared helper would touch another area's files during a run, or a protected path: `run.md` names them in a run; outside a run, only a protected path counts, from the profile's `guard.protected_paths`), or, from the second review, a finding that would otherwise block, on lines already reviewed, that isn't one of the kinds that still block (below).
-- **note:** a preference no written rule backs, a gap the bar accepts, a finding on a moved criterion, or a finding that would block but has no reproducer. Noted in the findings table; it neither blocks nor gets a ticket.
+- **a ticket to fix it** (`ticket`): a real defect that goes to a ticket of its own, built next, not in this pull request: one outside the change above the floor (**The floor**, below), a copy of existing logic the reuse rule lets through (moving the logic into one shared helper would touch another area's files during a run, or a protected path: `run.md` names them in a run; outside a run, only a protected path counts, from the profile's `guard.protected_paths`), or, from the second review, a finding that would otherwise block, on lines already reviewed, that isn't one of the kinds that still block (below).
+- **note:** a preference no written rule backs, a gap the bar accepts, a finding on a moved criterion, a finding that would block but has no reproducer, or a finding outside the change below the floor (with `known: true`). Noted in the findings table; it neither blocks nor gets a ticket.
 
 The mark isn't the severity. Severity: critical, important or minor. "Critical" is the top severity; it never means blocks. A minor finding can block, and a critical one with no reproducer is a note.
+
+**The floor.** A finding about code the change neither touches nor reaches, or about a written rule (`rules.md` or an architecture document given) broken outside the change's own lines, is marked a ticket to fix it only when it is:
+- a security or safety problem (a breach of one of the project's safety rules is one);
+- with a reproducer, lost or exposed data;
+- with a reproducer, a broken or flaky test, or a required check that fails.
+
+The reviewer places each finding against the floor, never the session. Anything else of that kind is marked **note**, with `known: true` in its entry, so the session lists it on the project's "Known defects" issue. Name a ticket's kind as its floor: `security`, `safety`, `data` or `test`. A security or safety problem in code already on the base branch is marked `security: main`, with its area, with or without a reproducer, and goes to the owner as **Security** (below) says: its ticket is the owner's, and its details stay out of public posts. A ticket for a protected path is an owner task, as `build-ticket` files it. The floor doesn't govern a copy the reuse rule lets through (floor `reuse`) or a finding on lines already reviewed (floor `late`): both stay marked a ticket to fix it, as above.
+
+**The project's safety rules** are the rules its rule documents (`project.rules`, copied into `rules.md`) list under a heading that names safety, security or what must not break ("Safety rules", "Security", "Must not break"), and `profile.md`'s sensitive-data and secrets sections. They need not be about safety in the narrow sense: a rule about money, stored data, a public interface, approved wording or a legal duty is one when the project lists it there. A rule listed elsewhere is not one, however firmly it is written, and a project that lists none has none. A safety problem is wider than the list: report one that no listed rule names.
 
 **Reproducers.** A finding marked blocks gives one, by what it is about:
 - code: an input, and the result it should give;
@@ -418,6 +427,8 @@ Where the hunt stops:
 - **Reproducer:** for a finding marked blocks (above);
 - **Covered:** yes when the bar's fail-closed form covers the part, else no;
 - **Security:** none, change or main, with its area;
+- **Floor:** for a finding marked ticket, `security`, `safety`, `data` or `test`, or `reuse` or `late` (**The floor**);
+- **Known:** yes for a note below the floor, for "Known defects", else no;
 - **Kept:** yes for a finding re-entered after its contest was kept, else no;
 - **The fix:** one line.
 

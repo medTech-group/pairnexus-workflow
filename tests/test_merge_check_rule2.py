@@ -25,7 +25,7 @@ from workflow import findings, reviews
 
 BLOCKS = {"mark": "blocks", "mechanism": "the requeue order", "reproducer": "a PR dropped twice is requeued once"}
 KEPT = {**BLOCKS, "contested": True}
-TICKET = {"mark": "ticket", "mechanism": "label sync", "issue": 415}
+TICKET = {"mark": "ticket", "mechanism": "label sync", "issue": 415, "floor": "reuse"}
 NOTE = {"mark": "note", "mechanism": "wording"}
 # Another part than BLOCKS's, so two reviews in a row don't repeat a part (#427's circuit breaker).
 ELSEWHERE = {**BLOCKS, "mechanism": "the label sync"}

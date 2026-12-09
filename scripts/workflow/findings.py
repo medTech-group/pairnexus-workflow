@@ -10,8 +10,8 @@ an object with that list under `findings` and, optionally, `outcomes` and
       "findings": [
         {"mark": "blocks", "mechanism": "the requeue order",
          "reproducer": "a dropped PR requeued twice: queued once", "covered": true},
-        {"mark": "ticket", "mechanism": "label sync", "issue": 415},
-        {"mark": "note", "mechanism": "wording"},
+        {"mark": "ticket", "mechanism": "label sync", "floor": "reuse", "issue": 415},
+        {"mark": "note", "mechanism": "wording", "known": true},
         {"mark": "blocks", "mechanism": "…", "reproducer": "…",
          "security": "change", "area": "sign-in"}
       ],
@@ -37,7 +37,20 @@ A finding, one for each this review reported:
   adds, or `main`, a security or safety problem in code already on the base
   branch, with its `area`. The record shows such a finding's area in place of
   its mechanism, and never its reproducer;
-- `issue`: the issue of a ticket to fix it, as `415` or `"#415"`.
+- `issue`: the issue of a ticket to fix it, as `415` or `"#415"`;
+- `floor` (#900): why a finding marked `ticket` is one, and only such a
+  finding has it. Above the floor: `security` or `safety` (with
+  `security: main` and its `area`, the owner's way ADR 0001 built, with or
+  without a reproducer), `data` (lost or exposed data) or `test` (a broken or
+  flaky test, or a required check that fails), these two with a `reproducer`;
+  or a kind the floor doesn't govern: `reuse` (a copy the reuse rule lets
+  through) or `late` (lines already reviewed, ADR 0002). A `ticket` with
+  `security: main` has `security` or `safety`;
+- `known` (default false; #900): a note below the floor, for the project's
+  "Known defects" issue; only a finding marked `note` has it.
+
+`floor`, `known` and `reproducer` stay in the file: the record never carries
+them, so a record reads as before.
 
 The outcomes of the last review's findings, which happen after its record was
 posted:
@@ -95,7 +108,13 @@ _ISSUE = re.compile(rf"#?({_ISSUE_DIGITS})")
 # What `_encoded` writes: letters, digits, `%._-`.
 _ENCODED = re.compile(r"[A-Za-z0-9%._-]+")
 _COUNT = re.compile(r"0|[1-9][0-9]{0,2}")
-_FINDING_KEYS = ("mark", "mechanism", "reproducer", "covered", "contested", "security", "area", "issue")
+_FINDING_KEYS = ("mark", "mechanism", "reproducer", "covered", "contested", "security", "area", "issue", "floor", "known")
+# Why a finding marked `ticket` is one (#900): above the floor, then the two
+# kinds the floor doesn't govern.
+FLOORS = ("security", "safety", "data", "test", "reuse", "late")
+# The floor's kinds that need `security: main` and its area, and those that need a reproducer.
+_OWNERS_FLOORS = ("security", "safety")
+_SHOWN_FLOORS = ("data", "test")
 _OUTCOME_KEYS = {
     "contested": ("outcome", "finding", "ruling"),
     "fail-closed": ("outcome", "mechanism"),
@@ -108,6 +127,10 @@ _SECURITY_RULE = "`security` is `change` (a security problem the change adds) or
 _OUTCOME_RULE = "`outcome` is `contested`, `fail-closed` or `split`"
 _RULING_RULE = "`ruling` is `kept` or `overturned`"
 _ISSUE_RULE = "`issue` is an issue's number, as 415 or \"#415\""
+_FLOOR_RULE = (
+    "`floor` is `security`, `safety`, `data` or `test` (above the floor), "
+    "or `reuse` (a copy the reuse rule lets through) or `late` (lines already reviewed)"
+)
 
 _FINDING_LINE = re.compile(
     r"<!-- workflow:finding n=([0-9]+) mark=(\S+) mechanism=(\S+) covered=(yes|no) "
@@ -413,6 +436,7 @@ def _finding(raw, i: int) -> Finding:
         if "area" not in raw:
             raise FindingsError(f"{where} is a security finding: give its `area`, the only part of it the record shows")
         mechanism = _name(raw["area"], where, "area")
+    _floor(raw, where, reproducer, security)
     return Finding(
         mark=raw["mark"],
         mechanism=mechanism,
@@ -421,6 +445,35 @@ def _finding(raw, i: int) -> Finding:
         security=security,
         issue=None if raw.get("issue") is None else _issue(raw["issue"], where, quoted=False),
     )
+
+
+def _floor(raw: dict, where: str, reproducer, security) -> None:
+    """The floor's keys (#900), which only the file has: a finding marked
+    `ticket` names why in `floor`, and `known` goes on a note. Never quotes
+    a value: an unknown floor is refused by the rule's words alone."""
+    mark = raw["mark"]
+    if "known" in raw:
+        if mark != "note":
+            raise FindingsError(f"{where}: `known` goes only with `note`: a note below the floor, for \"Known defects\"")
+        _flag(raw["known"], where, "known")
+    if mark != "ticket":
+        if "floor" in raw:
+            raise FindingsError(f"{where}: `floor` goes only with `ticket`")
+        return
+    if "floor" not in raw:
+        raise FindingsError(f"{where} is marked `ticket` but has no `floor`: {_FLOOR_RULE}")
+    floor = raw["floor"]
+    if not isinstance(floor, str) or floor not in FLOORS:
+        raise FindingsError(f"{where}: {_FLOOR_RULE}")
+    if floor in _OWNERS_FLOORS and security != "main":
+        raise FindingsError(
+            f"{where}: a `{floor}` floor goes with `security: main` and its `area`, the owner's way; "
+            "a security or safety problem the change adds blocks"
+        )
+    if security == "main" and floor not in _OWNERS_FLOORS:
+        raise FindingsError(f"{where} has `security: main` and is marked `ticket`: its `floor` is `security` or `safety`")
+    if floor in _SHOWN_FLOORS and not (reproducer or "").strip():
+        raise FindingsError(f"{where} is marked `ticket` with the `{floor}` floor but has no `reproducer`: give the concrete failing case, or mark it `note` with `known: true`")
 
 
 def _outcome(raw, i: int) -> Outcome:

@@ -21,7 +21,7 @@ ROUND = ["--kind", "round", "--round", "2", "--commit", SHA, "--reviewers", "sta
 FULL = {
     "findings": [
         {"mark": "blocks", "mechanism": "the requeue order", "reproducer": "a dropped PR requeued twice: queued once", "covered": True},
-        {"mark": "ticket", "mechanism": "label sync", "issue": 415},
+        {"mark": "ticket", "mechanism": "label sync", "issue": 415, "floor": "reuse"},
         {"mark": "note", "mechanism": "wording"},
         {"mark": "blocks", "mechanism": "token printed in the log", "reproducer": "run X: the log shows Y", "security": "change", "area": "auth"},
         {"mark": "blocks", "mechanism": "the requeue order", "reproducer": "requeue after a fix: queued twice", "contested": True},
@@ -123,7 +123,7 @@ def test_each_finding_its_flags_the_outcomes_and_the_split_flag_are_written(caps
 def test_a_security_findings_mechanism_and_reproducer_show_only_its_area(capsys, tmp_path):
     content = {"findings": [
         {"mark": "blocks", "mechanism": "session token in the redirect", "reproducer": "GET /login?next=evil: the token goes along", "security": "change", "area": "sign-in"},
-        {"mark": "ticket", "mechanism": "old cookie flags", "reproducer": "cookie lacks Secure", "security": "main", "area": "cookies", "issue": 420},
+        {"mark": "ticket", "mechanism": "old cookie flags", "reproducer": "cookie lacks Secure", "security": "main", "area": "cookies", "issue": 420, "floor": "security"},
     ]}
     out = written(capsys, tmp_path, content)
     for secret in ("session token", "redirect", "evil", "old cookie", "Secure"):
@@ -135,7 +135,7 @@ def test_a_security_findings_mechanism_and_reproducer_show_only_its_area(capsys,
 
 
 def test_notes_and_tickets_alone_leave_the_review_clean(capsys, tmp_path):
-    out = written(capsys, tmp_path, [{"mark": "note", "mechanism": "a"}, {"mark": "ticket", "mechanism": "b", "issue": "#9"}])
+    out = written(capsys, tmp_path, [{"mark": "note", "mechanism": "a"}, {"mark": "ticket", "mechanism": "b", "issue": "#9", "floor": "late"}])
     assert out.splitlines()[0].endswith(": clean. Reviewers: Standards, Spec, Correctness.")
     assert "rule=2 findings=2 outcomes=0 split=no result=clean -->" in out
     assert "issue=9 -->" in out
@@ -166,7 +166,7 @@ def test_a_mechanism_with_tildes_reads_back_and_three_backticks_are_refused(caps
     if "`" in name:
         assert "has a backtick" in refused(capsys, tmp_path, [{"mark": "note", "mechanism": name}])
         return
-    out = written(capsys, tmp_path, {"findings": [{"mark": "ticket", "mechanism": name, "issue": 3}],
+    out = written(capsys, tmp_path, {"findings": [{"mark": "ticket", "mechanism": name, "issue": 3, "floor": "late"}],
                                      "outcomes": [{"outcome": "split", "mechanism": name, "issue": 4}]})
     assert "~" not in "".join(l for l in out.splitlines() if l.startswith("<!-- workflow:"))
     (r,) = reviews.records_in(out)
@@ -611,9 +611,134 @@ def test_the_reader_never_raises_on_odd_lines():
         assert reviews.records_in(text) == []
 
 
+# The floor (#900) -------------------------------------------------------------
+# A finding outside the change is marked `ticket` only above the floor, and
+# every `ticket` entry names why in `floor`; the rest is a `note`, `known: true`.
+
+FLOORS = ("security", "safety", "data", "test", "reuse", "late")
+MAIN = {"security": "main", "area": "sign-in"}
+
+
+def ticket(**more):
+    return {"mark": "ticket", "mechanism": "label sync", **more}
+
+
+@pytest.mark.parametrize("floor", ["data", "test"])
+@pytest.mark.parametrize("reproducer", [None, "", "  "])
+def test_a_data_or_test_ticket_without_a_reproducer_is_refused_in_one_line_naming_it(capsys, tmp_path, floor, reproducer):
+    entry = ticket(floor=floor) if reproducer is None else ticket(floor=floor, reproducer=reproducer)
+    err = refused(capsys, tmp_path, [{"mark": "note", "mechanism": "a"}, entry])
+    assert len(err.strip().splitlines()) == 1, err
+    assert "finding 2" in err and "`reproducer`" in err and f"`{floor}`" in err
+
+
+@pytest.mark.parametrize("floor", ["data", "test"])
+def test_a_data_or_test_ticket_with_a_reproducer_reads(capsys, tmp_path, floor):
+    out = written(capsys, tmp_path, [ticket(floor=floor, reproducer="run X: the row is gone")])
+    assert "mark=ticket mechanism=label%20sync" in out and "result=clean" in out
+
+
+@pytest.mark.parametrize("floor", ["reuse", "late"])
+def test_a_reuse_or_late_ticket_reads_without_a_reproducer(capsys, tmp_path, floor):
+    out = written(capsys, tmp_path, [ticket(floor=floor)])
+    assert "- A ticket to fix it: the part `label sync`." in out
+
+
+@pytest.mark.parametrize("floor", ["security", "safety"])
+@pytest.mark.parametrize("given", [{}, {"security": "change", "area": "sign-in"}, {"security": "main"}])
+def test_a_security_or_safety_ticket_needs_security_main_and_its_area(capsys, tmp_path, floor, given):
+    err = refused(capsys, tmp_path, [ticket(floor=floor, **given)])
+    assert len(err.strip().splitlines()) == 1, err
+    assert "finding 1" in err
+    if "area" not in given and given:
+        assert "give its `area`" in err
+    else:
+        assert "`security: main`" in err
+
+
+@pytest.mark.parametrize("floor", ["security", "safety"])
+@pytest.mark.parametrize("reproducer", [{}, {"reproducer": "GET /x: SECRET-DETAIL"}])
+def test_a_security_or_safety_ticket_reads_with_or_without_a_reproducer(capsys, tmp_path, floor, reproducer):
+    out = written(capsys, tmp_path, [ticket(floor=floor, **MAIN, **reproducer)])
+    assert "- A ticket to fix it: a security or safety problem in code on the base branch, in `sign-in`." in out
+    assert "SECRET-DETAIL" not in out and "label sync" not in out
+
+
+@pytest.mark.parametrize("floor", ["data", "test", "reuse", "late"])
+def test_a_ticket_with_security_main_has_the_security_or_safety_floor(capsys, tmp_path, floor):
+    err = refused(capsys, tmp_path, [ticket(floor=floor, reproducer="r", **MAIN)])
+    assert "finding 1" in err and "`security` or `safety`" in err
+
+
+@pytest.mark.parametrize("floor", [None, "", "secutiry", "Security", "note", 3, True, ["data"]])
+def test_a_ticket_with_no_floor_or_one_outside_the_six_is_refused_saying_which_it_takes(capsys, tmp_path, floor):
+    err = refused(capsys, tmp_path, [ticket() if floor is None else ticket(floor=floor)])
+    assert len(err.strip().splitlines()) == 1, err
+    assert "finding 1" in err
+    for value in FLOORS:
+        assert f"`{value}`" in err, value
+
+
+@pytest.mark.parametrize("mark", ["blocks", "note"])
+def test_a_floor_goes_only_with_a_ticket(capsys, tmp_path, mark):
+    err = refused(capsys, tmp_path, [{"mark": mark, "mechanism": "a", "reproducer": "r", "floor": "data"}])
+    assert "finding 1" in err and "`floor` goes only with `ticket`" in err
+
+
+@pytest.mark.parametrize("entry", [
+    {"mark": "blocks", "mechanism": "a", "reproducer": "r"},
+    {"mark": "ticket", "mechanism": "a", "floor": "late"},
+])
+def test_known_on_an_entry_not_marked_note_is_refused(capsys, tmp_path, entry):
+    err = refused(capsys, tmp_path, [{**entry, "known": True}])
+    assert "finding 1" in err and "`known` goes only with `note`" in err
+
+
+@pytest.mark.parametrize("known", ["yes", 1, None])
+def test_known_is_true_or_false(capsys, tmp_path, known):
+    err = refused(capsys, tmp_path, [{"mark": "note", "mechanism": "a", "known": known}])
+    assert "finding 1: `known` is true or false" in err
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_a_note_for_known_defects_reads_and_its_record_is_as_before(capsys, tmp_path, known):
+    out = written(capsys, tmp_path, [{"mark": "note", "mechanism": "a", "known": known}])
+    assert out == written(capsys, tmp_path, [{"mark": "note", "mechanism": "a"}])
+
+
+def test_blocks_and_notes_without_the_new_keys_read_as_before(capsys, tmp_path):
+    out = written(capsys, tmp_path, [
+        {"mark": "blocks", "mechanism": "the requeue order", "reproducer": "r", "covered": True},
+        {"mark": "note", "mechanism": "wording"},
+        {"mark": "note", "mechanism": "a", "security": "main", "area": "cookies"},
+    ])
+    assert "<!-- workflow:finding n=1 mark=blocks mechanism=the%20requeue%20order covered=yes contested=no security=no issue=none -->" in out
+    assert "<!-- workflow:finding n=2 mark=note mechanism=wording covered=no contested=no security=no issue=none -->" in out
+    assert "<!-- workflow:finding n=3 mark=note mechanism=cookies covered=no contested=no security=main issue=none -->" in out
+
+
+@pytest.mark.parametrize("bad", [{"floor": "token sent in redirect"}, {"known": "token sent in redirect"}])
+def test_a_floor_refusal_never_quotes_the_findings_values(capsys, tmp_path, bad):
+    err = refused(capsys, tmp_path, [{"mark": "ticket", "mechanism": "m", "reproducer": "token r", **MAIN, **bad}])
+    assert "token" not in err and "finding 1" in err
+
+
+def test_a_ticket_without_a_floor_is_refused_from_the_python_reader_too():
+    with pytest.raises(findings_mod.FindingsError, match="finding 1"):
+        findings_mod.load(json.dumps([ticket()]))
+
+
 # Docs -------------------------------------------------------------------------
 
 
 def test_the_changelog_notes_it_under_unreleased():
     unreleased = since_0110()
     assert "#370" in unreleased and "--findings" in unreleased and "rule=2" in unreleased
+
+
+def test_the_changelog_notes_the_floor_under_unreleased():
+    note = since_0110()
+    assert "(#900)" in note
+    start = note.index("(#900)")
+    rest = note[start:note.index("\n\n**", start)] if "\n\n**" in note[start:] else note[start:]
+    assert "`floor`" in rest and "`known`" in rest
