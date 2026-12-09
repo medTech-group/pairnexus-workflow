@@ -213,6 +213,14 @@ def test_a_record_past_githubs_comment_limit_is_refused(capsys, tmp_path):
     assert f"past the {reviews.RECORD_LIMIT} a comment holds with a cloud session's footer" in err
 
 
+def test_a_record_too_long_never_says_to_file_its_findings_as_a_ticket(capsys, tmp_path):
+    # A ticket names a floor (#900), and a lesser finding outside the change is
+    # a note: the refusal's advice never sends findings to a ticket.
+    err = refused(capsys, tmp_path, [{"mark": "note", "mechanism": f"p{i}"} for i in range(findings_mod.MAX_ITEMS)])
+    assert "past the" in err and "ticket" not in err
+    assert err.rstrip().endswith("shorten the parts' names")
+
+
 def _units(text):
     return len(text.encode("utf-16-le")) // 2
 
