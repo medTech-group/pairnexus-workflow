@@ -274,7 +274,7 @@ Planning is reviewed before it's offered or published (flow §1 and §2): a map 
 
 No Standards reviewer and no explorer: there is no code to hold to the standards and nothing to use.
 
-**A later round's briefs,** from round 2, when it is given `since.md` or `since.patch`: both briefs say to read it and what it cites (the answers, ADRs, glossary entries, rules and passages it names), with the whole document to read around it, and to report findings on the changed text, and on unchanged text only where the change makes it wrong (a contradiction it creates, an answer it drops). With neither file, the whole document is new to the round.
+**A later round's briefs,** from round 2, when it is given `since.md` or `since.patch`: both briefs say to read it and what it cites (the answers, ADRs, glossary entries, rules and passages it names), with the whole document to read around it, and to report findings on the changed text, and on unchanged text only where the change makes it wrong (a contradiction it creates, an answer it drops). They also read the whole document, whatever changed, against each finding of the six kinds `previous.md` lists, reporting again, with its kind, one still there, and against each answer posted since the round before, which the brief names, reporting one the document drops or changes. With neither file, the whole document is new to the round.
 
 **What blocks.** Each reviewer marks every finding as one of six kinds, quoting the lines it rests on (the document's, and the answer's, the code's or the rule's):
 1. an owner's answer dropped, changed in meaning, or made up (stated as theirs, or as settled where they left it open);

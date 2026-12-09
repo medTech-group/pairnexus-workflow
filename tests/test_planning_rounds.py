@@ -70,6 +70,23 @@ def test_both_briefs_say_what_a_later_round_reports_on():
     assert p.index("**The reviewers,**") < p.index("**A later round's briefs") < p.index("**What blocks.**")
 
 
+def test_a_later_round_still_reads_the_whole_document_for_earlier_findings_and_new_answers():
+    """A finding the session disagreed with and left in place still counts (**What blocks**),
+    and an answer posted since the round before may be missing where no text changed: a
+    later round reads the whole document for both, so neither is lost to its narrower scope."""
+    later = _lead("A later round's briefs")
+    assert "each finding of the six kinds `previous.md` lists" in later
+    assert "reporting again, with its kind, one still there" in later
+    assert "each answer posted since the round before, which the brief names" in later
+    assert "reporting one the document drops or changes" in later
+    assert "whatever changed" in later
+    # The Correctness reviewer's file says the same where it names `since.md`.
+    text = _flatten(_read("agents/correctness-reviewer.md"))
+    item = text.split("- in a planning review, from round 2:", 1)[1].split(" - ", 1)[0]
+    assert "each finding of the six kinds `previous.md` lists" in item
+    assert "each answer posted since the round before" in item
+
+
 # --- §8: the limit counts once ------------------------------------------------
 
 
