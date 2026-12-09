@@ -156,38 +156,20 @@ def test_the_limit_counts_once_in_a_document_s_life():
 # --- §8: an edit after publishing ---------------------------------------------
 
 
-def test_an_edit_after_publishing_gets_one_round_on_its_change():
+def test_an_edit_after_publishing_gets_one_round():
     edit = _lead("An edit after publishing")
-    assert "one round, on its change, whatever rounds the spec has had" in edit
+    assert "one round, whatever rounds the spec has had" in edit
     assert "the next round number" in edit
     assert "No second round follows it" in edit
     assert "named in a comment on the spec's issue" in edit
     # Still unreviewed until that round is recorded.
     assert "reads as unreviewed until that round is recorded" in edit
-    # Its `since.md` is the edit against the body as published.
-    assert "`since.md`" in edit and "as published before the edit" in edit
-
-
-def test_an_edit_s_round_has_the_body_before_it_or_reads_the_whole_document():
-    """The body as published is saved before the edit is saved, since the edit replaces
-    it; an edit made on GitHub has none saved, and an empty `since.md` is never given:
-    either way the round reads the whole document (§8's **The inputs**)."""
-    edit = _lead("An edit after publishing")
-    assert "fetched before the edit is saved" not in edit
-    assert "the session saves, as GitHub returns it, before it saves the edit" in edit
-    assert "an edit the owner made on GitHub has none, and its round reads the whole document" in edit
+    # Its round reads the whole document: it is given no `since.md`.
+    assert "Its round reads the whole document" in edit
+    assert "`since.md`" not in edit
     since = _since_input()
-    assert "for an edit after publishing, the body saved before it" in since
-    assert "when `since.md` comes out empty" in since
+    assert "For an edit after publishing (**An edit after publishing**)" in since
     assert "the round reads the whole document, as round 1 does" in since
-    # The guided start saves the body before each edit the session saves.
-    text = _flatten(_read(START))
-    first = _between(text, "**Edit the spec first**:", ";")
-    assert "its body as published saved first (`review-panel` §8)" in first
-    step = _between(text, "**Add to an existing issue:**", " 3. If it's a spec")
-    assert "2. Edit it on yes, a spec's body as published saved first (`review-panel` §8)." in step
-    course = _between(text, "- edit it on GitHub, or ask you to;", ";")
-    assert "with no second after it, its body as published saved first" in course
 
 
 def test_each_record_is_for_the_body_its_round_read_around():
@@ -222,7 +204,7 @@ def test_flow_s_decision_questions_say_the_rounds_rule():
     bullet = dq.split("**Not the planning review.**", 1)[1].split(" - **", 1)[0]
     assert "Round 1 reads the whole document, later rounds what changed since the round before" in bullet
     assert "at most `run.review_rounds` rounds in its whole life" in bullet
-    assert "an edit after publishing one round on its change" in bullet
+    assert "an edit after publishing one round, outside them" in bullet
 
 
 def test_no_part_of_the_flow_or_start_says_an_edit_gets_rounds():
@@ -238,14 +220,14 @@ def test_start_s_spec_step_says_the_rounds_rule():
     assert "at most `run.review_rounds` rounds in its whole life" in review
 
 
-def test_start_s_edits_get_one_round_on_their_change():
+def test_start_s_edits_get_one_round():
     text = _flatten(_read(START))
     first = _between(text, "**Edit the spec first**:", ";")
-    assert "one round, on its change, with no second" in first
+    assert "one round, with no second after it" in first
     add = _between(text, "If it's a spec, its edited body gets another planning round", ". If its tickets")
-    assert "one round, on its change, with no second" in add
+    assert "one round, with no second after it" in add
     course = _between(text, "a spec you edit gets another planning round", ";")
-    assert "one round, on its change, with no second" in course
+    assert "one round, with no second after it" in course
 
 
 # --- the changelog -------------------------------------------------------------
@@ -262,6 +244,8 @@ def test_the_changelog_notes_it_under_unreleased():
     # whole-document round outside its three: the note never says it gets none.
     assert "gets no further round" not in note
     assert "one round" in note
+    # An edit after publishing: one round, reading the whole document (§8).
+    assert "An edit after publishing gets one round, reading the whole document" in note
     assert "tests/test_planning_rounds.py" in note
 
 
