@@ -7,6 +7,7 @@ file, by bold lead and key phrase as `tests/test_planning_six_kinds.py` reads
 import re
 
 from changelog_notes import entry
+from conftest import KIT
 from test_planning_six_kinds import PANEL, REVIEWER, _between, _flatten, _lead, _read
 
 # The definition of the project's safety rules, as §8 and the reviewer's
@@ -93,6 +94,46 @@ def test_a_data_or_test_ticket_gives_a_reproducer_in_the_report_and_under_reprod
     assert "blocks" in line and re.search(r"ticket with the floor `data` or `test`", line), line
     reproducers = _flatten(_lead(_rule(), "Reproducers")).split(":", 1)[0]
     assert "marked blocks" in reproducers and re.search(r"ticket with the floor `data` or `test`", reproducers), reproducers
+
+
+# --- a security problem the change adds, marked a ticket (#923) ---------------
+
+
+def _exception() -> str:
+    """§3's paragraph on the findings file, from its one exception on."""
+    section = _flatten(_between(_read(PANEL), "\n## 3. After each round\n", "\n## 4."))
+    start = "The one exception is a security problem the change adds (`security: change`) marked a ticket to fix it"
+    assert section.count(start) == 1, "one exception in §3"
+    return start + section.split(start, 1)[1].split(" A note is answered", 1)[0]
+
+
+SECURITY_CHANGE_FLOOR = r"floor `security`"
+
+
+def test_section_3s_exception_and_the_floor_name_the_same_floor_for_a_security_change_ticket():
+    exception = _exception()
+    floor = _flatten(_floor())
+    assert re.search(r"[Aa] security problem the change adds (\(`security: change`\) )?marked a ticket to fix it", floor), floor
+    floor_sentence = [s for s in re.split(r"(?<=\.) ", floor) if "security problem the change adds" in s]
+    for joined in (exception, " ".join(floor_sentence)):
+        assert re.search(SECURITY_CHANGE_FLOOR, joined), joined
+        assert "fixed in the pull request" in joined, joined
+        assert "no `issue`" in joined, joined
+        assert "not clean" in joined, joined
+    # The floor names no other floor for it.
+    for other in ("safety", "data", "test", "reuse", "late"):
+        assert not re.search(rf"security: change`[^.]*floor `{other}`", floor), other
+
+
+def test_section_4s_findings_file_says_which_security_goes_with_which_floor():
+    four = _flatten(_between(_read(PANEL), "\n## 4. Post the review record\n", "\n## 5."))
+    assert re.search(r"`security` needs `security: main` or `security: change`", four), four
+    assert re.search(r"`safety` needs `security: main`", four), four
+
+
+def test_the_merge_rule_says_a_security_change_ticket_keeps_a_review_unclean():
+    flow = _flatten((KIT / "docs/flow.md").read_text(encoding="utf-8"))
+    assert "a security problem the change adds marked a ticket to fix it is one too" in flow
 
 
 # --- what doesn't change ------------------------------------------------------

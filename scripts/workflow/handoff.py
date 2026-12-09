@@ -161,7 +161,7 @@ def comment(*, head, round, passes, record: reviews_mod.Record | None = None, ti
     if record is not None and record.kind == "pass" and not h.passes:
         raise HandOffError("--record is a Correctness pass's, with --passes 0: give the last review's record, or the passes so far")
     found = record.found if record is not None else findings_mod.Findings()
-    blocking = [f for f in found.findings if f.mark == "blocks"]
+    blocking = [f for f in found.findings if f.blocks]
     if blocking:
         listed = "\n".join(["Open blocking findings:",
                             *(f"- {f.part()}{findings_mod.KEPT_SAID if f.contested else ''}." for f in blocking)])

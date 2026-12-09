@@ -30,6 +30,8 @@ NOTE = {"mark": "note", "mechanism": "wording"}
 # Another part than BLOCKS's, so two reviews in a row don't repeat a part (#427's circuit breaker).
 ELSEWHERE = {**BLOCKS, "mechanism": "the label sync"}
 SECURITY_NOTE = {"mark": "note", "mechanism": "token scope", "security": "change", "area": "sign-in"}
+# A security problem the change adds marked a ticket to fix it (#923): never filed, it still blocks.
+SECURITY_TICKET = {"mark": "ticket", "mechanism": "token scope", "security": "change", "area": "sign-in", "floor": "security"}
 
 
 def new(found=(), kind="round", rnd=1, commit=HEAD, outcomes=(), split=False, reviewers=None, hashes=(None, None)):
@@ -79,6 +81,22 @@ KEPT_RULING = [{"outcome": "contested", "finding": 1, "ruling": "kept"}]
 def test_a_blocking_or_kept_finding_makes_the_round_not_clean(project, capsys, found, outcomes):
     got, _ = check(project, capsys, with_records(new(found, rnd=2, outcomes=outcomes)))
     assert review_ids(got) == [("review_not_clean", "round")]
+
+
+@pytest.mark.parametrize("found", [[SECURITY_TICKET], [NOTE, SECURITY_TICKET, TICKET]], ids=["alone", "among-others"])
+def test_a_security_change_ticket_makes_the_round_not_clean(project, capsys, found):
+    [r] = reviews.read([comment(new(found))])
+    assert r.rule == reviews.RULE and not r.found.clean
+    got, _ = check(project, capsys, with_records(new(found, rnd=2)))
+    assert got["decision"] == "not_yet"
+    assert review_ids(got) == [("review_not_clean", "round")]
+
+
+def test_a_security_change_ticket_on_a_pass_isnt_clean(project, capsys):
+    data = with_records(new([BLOCKS], rnd=3, commit=EARLIER), new([SECURITY_TICKET], kind="pass", rnd=3))
+    got, _ = check(project, capsys, data, "--review-rounds", "3")
+    assert got["decision"] == "not_yet"
+    assert review_ids(got) == [("pass_not_clean", None)]
 
 
 def test_a_blocking_finding_fixed_in_the_same_review_still_makes_it_not_clean(project, capsys):

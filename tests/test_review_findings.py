@@ -653,8 +653,9 @@ def test_a_reuse_or_late_ticket_reads_without_a_reproducer(capsys, tmp_path, flo
 
 
 @pytest.mark.parametrize("floor", ["security", "safety"])
-@pytest.mark.parametrize("given", [{}, {"security": "change", "area": "sign-in"}, {"security": "main"}])
+@pytest.mark.parametrize("given", [{}, {"security": "main"}])
 def test_a_security_or_safety_ticket_needs_security_main_and_its_area(capsys, tmp_path, floor, given):
+    # A `security` floor with `security: change` reads since #923 (below).
     err = refused(capsys, tmp_path, [ticket(floor=floor, **given)])
     assert len(err.strip().splitlines()) == 1, err
     assert "finding 1" in err
@@ -734,6 +735,77 @@ def test_a_floor_refusal_never_quotes_the_findings_values(capsys, tmp_path, bad)
 def test_a_ticket_without_a_floor_is_refused_from_the_python_reader_too():
     with pytest.raises(findings_mod.FindingsError, match="finding 1"):
         findings_mod.load(json.dumps([ticket()]))
+
+
+# A security problem the change adds, marked a ticket (#923) -------------------
+# It is never filed but fixed in the pull request, since it still blocks: its
+# floor is `security`, it carries no `issue`, and its review isn't clean.
+
+CHANGE = {"security": "change", "area": "sign-in"}
+
+
+@pytest.mark.parametrize("reproducer", [{}, {"reproducer": "GET /x: SECRET-DETAIL"}])
+def test_a_security_change_ticket_with_the_security_floor_reads_and_the_round_is_not_clean(capsys, tmp_path, reproducer):
+    out = written(capsys, tmp_path, [{"mark": "note", "mechanism": "wording"}, ticket(floor="security", **CHANGE, **reproducer)])
+    assert "result=not-clean" in out and "result=clean" not in out
+    assert "<!-- workflow:finding n=2 mark=ticket mechanism=sign-in covered=no contested=no security=change issue=none -->" in out
+    assert "a security problem the change adds, in `sign-in`" in out
+    assert "SECRET-DETAIL" not in out and "label sync" not in out
+
+
+@pytest.mark.parametrize("floor", ["safety", "data", "test", "reuse", "late"])
+def test_a_security_change_ticket_with_any_other_floor_is_refused_in_one_line_naming_it(capsys, tmp_path, floor):
+    entry = ticket(floor=floor, reproducer="token SECRET-DETAIL", **CHANGE)
+    err = refused(capsys, tmp_path, [{"mark": "note", "mechanism": "a"}, entry])
+    assert len(err.strip().splitlines()) == 1, err
+    assert "finding 2" in err and "`security`" in err and "`security: change`" in err
+    assert "SECRET-DETAIL" not in err and "sign-in" not in err and "label sync" not in err
+
+
+@pytest.mark.parametrize("issue", [415, "#415"])
+def test_a_security_change_ticket_with_an_issue_is_refused_in_one_line_naming_it(capsys, tmp_path, issue):
+    entry = ticket(floor="security", reproducer="token SECRET-DETAIL", issue=issue, **CHANGE)
+    err = refused(capsys, tmp_path, [{"mark": "note", "mechanism": "a"}, entry])
+    assert len(err.strip().splitlines()) == 1, err
+    assert "finding 2" in err and "`issue`" in err and "never filed" in err
+    assert "SECRET-DETAIL" not in err and "sign-in" not in err and "415" not in err
+
+
+def test_a_security_change_ticket_is_not_clean_from_the_python_reader_too():
+    found = findings_mod.load(json.dumps([ticket(floor="security", **CHANGE)]))
+    assert not found.clean
+    assert findings_mod.load(json.dumps([ticket(floor="security", **MAIN)])).clean
+
+
+def test_a_record_line_giving_a_security_change_ticket_an_issue_is_never_read():
+    for result in ("clean", "not-clean"):
+        text = (
+            f"<!-- workflow:review kind=round round=1 commit={SHA} reviewers=spec rule=2 findings=1 outcomes=0 split=no result={result} -->\n"
+            "<!-- workflow:finding n=1 mark=ticket mechanism=sign-in covered=no contested=no security=change issue=415 -->"
+        )
+        assert reviews.records_in(text) == []
+
+
+def test_a_record_with_a_security_change_ticket_reads_back_not_clean(capsys, tmp_path):
+    out = written(capsys, tmp_path, [ticket(floor="security", **CHANGE)])
+    [r] = reviews.records_in(out)
+    assert r.rule == reviews.RULE and not r.found.clean and r.clean is False
+
+
+def test_a_record_saying_clean_with_a_security_change_ticket_is_never_read():
+    text = (
+        f"<!-- workflow:review kind=round round=1 commit={SHA} reviewers=spec rule=2 findings=1 outcomes=0 split=no result=clean -->\n"
+        "<!-- workflow:finding n=1 mark=ticket mechanism=sign-in covered=no contested=no security=change issue=none -->"
+    )
+    assert reviews.records_in(text) == []
+
+
+def test_the_changelog_notes_the_security_change_ticket_under_unreleased():
+    note = since_0110()
+    assert "(#923)" in note
+    start = note.index("(#923)")
+    rest = note[start:note.index("\n\n", start)] if "\n\n" in note[start:] else note[start:]
+    assert "`security: change`" in rest and "`floor`" in rest and "not clean" in rest
 
 
 # Docs -------------------------------------------------------------------------
