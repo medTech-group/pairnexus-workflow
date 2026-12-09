@@ -72,7 +72,7 @@ def test_open_blocking_findings_come_from_the_record_a_security_one_by_its_area_
         *BLOCKS,
         {"mark": "blocks", "mechanism": "token check", "reproducer": "SECRET-DETAIL an expired token passes", "security": "change", "area": "sign-in"},
         {"mark": "note", "mechanism": "wording"},
-        {"mark": "ticket", "mechanism": "label sync", "issue": 415},
+        {"mark": "ticket", "mechanism": "label sync", "issue": 415, "floor": "reuse"},
     ])
     assert "- the part `the requeue order`." in text
     assert "- a security problem the change adds, in `sign-in`." in text
@@ -94,7 +94,7 @@ def test_a_blocking_findings_own_ticket_is_a_ticket_filed():
 
 def test_tickets_filed_join_the_records_tickets_and_splits_once_each_in_number_order():
     text = from_record({
-        "findings": [{"mark": "ticket", "mechanism": "label sync", "issue": 415}],
+        "findings": [{"mark": "ticket", "mechanism": "label sync", "issue": 415, "floor": "reuse"}],
         "outcomes": [{"outcome": "split", "mechanism": "the preview reader", "issue": 416}],
     }, tickets=(417, 415))
     assert "Tickets filed: #415, #416, #417." in text

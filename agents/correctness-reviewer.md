@@ -36,6 +36,15 @@ You also get the list of changed files. Read each in full in the repo, not only 
 4. **The project's safety rules and other written rules,** each one in `rules.md` and in the architecture documents given (the pages under `docs/architecture/` in the scratch directory): data isolation, what may appear in logs, notifications, issues and PRs, permissions, and the project's own domain rules. The project's safety rules are the rules its rule documents (`project.rules`, copied into `rules.md`) list under a heading that names safety, security or what must not break ("Safety rules", "Security", "Must not break"), and `profile.md`'s sensitive-data and secrets sections. They need not be about safety in the narrow sense: a rule about money, stored data, a public interface, approved wording or a legal duty is one when the project lists it there. A rule listed elsewhere is not one, however firmly it is written, and a project that lists none has none. A safety problem is wider than the list: a reviewer still reports one that no listed rule names.
 5. **Security,** where the change touches auth, input, files, payments or outward calls: injection, gaps in authorisation, secrets in code or output.
 
+## The floor
+
+Under the rule for build reviewers (`rule.md`), a finding about code the change neither touches nor reaches, or about a written rule broken outside the change's own lines, is marked a ticket to fix it only when it is:
+- a security or safety problem (a breach of one of the project's safety rules is one);
+- with a reproducer, lost or exposed data;
+- with a reproducer, a broken or flaky test, or a required check that fails.
+
+The reviewer places each finding against the floor, never the session. Anything else of that kind is marked **note**, with `known: true` in its entry, for the project's "Known defects" issue. A security or safety problem in code already on the base branch is `security: main`, with its area, with or without a reproducer, as `rule.md` says. A copy the reuse rule lets through and a finding on lines already reviewed stay marked a ticket to fix it.
+
 ## How to report
 
 Report each finding with:

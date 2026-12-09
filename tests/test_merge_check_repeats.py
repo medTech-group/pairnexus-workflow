@@ -128,7 +128,7 @@ def test_security_findings_never_count(project, capsys, security):
         assert not repeats(got) and [r["id"] for r in review_reasons(got)] == ["review_not_clean"], recs
 
 
-@pytest.mark.parametrize("found", [[{**BLOCKS, "mark": "note"}, OTHER], [{**BLOCKS, "mark": "ticket", "issue": 471}, OTHER], [TICKET, NOTE, OTHER]])
+@pytest.mark.parametrize("found", [[{**BLOCKS, "mark": "note"}, OTHER], [{**BLOCKS, "mark": "ticket", "issue": 471, "floor": "late"}, OTHER], [TICKET, NOTE, OTHER]])
 def test_a_note_or_a_ticket_on_the_part_breaks_the_run(project, capsys, found):
     got = run(project, capsys, new([BLOCKS], rnd=1, commit=EARLIER), new(found, rnd=2, commit=MIDDLE), new([BLOCKS], rnd=3))
     assert not repeats(got)

@@ -409,7 +409,7 @@ def record(*, kind, round, commit=None, reviewers, clean, body=None, diff=None, 
         raise RecordError(
             f"the record would come to {size} characters with its hashes, counted as GitHub counts them (UTF-16 units), "
             f"past the {RECORD_LIMIT} a comment holds with a cloud session's footer (GitHub takes {COMMENT_LIMIT}): "
-            "file the lesser findings as one ticket and give its issue, or shorten the parts' names"
+            "shorten the parts' names"
         )
     return text
 

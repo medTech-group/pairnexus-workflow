@@ -4,6 +4,7 @@ Covers: scripts/workflow/cli.py
 Covers: scripts/workflow/evidence.py
 Covers: scripts/workflow/fallback.sh
 Covers: scripts/workflow/fetch.py
+Covers: scripts/workflow/findings.py
 Covers: scripts/workflow/graph.py
 Covers: scripts/workflow/issues.py
 Covers: scripts/workflow/proc.py
@@ -13,7 +14,7 @@ Covers: scripts/workflow/reviews.py
 Covers: scripts/workflow/status.py
 Covers: scripts/workflow/vendor.py
 
-Interface: `proc.run(argv, *, cwd=None, env=None, timeout, stderr=False) -> Done` and `proc.output(argv, *, cwd=None, timeout) -> str | None`; `graph.parse_id(text) -> Id` (raises `BadId`), `graph.cites(root, base, ids, issues, prs, *, repo, sensitive, note) -> (results, unread)` (the issues and pull requests as lists of objects, their pages flattened; raises `GraphError`), each result's `as_dict()` the spec's `--json` object, and `graph.text(results, notes) -> str`.
+Interface: `proc.run(argv, *, cwd=None, env=None, timeout, stderr=False) -> Done` and `proc.output(argv, *, cwd=None, timeout) -> str | None`; `graph.parse_id(text) -> Id` (raises `BadId`), `graph.cites(root, base, ids, issues, prs, *, repo, sensitive, note) -> (results, unread)` (the issues and pull requests as lists of objects, their pages flattened; raises `GraphError`), each result's `as_dict()` the spec's `--json` object, and `graph.text(results, notes) -> str`; `findings.load(text) -> Findings` and `findings.from_file(path) -> Findings` (raise `FindingsError`), a build review's findings file read and checked, `workflow review-record --findings` writing its record from it.
 
 # scripts/workflow
 
@@ -69,6 +70,8 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `unnameable`: in `research.py`, why no key-source line could name a link (a space, a line break, a control character, `<` or `>`), else None. `ascii_link` and `link_problem` both refuse such a link with it.
 
 ## Rules
+
+- `findings.py`: a finding marked `ticket` names why in `floor` (`security`, `safety`, `data`, `test`, `reuse` or `late`), and `known` marks a note below the floor for "Known defects" (#900). Both, like `reproducer`, are the file's alone: the checks that only the file can make live in `_finding` and `_floor`, and `checked`, which the record's reader shares, never sees them, so a record's lines read as before.
 
 - `fallback.sh`: the guard's fallback without Python reads the profile only through `PROFILE_TOML`, set once, which reads it only when it is a file, else as an empty profile, as `_open_file` does for the old-Python path; a new read of the profile there goes through `PROFILE_TOML` too (#859).
 

@@ -180,9 +180,9 @@ def test_rule_reads_the_architecture_documents_as_written_rules():
     # Its inputs name them.
     for words in ("the pages copied under `docs/architecture/`", "`pages.md`", "`run.md`"):
         assert words in rule, words
-    # A breach in the change's own lines blocks, and outside them is a ticket to fix it.
+    # A breach in the change's own lines blocks, and outside them is placed against the floor (#900).
     assert "a breach of a written rule (`rules.md` or an architecture document given) in the change's own lines." in rule
-    assert "a breach of a written rule (`rules.md` or an architecture document given) outside the change's own lines" in rule
+    assert "about a written rule (`rules.md` or an architecture document given) broken outside the change's own lines" in rule
 
 
 def test_rule_marks_a_copy_the_reuse_rule_lets_through_a_ticket():
