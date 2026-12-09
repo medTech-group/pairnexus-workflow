@@ -1,7 +1,7 @@
 """#897: planning rounds after the first read what changed, a document gets its
 rounds once in its life, and an edit after publishing gets one round (ADR 0003,
 item 2; parent #363). Read as a text contract on `review-panel` §8, the flow and
-the guided start, by bold lead as `tests/test_planning_six_kinds.py` reads them:
+the guided start, by bold lead with `tests/test_planning_six_kinds.py`'s helpers:
 each test checks what a part says, not its exact wording."""
 
 import re
@@ -9,14 +9,14 @@ import shlex
 import subprocess
 
 from changelog_notes import entry
-from kit_text import PANEL, between as _between, flatten as _flatten, lead, planning as _planning, read as _read
+from test_planning_six_kinds import PANEL, _between, _flatten, _lead as _lead_in, _planning, _read
 
 START = "skills/start/SKILL.md"
 
 
 def _lead(name: str) -> str:
     """§8's paragraph (with its list) that opens with the bold `name`, flattened."""
-    return _flatten(lead(_planning(), name))
+    return _flatten(_lead_in(_planning(), name))
 
 
 # --- §8: what a later round is given ------------------------------------------
