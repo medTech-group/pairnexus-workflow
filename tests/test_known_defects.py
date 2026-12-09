@@ -152,6 +152,24 @@ def test_it_is_filed_when_there_is_none_with_its_title_and_marker():
     assert "never `ready-for-agent`" in filed
 
 
+def test_the_issue_and_a_no_chain_comment_say_which_kind_of_defect_it_is():
+    # Not every entry is outside a change: a `late` one is on the pull request's own lines.
+    assert "the defects reviews find and file no ticket for:" in _flatten(_known())
+    # The body names both kinds: lesser defects, and graver ones a review-filed ticket's pull request doesn't file.
+    filed = _flatten(_lead(_known(), "Filing it:"))
+    assert "lesser defects reviews found outside their changes" in filed
+    assert "graver ones a pull request building a ticket a review filed doesn't file" in filed
+    # A comment No chain moved there says its floor in plain words.
+    comment = _flatten(_lead(_known(), "The comment:"))
+    assert "**No chain**" in comment
+    for floor, words in (
+        ("data", "lost or exposed data"),
+        ("test", "a broken or flaky test or a failing required check"),
+        ("late", "on lines already reviewed in the pull request that found it"),
+    ):
+        assert f'"{words}" (`{floor}`)' in comment, floor
+
+
 def test_with_two_the_lower_number_stands_and_the_other_is_closed_once_copied():
     two = _flatten(_lead(_known(), "Two of them:"))
     assert "the one with the lower number stands" in two
