@@ -190,6 +190,9 @@ def test_the_changelog_notes_it_under_unreleased():
     note = _flatten(entry("#897"))
     assert "`since.md`" in note
     assert "draft's earlier rounds count toward its three" in note
+    # ADR 0003 gives a draft whose last round under the old rule wasn't clean one
+    # whole-document round outside its three: the note never says it gets none.
+    assert "gets no further round" not in note
     assert "one round" in note
     assert "tests/test_planning_rounds.py" in note
 
