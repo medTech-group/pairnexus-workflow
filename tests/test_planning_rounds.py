@@ -7,36 +7,14 @@ each test checks what a part says, not its exact wording."""
 import re
 
 from changelog_notes import entry
-from conftest import KIT
+from kit_text import PANEL, between as _between, flatten as _flatten, lead, planning as _planning, read as _read
 
-PANEL = "skills/review-panel/SKILL.md"
 START = "skills/start/SKILL.md"
 
 
-def _read(rel: str) -> str:
-    return (KIT / rel).read_text(encoding="utf-8")
-
-
-def _flatten(text: str) -> str:
-    return " ".join(text.split())
-
-
-def _between(text: str, start: str, end: str) -> str:
-    assert start in text, f"has {start!r}"
-    return text.split(start, 1)[1].split(end, 1)[0]
-
-
-def _planning() -> str:
-    """`review-panel` §8, up to the next heading, as written."""
-    return _between(_read(PANEL), ". The planning review\n", "\n## ")
-
-
-def _lead(lead: str) -> str:
-    """§8's paragraph (with its list) that opens with the bold `lead`, flattened."""
-    text = _planning()
-    start = f"\n**{lead}"
-    assert text.count(start) == 1, f"one paragraph opens with **{lead}"
-    return _flatten(text.split(start, 1)[1].split("\n\n**", 1)[0])
+def _lead(name: str) -> str:
+    """§8's paragraph (with its list) that opens with the bold `name`, flattened."""
+    return _flatten(lead(_planning(), name))
 
 
 # --- §8: what a later round is given ------------------------------------------
