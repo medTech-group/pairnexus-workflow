@@ -5,6 +5,8 @@ the guided start, by bold lead as `tests/test_planning_six_kinds.py` reads them:
 each test checks what a part says, not its exact wording."""
 
 import re
+import shlex
+import subprocess
 
 from changelog_notes import entry
 from kit_text import PANEL, between as _between, flatten as _flatten, lead, planning as _planning, read as _read
@@ -53,6 +55,55 @@ def test_a_later_round_is_given_since_md_or_since_patch():
 def test_round_1_reads_the_whole_document():
     since = _since_input()
     assert "Round 1 reads the whole document" in since or "round 1 reads the whole document" in since
+
+
+# --- §8: the since.md recipe, run for real --------------------------------------
+
+BEFORE = "<the round before's spec.md>"
+AFTER = "<this round's spec.md>"
+
+
+def _since_md(scratch, before, after) -> subprocess.CompletedProcess:
+    """§8's `since.md` recipe as written, run through bash in `scratch` on two spec files."""
+    found = re.findall(r"`(diff -U3 -F [^`]*)`", _since_input())
+    assert len(found) == 1, "one `since.md` recipe"
+    recipe = found[0]
+    assert BEFORE in recipe and AFTER in recipe
+    command = recipe.replace(BEFORE, shlex.quote(str(before))).replace(AFTER, shlex.quote(str(after)))
+    return subprocess.run(["bash", "-c", command], cwd=scratch, capture_output=True, text=True)
+
+
+SPEC = (
+    "# Booking reminders\n\n## What to build\n\nA reminder the day before each booking.\n\n"
+    "Sent by email.\n\nOne line of text.\n\nNo more.\n\n"
+    "## Acceptance criteria\n\n- [ ] A booking made today gets its reminder tomorrow.\n"
+)
+
+
+def test_since_md_holds_each_change_under_the_heading_it_sits_in(tmp_path):
+    before, after = tmp_path / "r1-spec.md", tmp_path / "r2-spec.md"
+    before.write_text(SPEC, encoding="utf-8")
+    after.write_text(SPEC.replace("Sent by email.", "Sent by text message."), encoding="utf-8")
+    _since_md(tmp_path, before, after)
+    since = (tmp_path / "since.md").read_text(encoding="utf-8")
+    # diff exits 1 when they differ, and the recipe keeps since.md then.
+    hunks = [line for line in since.splitlines() if line.startswith("@@")]
+    assert len(hunks) == 1 and hunks[0].endswith("@@ ## What to build"), hunks
+    assert "-Sent by email." in since and "+Sent by text message." in since
+
+
+def test_since_md_is_never_left_empty_or_from_a_failed_run(tmp_path):
+    """The same body twice (diff exits 0), or a file gone (diff exits 2): no `since.md`,
+    so the round reads the whole document, as round 1 does."""
+    before, after = tmp_path / "r1-spec.md", tmp_path / "r2-spec.md"
+    before.write_text(SPEC, encoding="utf-8")
+    after.write_text(SPEC, encoding="utf-8")
+    _since_md(tmp_path, before, after)
+    assert not (tmp_path / "since.md").exists()
+    _since_md(tmp_path, tmp_path / "gone-spec.md", after)
+    assert not (tmp_path / "since.md").exists()
+    since = _since_input()
+    assert "any other exit (the same text, or a failure) leaves none" in since
 
 
 # --- §8: what a later round reports on ----------------------------------------
