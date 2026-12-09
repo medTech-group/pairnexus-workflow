@@ -1943,7 +1943,7 @@ _TICKET_API_WRITES = [
     r"issues/comments/\d+",
     r"pulls",
     r"pulls/\d+",
-    r"pulls/\d+/(merge|merge-async|reviews|comments|requested_reviewers|update-branch|ccr/auto_merge)",
+    r"pulls/\d+/(merge|merge-async|reviews|comments|requested_reviewers|update-branch|ccr/auto_merge|ccr/ready_for_review)",
     r"pulls/\d+/reviews/\d+(/events)?",
     r"pulls/comments/\d+(/replies)?",
     r"actions/runs/\d+/rerun(-failed-jobs)?",
