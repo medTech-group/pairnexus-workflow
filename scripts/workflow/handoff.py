@@ -28,7 +28,8 @@ the two can't drift:
 
 The open blocking findings come from the last review's record (`reviews`, a
 `rule=2` one, as posted; given from the first round on, never before): its
-findings marked blocks, each by its part's name (`Finding.part`), a security
+findings that block (those marked blocks, and a security problem the change
+adds marked a ticket to fix it), each by its part's name (`Finding.part`), a security
 finding by its area only, as the record shows them. A record carries no
 reproducer, so no security detail crosses sessions, and the conductor can
 write the comment from the record alone. The tickets filed are those given,

@@ -5,10 +5,13 @@ file, by bold lead and key phrase as `tests/test_planning_six_kinds.py` reads
 §8: each test checks what a part says, not its exact wording."""
 
 import re
+import subprocess
+import sys
 
 from changelog_notes import entry
 from conftest import KIT
 from test_planning_six_kinds import PANEL, REVIEWER, _between, _flatten, _lead, _read
+from workflow import handoff, reviews
 
 # The definition of the project's safety rules, as §8 and the reviewer's
 # file give it (#896): §10 says it in the same words.
@@ -134,6 +137,26 @@ def test_section_4s_findings_file_says_which_security_goes_with_which_floor():
 def test_the_merge_rule_says_a_security_change_ticket_keeps_a_review_unclean():
     flow = _flatten((KIT / "docs/flow.md").read_text(encoding="utf-8"))
     assert "a security problem the change adds marked a ticket to fix it is one too" in flow
+
+
+def _blocking_said(text: str) -> None:
+    """A place that says which findings block names both kinds: marked
+    `blocks`, and a security problem the change adds marked a ticket."""
+    assert "blocks" in text, text
+    assert re.search(r"security problem the change adds (\(`security: change`\) )?marked a ticket to fix it", text), text
+
+
+def test_every_place_saying_which_findings_block_names_a_security_change_ticket():
+    # §4's bullet on records written under the rule.
+    four = _between(_read(PANEL), "\n## 4. Post the review record\n", "\n## 5.")
+    _blocking_said(_flatten(_between(four, "- **Under the rule** (section 10)", "```")))
+    # `workflow hand-off --help`, on --record.
+    p = subprocess.run([sys.executable, "-B", str(KIT / "scripts/workflow.py"), "hand-off", "--help"], capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    _blocking_said(_flatten(p.stdout).rsplit("--record FILE", 1)[1].split("--tickets", 1)[0])  # past the usage line
+    # The docstrings of the record's reader and the hand-off.
+    _blocking_said(_between(_flatten(reviews.__doc__), "worked out from the findings' marks", "and the line names"))
+    _blocking_said(_between(_flatten(handoff.__doc__), "The open blocking findings come from", "A record carries"))
 
 
 # --- what doesn't change ------------------------------------------------------

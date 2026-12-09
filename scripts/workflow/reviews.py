@@ -45,7 +45,8 @@ review makes the spec read as unreviewed again:
 
 A build review written from a findings file (#370, spec #412 "Records and
 clean"; `findings`) carries `rule=2`: its result is worked out from the
-findings' marks (not clean when any is marked blocks), and the line names how
+findings' marks (not clean when any blocks: one marked blocks, or a security
+problem the change adds marked a ticket to fix it), and the line names how
 many findings and outcomes follow, and whether the ticket was made by a split:
 
     Review round 2 on `3f2a9c0`: not clean. Reviewers: Standards, Spec, Correctness.

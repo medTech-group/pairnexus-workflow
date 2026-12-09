@@ -165,7 +165,7 @@ Post a record on the pull request after every round, whatever it found, and afte
   ```
   WF review-record --kind pass --round <last round> --commit <sha> --reviewers correctness --clean > /tmp/review-<ticket>-pass<k>/record.md
   ```
-- **Under the rule** (section 10), a round's or a pass's record is written from its findings file, `findings.json` in its scratch directory, with `--findings` in place of `--clean` or `--not-clean`: its result is worked out from the marks, not clean when any finding is marked `blocks`.
+- **Under the rule** (section 10), a round's or a pass's record is written from its findings file, `findings.json` in its scratch directory, with `--findings` in place of `--clean` or `--not-clean`: its result is worked out from the marks, not clean when any finding blocks: one marked `blocks`, or a security problem the change adds (`security: change`) marked a ticket to fix it.
 
   ```
   WF review-record --kind round --round <n> --commit <sha> --reviewers standards,spec,correctness --findings /tmp/review-<ticket>-r<n>/findings.json > /tmp/review-<ticket>-r<n>/record.md
