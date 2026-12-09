@@ -122,6 +122,16 @@ def test_a_review_filed_ticket_files_only_security_safety_reuse_and_splits():
     assert '"Known defects"' in text
 
 
+def test_no_chain_sends_only_a_security_main_ticket_the_owners_way():
+    """A `security` ticket with `security: change` (#923) is never filed but
+    fixed in this pull request, as the security line below No chain says; only
+    one with `security: main` goes the owner's way."""
+    text = _no_chain()
+    assert "the first two the owner's way" not in text
+    assert "one with `security: main` the owner's way" in text
+    assert "one with `security: change` never filed but fixed in this pull request" in text
+
+
 def test_an_ordinary_or_split_ticket_still_files_old_late_and_split_tickets():
     text = _no_chain()
     assert "An ordinary ticket" in text
@@ -213,3 +223,7 @@ def test_the_changelog_notes_it_under_unreleased():
     for words in ("`<!-- workflow:known-defects -->`", "lower number", "`old` or `late`",
                   "`security`, `safety` or `reuse`", "tests/test_known_defects.py", "`VERSION` is unchanged"):
         assert words in note, words
+    # No chain's security tickets: only one with `security: main` goes the owner's way.
+    assert "the first two the owner's way" not in note
+    assert "one with `security: main` the owner's way" in note
+    assert "one with `security: change` never filed but fixed in the pull request" in note
