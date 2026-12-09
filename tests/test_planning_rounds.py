@@ -8,7 +8,7 @@ import re
 import shlex
 import subprocess
 
-from changelog_notes import entry
+from changelog_notes import entry, since_0110
 from test_planning_six_kinds import PANEL, _between, _flatten, _lead as _lead_in, _planning, _read
 
 START = "skills/start/SKILL.md"
@@ -253,11 +253,14 @@ def test_start_s_edits_get_one_round():
 # --- the changelog -------------------------------------------------------------
 
 
+def _note(log: str | None = None) -> str:
+    """#897's note, read as tests/changelog_notes.py reads: from "## Unreleased" down,
+    so it is found before and after a release moves it under its version."""
+    return _flatten(entry("#897", since_0110(log)))
+
+
 def test_the_changelog_notes_it_under_unreleased():
-    notes = _read("CHANGELOG.md")
-    unreleased = notes.split("## Unreleased", 1)[1].split("\n## ", 1)[0]
-    assert "(#897)." in unreleased
-    note = _flatten(entry("#897"))
+    note = _note()
     assert "`since.md`" in note
     assert "draft's earlier rounds count toward its three" in note
     # ADR 0003 gives a draft whose last round under the old rule wasn't clean one
@@ -267,6 +270,12 @@ def test_the_changelog_notes_it_under_unreleased():
     # An edit after publishing: one round, reading the whole document (§8).
     assert "An edit after publishing gets one round, reading the whole document" in note
     assert "tests/test_planning_rounds.py" in note
+
+
+def test_the_changelog_note_is_found_after_a_release_moves_it():
+    # A release puts its version heading under "## Unreleased" and the notes under it.
+    log = _read("CHANGELOG.md").replace("## Unreleased\n", "## Unreleased\n\n## 0.9.9\n", 1)
+    assert "`since.md`" in _note(log)
 
 
 def test_the_correctness_reviewer_s_file_names_the_planning_since_files():
