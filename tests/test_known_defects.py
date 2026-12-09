@@ -6,9 +6,6 @@ phrase as `tests/test_review_floor.py` reads `review-panel` §10: each test
 checks what a part says, not its exact wording."""
 
 import re
-import shutil
-
-import pytest
 
 from changelog_notes import entry
 from conftest import git
@@ -114,7 +111,6 @@ def test_finding_it_has_its_own_listing_of_the_open_issues():
         assert part in found, part
 
 
-@pytest.mark.skipif(shutil.which("jq") is None, reason="jq isn't installed")
 def test_the_listing_prints_each_issue_whose_body_ends_with_the_line(tmp_path):
     owner = {"login": "owner"}
     issues = [
@@ -145,7 +141,6 @@ def test_the_listing_prints_each_issue_whose_body_ends_with_the_line(tmp_path):
     assert jq_prints(_finding_listing(), issues, tmp_path) == ["#50 owner", "#51 owner", "#52 owner", "#53 someone"]
 
 
-@pytest.mark.skipif(shutil.which("jq") is None, reason="jq isn't installed")
 def test_the_listing_reads_this_very_ticket_as_not_it(tmp_path):
     """#927's own body quotes the line in its text; it is never listed."""
     body = (f"The part is `build-ticket` §3's \"Known defects\" subsection: by its line `{MARKER}`.\n\n"
