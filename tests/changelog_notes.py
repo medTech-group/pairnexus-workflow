@@ -6,6 +6,7 @@ everything from "## Unreleased" down to "## 0.1.10" instead of the
 "## Unreleased" section alone.
 """
 
+import re
 from pathlib import Path
 
 KIT = Path(__file__).resolve().parents[1]
@@ -26,7 +27,11 @@ def released(text: str | None = None) -> str:
 
 def entry(ticket: str, notes: str | None = None) -> str:
     """The note whose heading ends with `(<ticket>).`, from that heading down
-    to the next note's (#717)."""
+    to the next note's (#717), never an earlier note naming the ticket in its
+    body (#901)."""
     notes = since_0110() if notes is None else notes
-    start = notes.index(f"({ticket}).")
+    heading = re.search(r"(?m)^\*\*[^\n]*?\*\* \(" + re.escape(ticket) + r"\)\.", notes)
+    if heading is None:
+        raise ValueError(f"no note headed ({ticket}).")
+    start = heading.start()
     return notes[start:notes.index("\n\n**", start)]

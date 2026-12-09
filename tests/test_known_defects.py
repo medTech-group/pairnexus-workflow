@@ -7,7 +7,7 @@ checks what a part says, not its exact wording."""
 
 import re
 
-from changelog_notes import since_0110
+from changelog_notes import entry
 from test_planning_six_kinds import _between, _flatten, _lead, _read
 
 BUILD = "skills/build-ticket/SKILL.md"
@@ -218,17 +218,16 @@ def test_the_glossary_says_what_known_defects_is_and_what_the_floor_is_in_one_se
 # --- the changelog ------------------------------------------------------------
 
 
-def _note() -> str:
-    """This ticket's note: the one whose heading ends with `(#901).` (#900's
-    note names #901 in its body, so `entry` would find that one first)."""
-    notes = since_0110()
-    m = re.search(r"(?m)^\*\*[^\n]*\(#901\)\.", notes)
-    assert m, "a note headed for #901"
-    return notes[m.start():notes.index("\n\n**", m.start())]
+def test_the_shared_entry_finds_a_note_by_its_heading():
+    """`changelog_notes.entry` starts at the note headed `(<ticket>).`, never at an
+    earlier note naming the ticket in its body, as #900's names #901."""
+    notes = "**One** (#1). It comes before (#2). More.\n\n**Two** (#2). Its own.\n\n**Three** (#3).\n"
+    assert entry("#2", notes) == "**Two** (#2). Its own."
+    assert entry("#901").startswith("**`build-ticket` lists the defects below the floor")
 
 
 def test_the_changelog_notes_it_under_unreleased():
-    note = _flatten(_note())
+    note = _flatten(entry("#901"))
     assert '"Known defects"' in note
     for words in ("`<!-- workflow:known-defects -->`", "lower number", "`old` or `late`",
                   "`security`, `safety` or `reuse`", "tests/test_known_defects.py", "`VERSION` is unchanged"):
