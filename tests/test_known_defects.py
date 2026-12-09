@@ -161,6 +161,13 @@ def test_with_two_the_lower_number_stands_and_the_other_is_closed_once_copied():
     assert "naming the one that stands" in two
 
 
+def test_a_security_fix_in_known_defects():
+    """A security fix in "Known defects"."""
+    two = _flatten(_lead(_known(), "Two of them:"))
+    assert "only the comments on it posted by an account with write access and carrying the agents' marker" in two
+    assert "the rest stay on the closed issue" in two
+
+
 def test_what_never_goes_on_it():
     never = _flatten(_lead(_known(), "What never goes on it:"))
     assert "sensitive data" in never and "`profile.md`" in never
