@@ -85,6 +85,18 @@ def test_each_ticket_names_its_floor_in_the_report_with_the_six_values():
     assert re.search(r"\*\*Known:\*\* yes for a note below the floor", report)
 
 
+def test_a_security_problem_the_change_adds_marked_ticket_names_its_floor_in_section_10_and_section_3():
+    # A reviewer may mark one a ticket to fix it; §3 copies its floor as
+    # written and fixes it in the pull request, and the findings file reads
+    # it only with the `security` or `safety` floor, so both say which.
+    floor = _flatten(_floor())
+    assert re.search(r"A security problem the change adds \(`security: change`, with its area\) blocks.*its floor is `security` or `safety`", floor)
+    section_3 = _flatten(_between(_read(PANEL), "\n## 3. After each round\n", "\n## 4. "))
+    exception = section_3.split("The one exception is a security problem the change adds", 1)[1].split(". A note is answered", 1)[0]
+    assert "never filed, but fixed in the pull request" in exception
+    assert re.search(r"its floor is `security` or `safety`", exception)
+
+
 # --- what doesn't change ------------------------------------------------------
 
 

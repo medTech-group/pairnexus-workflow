@@ -645,7 +645,7 @@ def test_a_reuse_or_late_ticket_reads_without_a_reproducer(capsys, tmp_path, flo
 
 
 @pytest.mark.parametrize("floor", ["security", "safety"])
-@pytest.mark.parametrize("given", [{}, {"security": "change", "area": "sign-in"}, {"security": "main"}])
+@pytest.mark.parametrize("given", [{}, {"security": "change"}, {"security": "main"}])
 def test_a_security_or_safety_ticket_needs_security_main_and_its_area(capsys, tmp_path, floor, given):
     err = refused(capsys, tmp_path, [ticket(floor=floor, **given)])
     assert len(err.strip().splitlines()) == 1, err
@@ -653,7 +653,34 @@ def test_a_security_or_safety_ticket_needs_security_main_and_its_area(capsys, tm
     if "area" not in given and given:
         assert "give its `area`" in err
     else:
-        assert "`security: main`" in err
+        assert "`security: main`" in err and "`security: change`" in err
+
+
+CHANGE = {"security": "change", "area": "sign-in"}
+
+
+@pytest.mark.parametrize("floor", ["security", "safety"])
+@pytest.mark.parametrize("reproducer", [{}, {"reproducer": "GET /x: SECRET-DETAIL"}])
+def test_a_security_problem_the_change_adds_marked_ticket_reads_with_the_security_or_safety_floor(capsys, tmp_path, floor, reproducer):
+    # Review-panel §3: it is never filed but fixed in the pull request, and the
+    # session copies its floor as the reviewer gave it, so its file reads.
+    out = written(capsys, tmp_path, [ticket(floor=floor, **CHANGE, **reproducer)])
+    assert "- A ticket to fix it: a security problem the change adds, in `sign-in`." in out
+    assert "SECRET-DETAIL" not in out and "label sync" not in out
+
+
+@pytest.mark.parametrize("security", [MAIN, CHANGE], ids=["main", "change"])
+@pytest.mark.parametrize("floor", ["data", "test", "reuse", "late"])
+def test_a_ticket_with_security_main_or_change_has_the_security_or_safety_floor(capsys, tmp_path, floor, security):
+    err = refused(capsys, tmp_path, [ticket(floor=floor, reproducer="r", **security)])
+    assert "finding 1" in err and "`security` or `safety`" in err
+    assert f"`security: {security['security']}`" in err
+
+
+@pytest.mark.parametrize("security", [MAIN, CHANGE], ids=["main", "change"])
+def test_a_security_ticket_with_no_floor_is_refused(capsys, tmp_path, security):
+    err = refused(capsys, tmp_path, [ticket(**security)])
+    assert "finding 1 is marked `ticket` but has no `floor`" in err
 
 
 @pytest.mark.parametrize("floor", ["security", "safety"])
@@ -662,12 +689,6 @@ def test_a_security_or_safety_ticket_reads_with_or_without_a_reproducer(capsys, 
     out = written(capsys, tmp_path, [ticket(floor=floor, **MAIN, **reproducer)])
     assert "- A ticket to fix it: a security or safety problem in code on the base branch, in `sign-in`." in out
     assert "SECRET-DETAIL" not in out and "label sync" not in out
-
-
-@pytest.mark.parametrize("floor", ["data", "test", "reuse", "late"])
-def test_a_ticket_with_security_main_has_the_security_or_safety_floor(capsys, tmp_path, floor):
-    err = refused(capsys, tmp_path, [ticket(floor=floor, reproducer="r", **MAIN)])
-    assert "finding 1" in err and "`security` or `safety`" in err
 
 
 @pytest.mark.parametrize("floor", [None, "", "secutiry", "Security", "note", 3, True, ["data"]])

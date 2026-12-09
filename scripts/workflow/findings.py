@@ -41,11 +41,13 @@ A finding, one for each this review reported:
 - `floor` (#900): why a finding marked `ticket` is one, and only such a
   finding has it. Above the floor: `security` or `safety` (with
   `security: main` and its `area`, the owner's way ADR 0001 built, with or
-  without a reproducer), `data` (lost or exposed data) or `test` (a broken or
+  without a reproducer; or with `security: change` and its `area`, a security
+  problem the change adds, never filed but fixed in the pull request),
+  `data` (lost or exposed data) or `test` (a broken or
   flaky test, or a required check that fails), these two with a `reproducer`;
   or a kind the floor doesn't govern: `reuse` (a copy the reuse rule lets
   through) or `late` (lines already reviewed, ADR 0002). A `ticket` with
-  `security: main` has `security` or `safety`;
+  `security` has `security` or `safety`;
 - `known` (default false; #900): a note below the floor, for the project's
   "Known defects" issue; only a finding marked `note` has it.
 
@@ -465,13 +467,13 @@ def _floor(raw: dict, where: str, reproducer, security) -> None:
     floor = raw["floor"]
     if not isinstance(floor, str) or floor not in FLOORS:
         raise FindingsError(f"{where}: {_FLOOR_RULE}")
-    if floor in _OWNERS_FLOORS and security != "main":
+    if floor in _OWNERS_FLOORS and security is None:
         raise FindingsError(
-            f"{where}: a `{floor}` floor goes with `security: main` and its `area`, the owner's way; "
-            "a security or safety problem the change adds blocks"
+            f"{where}: a `{floor}` floor goes with `security: main` and its `area`, the owner's way, "
+            "or with `security: change` and its `area`, a security problem the change adds, fixed in the pull request"
         )
-    if security == "main" and floor not in _OWNERS_FLOORS:
-        raise FindingsError(f"{where} has `security: main` and is marked `ticket`: its `floor` is `security` or `safety`")
+    if security is not None and floor not in _OWNERS_FLOORS:
+        raise FindingsError(f"{where} has `security: {security}` and is marked `ticket`: its `floor` is `security` or `safety`")
     if floor in _SHOWN_FLOORS and not (reproducer or "").strip():
         raise FindingsError(f"{where} is marked `ticket` with the `{floor}` floor but has no `reproducer`: give the concrete failing case, or mark it `note` with `known: true`")
 
