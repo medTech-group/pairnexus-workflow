@@ -9,6 +9,7 @@ Covers: scripts/workflow/issues.py
 Covers: scripts/workflow/proc.py
 Covers: scripts/workflow/profile.py
 Covers: scripts/workflow/research.py
+Covers: scripts/workflow/reviews.py
 Covers: scripts/workflow/status.py
 Covers: scripts/workflow/vendor.py
 
@@ -77,6 +78,10 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `profile.py`: every `git` call goes through `_git`, so through `proc.run`, and its timeout is a module-level seam (`GIT_TIMEOUT`, or `CODE_FILES_TIMEOUT` for the tracked files), never a literal at the call, so the Ctrl-C tests can raise it past their wait (#690).
 
 - `graph.py`: the project graph reads the base branch only at `origin/<base>`, fetched first (`small.base_ref`), never the working tree, and writes nothing else; it reads the files that may cite an id through `git grep` at that ref (binary files left out by git), so only the files that may cite an id are read whole. It spends no model tokens. A run whose state can't be read never stops it: its line goes under the list, or to standard error with `--json`.
+
+- `issues.py`: `workflow ready`'s note on a ready ticket's spec (`_spec_note`) comes from the latest spec record for the spec's current body from an account with write access, a checker's read included (#898). With none, "spec #<n>: no review has read its current body" (never reviewed, or edited since). With one that isn't clean, posted before `SPEC_FINDINGS_SINCE` (the second cutoff, kept beside `SPEC_REVIEW_SINCE` and set by the release as it was), "spec #<n> has no clean review: check it before building": its last round, under the old rule, wasn't clean. With a clean one, or one that isn't clean from on or after that date, no note: its open findings hold the tickets they name (`needs-info`), which `ready` never lists, and the rest may be built. A record's time that can't be read counts as before the cutoff. The note never changes whether a ticket is ready.
+
+- `reviews.py`: the one writer (`record`) and reader (`records_in`, `read`) of review records: a pull request's rounds and passes, keyed to a commit; a spec's records, keyed to its body's hash (`body_hash`); and research records. A spec record's reviewers are `spec` and `correctness`, or `checker` alone (`CHECKER`, #898): the one read `planning-checker` makes of what changed after the last round, which counts as a read of that body; `checker` is refused on any other kind. `spec_record_for` gives a body's latest spec record, which `workflow ready`'s notes read, and `spec_reviewed` whether it is clean. Neither judges who posted a record: the caller leaves out accounts without write access first.
 
 ## Decisions
 

@@ -204,7 +204,9 @@ def test_the_planning_review_runs_both_every_round_up_to_the_profiles_rounds():
     assert "Anything still open after the last round goes to the owner" in p
     # A spec whose last round wasn't clean has a defined outcome.
     assert "A spec whose last round wasn't clean is fixed and published all the same" in p
-    assert "until a clean round on its current body is posted" in p
+    # #898: with its open findings listed, which hold only the tickets they name; it no longer reads as unreviewed.
+    assert "with its open findings listed (**Open findings**)" in p
+    assert "until a clean round on its current body is posted" not in p
 
 
 def test_the_planning_review_puts_a_fix_that_changes_a_decision_to_the_owner():
