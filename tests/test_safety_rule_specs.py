@@ -259,3 +259,19 @@ def test_a_rule_first_named_where_no_round_follows_sends_the_spec_to_one_more_ro
     # The reads whose result nothing reads again say the exception.
     for lead in ("One read after the last round.", "The re-read:"):
         assert "a rule it first names excepted (**Rounds**)" in _lead(lead), lead
+
+
+def test_every_read_of_the_checker_names_a_rule_and_a_naming_after_the_rounds_gets_a_round():
+    # Round 1, finding 14: the checker reports a rule whatever the read, so §8 and start's
+    # step 2 take a naming from each of its reads, and one after the last round gets a round.
+    reads = ("the check before", "the end check", "a re-read", "the one read after the last round",
+             "the breakdown check")
+    p = _lead("Safety rules this touches.")
+    assert "any read of `planning-checker`" in p
+    two = _bullet(_spec_path(), "Safety rules this touches.")
+    assert "any read of `planning-checker`" in two
+    for read in reads:
+        assert read in p, read
+        assert read in two, read
+    assert "sends the spec to one more round before any ticket is ready" in two
+    assert "an edit's rounds once it's published (§8, **Rounds**)" in two
