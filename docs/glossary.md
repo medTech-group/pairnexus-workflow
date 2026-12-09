@@ -12,7 +12,7 @@ Your project's files on GitHub, with every change's history.
 
 ### Branch
 
-A copy of the [repository](#repository)'s files, to make a change apart from the finished version.
+A copy of the [repository](#repository)'s files, to change apart from the finished version.
 
 **Why it matters to you:** your project stays as it was until the change is ready.
 
@@ -26,7 +26,7 @@ The [branch](#branch) holding your project's finished version; some projects ren
 
 One saved step of a change on a [branch](#branch), with a note of what it does.
 
-**Why it matters to you:** each step can be looked at or undone on its own.
+**Why it matters to you:** each step can be undone on its own.
 
 ### Pull request (PR)
 
@@ -42,7 +42,7 @@ Tests that run by themselves (CI, continuous integration) on each [pull request]
 
 ### Merge
 
-Bringing a [pull request](#pull-request-pr)'s changes into [`main`](#main): ask Claude "is #12 ready to merge?" for "Ready" or "Not yet" and why; nothing merges until you choose "Merge it now" (with a [merge queue](#merge-queue), it queues).
+Bringing a [pull request](#pull-request-pr)'s changes into [`main`](#main): ask Claude "is #12 ready to merge?" for "Ready" or "Not yet" and why; nothing merges until you choose "Merge it now".
 
 **Why it matters to you:** once merged, the change is part of your project.
 
@@ -80,7 +80,7 @@ How a session begins: Claude asks "What are we working on?" with choices; type `
 
 ### Experience level
 
-*New to building* or *Developer*, answering "How much do you know about building software?"; say "explain less" or "explain more" to change it.
+*New to building* or *Developer*; say "explain less" or "explain more" to change it.
 
 **Why it matters to you:** it changes how much Claude explains, never what's allowed.
 
@@ -126,17 +126,23 @@ What your project must not break: rules under a heading like "Safety rules", and
 
 **Why it matters to you:** reviews hold plans to them; rules listed elsewhere aren't safety rules.
 
+### Known defects
+
+One issue listing, a comment each, lesser problems reviews find outside a change; only those above the floor (a security or safety problem, lost or exposed data, a broken test or [check](#checks-ci)) get a [ticket](#ticket).
+
+**Why it matters to you:** small problems are listed, not piled up as tickets.
+
 ### Architecture
 
-How your code is laid out, in `docs/architecture/`: an overview of shared rules, a page per part, and the pages list, built by the kit, of each page's interface and helpers.
+How your code is laid out, in `docs/architecture/`: an overview of shared rules, a page per part, and the pages list, built by the kit, of their interfaces and helpers.
 
-**Why it matters to you:** each session and [review panel](#review-panel) reads the pages a change touches, so new code follows your rules and reuses code.
+**Why it matters to you:** each session and [review panel](#review-panel) reads the pages a change touches, so new code follows your rules.
 
 ### Solo mode
 
 A project before GitHub protects [`main`](#main): the kit refuses Claude's changes straight to `main`.
 
-**Why it matters to you:** you can start on GitHub's free plan; Claude's changes reach `main` only when you [merge](#merge).
+**Why it matters to you:** Claude's changes reach `main` only when you [merge](#merge), on GitHub's free plan too.
 
 ### Protect `main`
 
@@ -152,18 +158,18 @@ Claude building ready [tickets](#ticket) while you're away, each in its own [clo
 
 ### Conductor
 
-The session running an [unattended run](#unattended-run): it hands out [tickets](#ticket), keeps [pull requests](#pull-request-pr) moving and writes the report.
+The session running an [unattended run](#unattended-run): it hands out [tickets](#ticket), moves [pull requests](#pull-request-pr) on and reports.
 
 **Why it matters to you:** you talk to it about a run.
 
 ### Profile
 
-Your project's kit settings in `.claude/workflow/profile.toml`: which is [`main`](#main), test commands, [solo mode](#solo-mode), your default [experience level](#experience-level).
+Your project's kit settings in `.claude/workflow/profile.toml`: which is [`main`](#main), test commands and more.
 
 **Why it matters to you:** Claude reads it instead of guessing.
 
 ### Check the set-up
 
-Ask Claude to "check the set-up" for what's missing, each with its fix, like [Protect `main`](#protect-main); in [solo mode](#solo-mode) the [guided start](#guided-start) offers it once a session.
+Ask Claude to "check the set-up" for what's missing, each with its fix, like [Protect `main`](#protect-main).
 
 **Why it matters to you:** you see what's set up and what's left.
