@@ -291,3 +291,16 @@ def test_the_safety_hold_s_open_line_is_released_by_a_round_and_stop_says_what_i
     assert "after an edit, its held tickets stay held until a later round on the spec's current body has no finding of the six kinds" in r
     b = _bullet(_spec_path(), "A spec under its safety rules")
     assert "**Stop**" in b and "stay held until a later round" in b
+
+
+def test_the_old_rule_read_runs_once_the_spec_is_published_and_its_findings_wait_for_an_edit():
+    # Round 1, finding 16: it posts on the spec's issue, so it runs after publishing, and what
+    # it finds of the six kinds is never fixed in the draft: it is an open finding.
+    o = _lead("The old-rule read.")
+    assert "once the spec is published" in o and "before `start`'s step 3 releases its tickets" in o
+    assert "never fixed in the body it read" in o
+    assert "added to the spec's \"Open findings\" comment" in o and "closed by an edit (**An edit after publishing**)" in o
+    two = _bullet(_spec_path(), "Safety rules this touches.")
+    assert '"Old-rule read" runs once the spec is published' in two
+    assert "before step 3 releases its tickets" in two
+    assert "an open finding, for an edit to close, never fixed in the draft" in two
