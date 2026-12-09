@@ -23,6 +23,11 @@
 - **For projects updating:** a spec noted "no clean review" keeps the note until its one round under the new rule. A spec reviewed and edited since, or never reviewed, is now noted "no review has read its current body" instead. `VERSION` is unchanged. Tests: `tests/test_ready_spec_note.py`, `tests/test_spec_review_record.py`, `tests/test_open_findings.py`.
 - **For the release:** `SPEC_FINDINGS_SINCE` is the date this came in, 2026-12-09. The release that brings this in sets the second cutoff to its own date.
 
+**`workflow ready` and `workflow status` read one set of the waiting labels** (#922). The labels that mean a ticket waits on a person (`needs-human`, `owner-task`, `ready-for-human` and `needs-info`) are now one set, `WAITING_LABELS` in `scripts/workflow/issues.py`: `workflow ready` never lists a ticket carrying one as ready, and `workflow status` lists it under waiting, both from that set, where each kept its own copy before, so the two can't drift apart on what waiting means.
+
+- **Unchanged:** which labels mean waiting, and what both commands print for them: a ticket labelled `needs-info` beside `ready-for-agent` is still not ready ("labelled needs-info") and still listed under waiting.
+- **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_waiting_labels.py`.
+
 **A ticket session can mark its draft pull request ready for review** (#909). The guard now lets a ticket session call `gh api -X POST repos/<repo>/pulls/<n>/ccr/ready_for_review`, the one REST route that marks a pull request ready (REST's update ignores `draft`), in this repository only, like the other pull-request writes. `build-ticket`'s draft step names it beside `update_pull_request` with `draft: false`. Before this, a session without the GitHub MCP tools left its pull request a draft until the owner marked it ready.
 
 - **Unchanged:** every other `ccr/` route (`ccr/convert_to_draft` among them) is still refused, and the own-merge rules for `merge`, `merge-async` and `ccr/auto_merge` are as they were.
