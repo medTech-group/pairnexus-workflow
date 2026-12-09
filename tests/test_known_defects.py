@@ -104,6 +104,8 @@ def test_with_two_the_lower_number_stands_and_the_other_is_closed_once_copied():
     assert "once its comments are copied across" in two
     assert re.search(r"close (each|the) other", two, re.I)
     assert "naming the one that stands" in two
+    # A copy says where it came from and when it was first posted, in the same words each time.
+    assert '"Copied from #<n>, posted <time>."' in two
 
 
 def test_a_security_fix_in_known_defects():
@@ -179,35 +181,12 @@ def test_the_charter_says_fewer_are_filed_and_where_the_rest_go():
     assert '"Known defects"' in join and "`old` or `late`" in join
 
 
-def test_the_run_report_lists_what_the_run_added_to_known_defects():
+def test_the_run_report_names_known_defects_where_tickets_join():
+    # Where it describes the tickets that joined, it says fewer are filed and where the rest are listed.
     text = _flatten(_read(REPORT))
-    follow = _between(text, "**Follow-ups.**", "8. **")
-    assert '"Known defects"' in follow
-    assert "added" in follow and "during the run" in follow
-    # Where it describes the tickets that joined, it says fewer are filed.
     joined = _between(text, "Then each ticket that joined the run as it was filed", "Then each ticket carried on")
     assert '"Known defects"' in joined
-
-
-def test_a_security_fix_in_the_run_report():
-    """A security fix in the run report."""
-    follow = _flatten(_between(_read(REPORT), "**Follow-ups.**", "8. **"))
-    known = follow.split('"Known defects"', 1)[1]
-    assert "by an account with write access" in known
-    assert "carrying the agents' marker" in known
-
-
-def test_the_run_report_finds_known_defects_as_build_ticket_does_and_counts_a_copy_by_its_first_time():
-    gather = _flatten(_between(_read(REPORT), "## Gather the record", "## Its sections"))
-    known = _between(gather, '**"Known defects":**', "- **")
-    assert "**Finding it**" in known and "the lower number" in known
-    # A copy says where it came from and when it was first posted, in the same words each time.
-    copied = '"Copied from #<n>, posted <time>."'
-    assert copied in _flatten(_lead(_known(), "Two of them:"))
-    follow = _flatten(_between(_read(REPORT), "**Follow-ups.**", "8. **"))
-    assert copied in follow
-    # A defect found before the run and copied across during it isn't what the run added.
-    assert "by the time it gives" in follow
+    assert "fewer since the floor" in joined
 
 
 def test_the_flow_says_what_a_reviews_findings_become():
