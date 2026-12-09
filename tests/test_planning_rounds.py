@@ -190,7 +190,7 @@ def test_an_edit_s_round_has_the_body_before_it_or_reads_the_whole_document():
     edit = _lead("An edit after publishing")
     assert "fetched before the edit is saved" not in edit
     assert "the session saves, as GitHub returns it, before it saves the edit" in edit
-    assert "an edit made on GitHub has none, and its round reads the whole document" in edit
+    assert "an edit the owner made on GitHub has none, and its round reads the whole document" in edit
     since = _since_input()
     assert "for an edit after publishing, the body saved before it" in since
     assert "when `since.md` comes out empty" in since
