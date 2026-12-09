@@ -82,6 +82,16 @@ def test_open_blocking_findings_come_from_the_record_a_security_one_by_its_area_
     assert "Tickets filed: #415." in text  # a ticket to fix it is a ticket filed
 
 
+def test_a_security_change_ticket_is_an_open_blocking_finding_by_its_area_only():
+    # #923: never filed, but fixed in the pull request, since it still blocks.
+    text = from_record([
+        {"mark": "ticket", "mechanism": "token check", "reproducer": "SECRET-DETAIL", "security": "change", "area": "sign-in", "floor": "security"},
+    ])
+    assert "Open blocking findings:\n- a security problem the change adds, in `sign-in`." in text
+    assert "SECRET-DETAIL" not in text and "token check" not in text
+    assert "Tickets filed: none." in text
+
+
 def test_a_finding_kept_after_a_contest_says_so():
     text = from_record({"findings": [{**BLOCKS[0], "contested": True}], "outcomes": [{"outcome": "contested", "finding": 1, "ruling": "kept"}]})
     assert "- the part `the requeue order`, kept after a contest." in text

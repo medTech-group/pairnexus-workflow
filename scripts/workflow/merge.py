@@ -1035,8 +1035,10 @@ def _counted(r: reviews.Record, perms: dict[str, str], shas: set[str]) -> bool:
 def _clean_review(r: reviews.Record) -> bool:
     """Whether a review left nothing to fix. A `rule=2` record's is worked out
     from its findings' marks (spec #412, "Records and clean"): clean only with
-    no finding marked blocks, a finding kept after a contest among them; a note
-    or a ticket to fix it never makes it unclean. Any other record's is its own
+    no finding that blocks, a finding kept after a contest among them, and a
+    security problem the change adds marked a ticket to fix it (#923), which
+    is fixed in the pull request; a note or any other ticket to fix it never
+    makes it unclean. Any other record's is its own
     result, as today. The reader (`reviews.read`) already skips a `rule=2`
     record whose `result` disagrees with its marks; this says the rule here
     too, and the reader's check stays."""

@@ -29,6 +29,9 @@ HUMAN_LABELS = {"needs-human", "owner-task", "ready-for-human"}
 # A ticket held back (the breakdown check, or an open planning finding, #898):
 # never ready while it carries it, even beside `ready-for-agent`.
 NEEDS_INFO_LABEL = "needs-info"
+# The labels that mean a ticket waits on a person: `workflow ready` never lists one
+# carrying any as ready, and `workflow status` lists it under waiting (#922).
+WAITING_LABELS = frozenset(HUMAN_LABELS | {NEEDS_INFO_LABEL})
 # An owner task: what only the owner can do. A blocker carrying one holds what it blocks.
 OWNER_TASK_LABELS = {"owner-task", "ready-for-human"}
 # Tracks a research note: a study's, a fact note's, or one a session filed about a note
@@ -751,7 +754,7 @@ def readiness(
             v.notes.append(note)
         if num in exclude:
             v.reasons.append("excluded")
-        for lab in sorted(labels & (HUMAN_LABELS | {NEEDS_INFO_LABEL})):
+        for lab in sorted(labels & WAITING_LABELS):
             v.reasons.append(f"labelled {lab}")
         if RESEARCH_LABEL in labels:
             # Research, not a build ticket, whatever its other labels (#572), as `status` reads it (#514).

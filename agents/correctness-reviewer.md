@@ -43,7 +43,7 @@ Under the rule for build reviewers (`rule.md`), a finding about code the change 
 - with a reproducer, lost or exposed data;
 - with a reproducer, a broken or flaky test, or a required check that fails.
 
-The reviewer places each finding against the floor, never the session. Anything else of that kind is marked **note**, with `known: true` in its entry, for the project's "Known defects" issue. A security or safety problem in code already on the base branch is `security: main`, with its area, with or without a reproducer, as `rule.md` says. A copy the reuse rule lets through and a finding on lines already reviewed stay marked a ticket to fix it.
+The reviewer places each finding against the floor, never the session. Anything else of that kind is marked **note**, with `known: true` in its entry, for the project's "Known defects" issue. A security or safety problem in code already on the base branch is `security: main`, with its area, with or without a reproducer, as `rule.md` says. A security problem the change adds marked a ticket to fix it takes the floor `security`, with `security: change` and its area: it is fixed in the pull request, since it still blocks. A copy the reuse rule lets through and a finding on lines already reviewed stay marked a ticket to fix it.
 
 ## How to report
 
