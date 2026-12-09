@@ -275,3 +275,19 @@ def test_every_read_of_the_checker_names_a_rule_and_a_naming_after_the_rounds_ge
         assert read in two, read
     assert "sends the spec to one more round before any ticket is ready" in two
     assert "an edit's rounds once it's published (§8, **Rounds**)" in two
+
+
+def test_the_safety_hold_s_open_line_is_released_by_a_round_and_stop_says_what_it_does():
+    # Round 1, finding 15: the hold's "Open:" line names no finding, so no edit closes it.
+    (row,) = [l for l in _read(START).splitlines() if l.startswith("| A build ticket held back")]
+    assert "**A spec under its safety rules**" in _flatten(row)
+    c = _bullet(_spec_path(), "Closing an open finding")
+    assert "names no finding: no edit closes it" in c
+    assert "by the next round on the spec's current body" in c
+    assert "offers that round, run as an edit's rounds are" in c
+    # What **Stop** does, in §8 and in start.
+    r = _lead("Rounds:")
+    assert "**Stop** ends the rounds there: a draft isn't published" in r
+    assert "after an edit, its held tickets stay held until a later round on the spec's current body has no finding of the six kinds" in r
+    b = _bullet(_spec_path(), "A spec under its safety rules")
+    assert "**Stop**" in b and "stay held until a later round" in b
