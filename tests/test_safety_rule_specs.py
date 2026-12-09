@@ -165,8 +165,10 @@ def test_an_edit_to_such_a_spec_gets_rounds_until_none_blocks_with_unbuilt_ticke
 
 
 def test_the_flow_says_it_in_section_2():
+    # A short pointer to §8, so the hook's first flow context still carries §1 and §2 whole
+    # (round 2, findings 7 and 11): the line, the questions and the edits are §8's and start's.
     two = _flatten(_between(_read(FLOW), "## 2. A spec and its build tickets", "\n## "))
-    assert LINE in two
+    assert "**A spec under its safety rules** (`review-panel` §8)" in two
     assert "rounds go on until one has no finding of the six kinds" in two
     assert "after five rounds" in two and "all its tickets wait" in two
 
@@ -217,8 +219,6 @@ def test_the_round_with_the_one_read_after_it_releases_the_tickets_on_the_body_a
     assert "held only by an open finding" in b
     o = _lead("Open findings.")
     assert "that round with the one read after it, on the body as published (its `--reviewers checker` record), counting as one" in o
-    two = _flatten(_between(_read(FLOW), "## 2. A spec and its build tickets", "\n## "))
-    assert "(the one read after it included:" in two
 
 
 def test_a_rule_first_named_where_no_round_follows_sends_the_spec_to_one_more_round():
