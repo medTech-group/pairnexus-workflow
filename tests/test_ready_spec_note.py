@@ -306,6 +306,28 @@ def test_a_ticket_held_by_the_planning_review_isnt_ready_and_status_lists_it_wai
     assert 12 in waiting and "needs-info" in waiting[12]["detail"]
 
 
+def test_a_half_held_ticket_still_labelled_ready_for_agent_isnt_ready(project, capsys, tmp_path, monkeypatch):
+    # A hold whose label swap stopped halfway: `needs-info` added, `ready-for-agent` not yet taken off.
+    owner_can_write(tmp_path, monkeypatch)
+    section = (
+        "## Parent\n\n#10 (newest note first)\n\n## Planning review\n\n"
+        "Held back by spec #10's planning review: settled through `/start`, not by triage\n\n"
+        "- Open: x\n"
+    )
+    half = ticket(14, section=section, labels=("needs-info", "ready-for-agent"))
+    issues = [spec(comments=[comment(spec_record(clean=False), at=_posted(0))]), ticket(), half]
+    v = run_ready(project, capsys, issues)
+    assert v[14]["ready"] is False and "labelled needs-info" in v[14]["reasons"]
+    # The spec's other tickets may still be built.
+    assert v[11]["ready"] is True and v[11]["reasons"] == [] and v[11]["notes"] == []
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("WORKFLOW_UPDATE_CHECK", "off")
+    assert cli.main(["status", "--issues", str(project / "issues.json"), "--prs", str(project / "prs.json"), "--json"]) == 0
+    st = json.loads(capsys.readouterr().out)
+    assert 14 in {i["number"] for i in st["waiting"]} and 14 not in {i["number"] for i in st["ready"]}
+    assert 11 in {i["number"] for i in st["ready"]}
+
+
 # ---------- where the comments come from ----------
 
 

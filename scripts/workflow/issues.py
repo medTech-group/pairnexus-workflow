@@ -26,6 +26,9 @@ CLAIM_LABEL = "workflow:in-progress"
 CARRY_ON_LABEL = "workflow:carry-on"
 INFRA_LABEL = "workflow:infra"
 HUMAN_LABELS = {"needs-human", "owner-task", "ready-for-human"}
+# A ticket held back (the breakdown check, or an open planning finding, #898):
+# never ready while it carries it, even beside `ready-for-agent`.
+NEEDS_INFO_LABEL = "needs-info"
 # An owner task: what only the owner can do. A blocker carrying one holds what it blocks.
 OWNER_TASK_LABELS = {"owner-task", "ready-for-human"}
 # Tracks a research note: a study's, a fact note's, or one a session filed about a note
@@ -705,8 +708,8 @@ def readiness(
     """Every open `ready-for-agent` build ticket with whether it is ready and why not.
 
     Ready means: open; labelled ready-for-agent; a build ticket (not a map, a
-    spec or a parent of sub-issues); not needs-human, owner-task or
-    ready-for-human; not research (#572); not claimed (the claim label) unless in `claimed_ok`; no
+    spec or a parent of sub-issues); not needs-human, owner-task,
+    ready-for-human or needs-info (a ticket held back, #898); not research (#572); not claimed (the claim label) unless in `claimed_ok`; no
     open PR closes it; not excluded; no open GitHub issue dependency blocks it;
     every blocker closed *as completed*. A blocker closed as not planned, one
     missing from `issues`, or one in another repository still blocks.
@@ -748,7 +751,7 @@ def readiness(
             v.notes.append(note)
         if num in exclude:
             v.reasons.append("excluded")
-        for lab in sorted(labels & HUMAN_LABELS):
+        for lab in sorted(labels & (HUMAN_LABELS | {NEEDS_INFO_LABEL})):
             v.reasons.append(f"labelled {lab}")
         if RESEARCH_LABEL in labels:
             # Research, not a build ticket, whatever its other labels (#572), as `status` reads it (#514).
