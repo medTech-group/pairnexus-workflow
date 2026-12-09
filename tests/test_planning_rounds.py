@@ -100,6 +100,28 @@ def test_an_edit_after_publishing_gets_one_round_on_its_change():
     assert "`since.md`" in edit and "as published before the edit" in edit
 
 
+def test_an_edit_s_round_has_the_body_before_it_or_reads_the_whole_document():
+    """The body as published is saved before the edit is saved, since the edit replaces
+    it; an edit made on GitHub has none saved, and an empty `since.md` is never given:
+    either way the round reads the whole document (§8's **The inputs**)."""
+    edit = _lead("An edit after publishing")
+    assert "fetched before the edit is saved" not in edit
+    assert "the session saves, as GitHub returns it, before it saves the edit" in edit
+    assert "an edit made on GitHub has none, and its round reads the whole document" in edit
+    since = _since_input()
+    assert "for an edit after publishing, the body saved before it" in since
+    assert "when `since.md` comes out empty" in since
+    assert "the round reads the whole document, as round 1 does" in since
+    # The guided start saves the body before each edit the session saves.
+    text = _flatten(_read(START))
+    first = _between(text, "**Edit the spec first**:", ";")
+    assert "its body as published saved first (`review-panel` §8)" in first
+    step = _between(text, "**Add to an existing issue:**", " 3. If it's a spec")
+    assert "2. Edit it on yes, a spec's body as published saved first (`review-panel` §8)." in step
+    course = _between(text, "- edit it on GitHub, or ask you to;", ";")
+    assert "with no second after it, its body as published saved first" in course
+
+
 def test_each_record_is_for_the_body_its_round_read_around():
     records = _lead("Records:")
     assert "each round's record is for the body that round read around" in records

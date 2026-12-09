@@ -328,7 +328,7 @@ For each item, read the flow's section for its path and follow it, skipping noth
 
    Ask:
    - **Split it into tickets (Recommended)**;
-   - **Edit the spec first**: the edited body gets another planning round and its spec record (`review-panel` §8) before the tickets, one round, on its change, with no second after it, and the questions the edit raises are decision questions ("Decision questions", above), each round checked before it's asked ("Before each round", above) and posted on the spec's issue as soon as it's answered, tagged;
+   - **Edit the spec first**: the edited body gets another planning round and its spec record (`review-panel` §8) before the tickets, one round, on its change, with no second after it, its body as published saved first (`review-panel` §8), and the questions the edit raises are decision questions ("Decision questions", above), each round checked before it's asked ("Before each round", above) and posted on the spec's issue as soon as it's answered, tagged;
    - **Stop here**: `/start` offers the tickets next time, from the open spec. Last, after "Commit what the session wrote" (step 4, "Spec", step 4) and its pull request's planning review, post what you counted that no post says on the spec's issue, headed "Planning counts so far" ("Decision questions", above).
 3. **The tickets.** Read `to-tickets`' `SKILL.md` and follow it, with flow §2's additions. Show the breakdown with a link to the spec it's read against: each build ticket with its full body drafted (its criteria, `## Blocked by`, and `## Bar` where it has one: a ticket whose area is in the profile's `run.bar_areas` must, flow §2), the owner tasks, and the edits to existing issues, each as the edit itself. An edit is only to an open issue that isn't claimed (`workflow:in-progress`) or built (closed, or with an open PR): a change to one that is becomes a new build ticket, as **Add to an existing issue** says. An edit to a spec gets its planning round and spec record, as **Add to an existing issue** says too. Then ask:
    - **Agree these (Recommended)**;
@@ -379,7 +379,7 @@ For each item, read the flow's section for its path and follow it, skipping noth
 
 **Add to an existing issue:**
 1. On a spec, ask the questions the change raises first: they are decision questions ("Decision questions", above), each round checked before it's asked ("Before each round", above) and posted on the spec's issue as soon as it's answered, tagged. Then show the change to that issue, and ask **Make this change (Recommended)** or **Change it**.
-2. Edit it on yes.
+2. Edit it on yes, a spec's body as published saved first (`review-panel` §8).
 3. If it's a spec, its edited body gets another planning round and its spec record (`review-panel` §8): one round, on its change, with no second after it. If its tickets are published, find the tickets the change touches, and change them the same way. While the spec owes its own "Planning counts" ("Decision questions", above), the edit counts in that comment, and the session that made it posts "Planning counts so far" as its last step if the spec still owes them when it ends, here or after later items. Otherwise, post the edit's own "Planning counts" on the spec's issue.
 4. A ticket already built (closed, or with an open PR) isn't edited: the change becomes a new quick ticket.
 
@@ -423,7 +423,7 @@ They can change course at any point. Take it as said, and confirm in one line:
 - **"Skip that one" / "drop it":** close its issue as not planned.
 - **"Do that one first":** reorder, and change the blockers to match.
 - **A spec or ticket to change after it's published:**
-  - edit it on GitHub, or ask you to; a spec you edit gets another planning round and its spec record (`review-panel` §8), one round, on its change, with no second after it, and the questions the edit raises are asked as "Decision questions" (above) say, the edit counted in a "Planning counts" comment as "Where the planning counts go" (above) says;
+  - edit it on GitHub, or ask you to; a spec you edit gets another planning round and its spec record (`review-panel` §8), one round, on its change, with no second after it, its body as published saved first, and the questions the edit raises are asked as "Decision questions" (above) say, the edit counted in a "Planning counts" comment as "Where the planning counts go" (above) says;
   - removing `ready-for-agent` stops `/next` and runs picking it up;
   - closing it as not planned drops it.
 - **A decision to undo:** reopen it.
