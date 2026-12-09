@@ -200,3 +200,32 @@ def test_the_changelog_has_its_note_under_unreleased():
     assert "Safety rules this touches:" in note
     assert "Old-rule read" in note
     assert "tests/test_safety_rule_specs.py" in note
+
+
+# --- round 1's fixes -------------------------------------------------------------------
+
+
+def _start_edit_paths() -> dict[str, str]:
+    """Each place in `start` that says what an edit to a published spec gets, flattened."""
+    text = _read(START)
+    flat = _flatten(text)
+    return {
+        "Edit the spec first": _bullet(flat, "Edit the spec first"),
+        "Closing an open finding": _bullet(flat, "Closing an open finding"),
+        "An edit's round holds tickets too": _bullet(flat, "An edit's round holds tickets too"),
+        "Add to an existing issue": _flatten(
+            _between(text, "**Add to an existing issue:**", "\n4. A ticket already built")
+        ),
+        "a spec to change after it's published": _flatten(
+            _between(text, "- **A spec or ticket to change after it's published:**", "removing `ready-for-agent`")
+        ),
+    }
+
+
+def test_every_edit_path_in_start_gives_a_spec_under_its_safety_rules_its_rounds():
+    # Round 1, findings 7 and 13: an edit's "one round" has the exception wherever start says it.
+    for where, part in _start_edit_paths().items():
+        assert "under its safety rules" in part, where
+        assert "**A spec under its safety rules**" in part, where
+    # §8 closes an open finding the same way.
+    assert "for a spec under its safety rules, its rounds" in _lead("Open findings.")
