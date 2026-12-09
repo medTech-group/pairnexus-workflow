@@ -43,14 +43,8 @@ def _planning() -> str:
 
 
 def _lead(text: str, lead: str) -> str:
-    """The paragraph (with its list) that opens with the bold `lead`, up to the next bold-led paragraph;
-    or, when no paragraph does, the list item `- **lead`, with its indented lines, up to the next
-    item or paragraph (#901)."""
+    """The paragraph (with its list) that opens with the bold `lead`, up to the next bold-led paragraph."""
     start = f"\n**{lead}"
-    if start not in text:
-        item = f"\n- **{lead}"
-        assert text.count(item) == 1, f"one paragraph or list item opens with **{lead}"
-        return re.split(r"\n(?=- )|\n\n(?=\S)", text.split(item, 1)[1], maxsplit=1)[0]
     assert text.count(start) == 1, f"one paragraph opens with **{lead}"
     return text.split(start, 1)[1].split("\n\n**", 1)[0]
 

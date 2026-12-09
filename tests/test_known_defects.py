@@ -44,25 +44,6 @@ def test_its_helpers_are_the_shared_ones():
         assert globals().get(name) is getattr(shared, name), name
 
 
-def test_the_shared_lead_reads_a_paragraph_or_a_list_item():
-    text = (
-        "Intro.\n\n**Para.** one\n- a list\n\n**Next.** two:\n"
-        "- **Item:** three\n  more\n\n  ```\n  code\n  ```\n\n  after\n- **Other:** four\n\nEnd.\n"
-    )
-    # A paragraph, with its list, up to the next bold-led paragraph: as before.
-    assert _lead(text, "Para.") == "** one\n- a list"
-    # A list item, with its indented lines, up to the next item or paragraph.
-    assert _lead(text, "Item:") == "** three\n  more\n\n  ```\n  code\n  ```\n\n  after"
-    assert _lead(text, "Other:") == "** four"
-    # A lead that opens nothing, or two items, is still refused.
-    for lead, bad in (("Missing:", text), ("Other:", text + "- **Other:** again\n")):
-        try:
-            _lead(bad, lead)
-        except AssertionError:
-            continue
-        raise AssertionError(f"{lead} read from {bad!r}")
-
-
 # --- "Known defects": found, filed, commented on ----------------------------
 
 
@@ -80,7 +61,7 @@ def test_what_goes_on_it_one_comment_each():
     assert "a note with `known: true`" in text
     assert "each finding a ticket a review filed doesn't file (**No chain**, above)" in text
     # One comment for each defect, so two sessions at once never overwrite each other.
-    comment = _flatten(_lead(_known(), "The comment:"))
+    comment = _flatten(_between(_known(), "\n- **The comment:**", "\n- **Finding it:**"))
     assert "one comment" in comment
     assert "never an edit of its body" in comment and "two sessions" in comment
     for part in ("in plain words", "the file", '"found by review 2 of #<PR>"'):
@@ -89,7 +70,7 @@ def test_what_goes_on_it_one_comment_each():
 
 
 def test_it_is_filed_when_there_is_none_with_its_title_and_marker():
-    filed = _flatten(_lead(_known(), "Filing it:"))
+    filed = _flatten(_between(_known(), "\n- **Filing it:**", "\n- **Two of them:**"))
     assert "when there is none" in filed
     assert 'titled "Known defects"' in filed
     assert f"ends with the line `{MARKER}`, then the agents' marker" in filed
@@ -98,7 +79,7 @@ def test_it_is_filed_when_there_is_none_with_its_title_and_marker():
 
 
 def test_with_two_the_lower_number_stands_and_the_other_is_closed_once_copied():
-    two = _flatten(_lead(_known(), "Two of them:"))
+    two = _flatten(_between(_known(), "\n- **Two of them:**", "\n- **What never goes on it:**"))
     assert "the one with the lower number stands" in two
     assert "comment on that one" in two
     assert "once its comments are copied across" in two
@@ -110,20 +91,20 @@ def test_with_two_the_lower_number_stands_and_the_other_is_closed_once_copied():
 
 def test_a_security_fix_in_known_defects():
     """A security fix in "Known defects"."""
-    two = _flatten(_lead(_known(), "Two of them:"))
+    two = _flatten(_between(_known(), "\n- **Two of them:**", "\n- **What never goes on it:**"))
     assert "only the comments on it posted by an account with write access and carrying the agents' marker" in two
     assert "the rest stay on the closed issue" in two
 
 
 def test_what_never_goes_on_it():
-    never = _flatten(_lead(_known(), "What never goes on it:"))
+    never = _flatten(_between(_known(), "\n- **What never goes on it:**", "\n- **The findings table:**"))
     assert "sensitive data" in never and "`profile.md`" in never
     assert "a security or safety finding's details" in never
     assert "`security: main`" in never and "`security: change`" in never
 
 
 def test_the_findings_table_names_it():
-    table = _flatten(_lead(_known(), "The findings table:"))
+    table = _flatten(_between(_known(), "\n- **The findings table:**", "\n### "))
     assert '"Known defects (#<n>)"' in table
 
 
@@ -175,9 +156,9 @@ def test_the_conductor_says_fewer_are_filed_and_where_the_rest_go():
 
 def test_the_charter_says_fewer_are_filed_and_where_the_rest_go():
     charter = _read(CHARTER)
-    settle = _flatten(_lead(charter, "How a ticket's review settles under the rule for build reviewers**"))
+    settle = _flatten(_between(charter, "\n- **How a ticket's review settles under the rule for build reviewers**", "\n- **"))
     assert "above the floor" in settle and '"Known defects"' in settle
-    join = _flatten(_lead(charter, "Tickets filed during the run join it**"))
+    join = _flatten(_between(charter, "\n- **Tickets filed during the run join it**", "\n- **"))
     assert '"Known defects"' in join and "`old` or `late`" in join
 
 
