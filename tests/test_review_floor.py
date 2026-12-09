@@ -94,7 +94,7 @@ def test_a_security_problem_the_change_adds_marked_ticket_names_its_floor_in_sec
     section_3 = _flatten(_between(_read(PANEL), "\n## 3. After each round\n", "\n## 4. "))
     exception = section_3.split("The one exception is a security problem the change adds", 1)[1].split(". A note is answered", 1)[0]
     assert "never filed, but fixed in the pull request" in exception
-    assert re.search(r"its floor is `security` or `safety`", exception)
+    assert re.search(r"[Ii]ts floor is `security` or `safety`", exception)
 
 
 def test_a_data_or_test_ticket_gives_a_reproducer_in_the_report_and_under_reproducers():
