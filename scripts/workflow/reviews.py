@@ -95,10 +95,10 @@ from .posts import AGENT_MARKER, _login, _number, comments_from
 
 KINDS = ("round", "pass", "spec", "research")
 REVIEWERS = ("standards", "spec", "correctness", "security", "explorer")
-# Those a spec's review allows, in the panel's order, then the one read after
-# the last round (#898), recorded alone and only on a spec record.
+# Those a spec's review allows, in the panel's order.
+SPEC_REVIEWERS = ("spec", "correctness")
+# The one read after the last round (#898), recorded alone and only on a spec record.
 CHECKER = "checker"
-SPEC_REVIEWERS = ("spec", "correctness", CHECKER)
 # A research record's one reviewer, and its rounds: the research check, then the look at a fix (#509).
 RESEARCH_REVIEWER = "research"
 RESEARCH_ROUNDS = {1: "Research check", 2: "The look at a fix"}
@@ -291,9 +291,9 @@ def _checked(kind, round, commit, reviewers, result, body=None, diff=None, lines
     parts = [reviewers] if isinstance(reviewers, str) else list(reviewers or [])
     typed = [n.strip() for part in parts for n in str(part).split(",")]
     names = [n.lower() for n in typed]
-    allowed = SPEC_REVIEWERS if kind == "spec" else (RESEARCH_REVIEWER,) if kind == "research" else REVIEWERS
+    allowed = (", ".join(SPEC_REVIEWERS) + ", or " + CHECKER + " alone") if kind == "spec" else RESEARCH_REVIEWER if kind == "research" else ", ".join(REVIEWERS)
     if not any(names):
-        raise RecordError("give --reviewers: those that ran, from " + ", ".join(allowed))
+        raise RecordError("give --reviewers: those that ran, from " + allowed)
     if "" in names:
         raise RecordError("--reviewers has an empty name: give them comma-separated, with nothing between two commas")
     if kind == "research":
@@ -313,8 +313,8 @@ def _checked(kind, round, commit, reviewers, result, body=None, diff=None, lines
     who = (RESEARCH_REVIEWER,) if kind == "research" else (CHECKER,) if CHECKER in names else tuple(r for r in REVIEWERS if r in names)
     if kind == "pass" and who != ("correctness",):
         raise RecordError("a pass is reviewed by correctness alone: give --reviewers correctness")
-    if kind == "spec" and not set(who) <= set(SPEC_REVIEWERS):
-        raise RecordError(f"{_BY_SPEC}: give --reviewers {','.join(SPEC_REVIEWERS)} (or the one that ran)")
+    if kind == "spec" and who != (CHECKER,) and not set(who) <= set(SPEC_REVIEWERS):
+        raise RecordError(f"{_BY_SPEC}: give --reviewers {','.join(SPEC_REVIEWERS)} (or the one that ran), or {CHECKER} alone")
     if result not in RESULTS:
         raise RecordError("give --clean or --not-clean: whether the round left anything to fix")
     if (diff is None) != (lines is None):

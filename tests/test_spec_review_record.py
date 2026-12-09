@@ -3,6 +3,7 @@ writes a record keyed by the SHA-256 of a spec's body, `reviews.read` reads it
 back, and `reviews.spec_reviewed` says whether a body has a clean one."""
 
 import hashlib
+import re
 
 import pytest
 
@@ -467,6 +468,16 @@ def test_checker_reads_alone(capsys, spec_file, who):
     code, out, err = run(capsys, "--kind", "spec", "--round", "1", "--body", spec_file(), "--reviewers", who, "--clean")
     assert code != 0 and out == ""
     assert "the one read after the last round is recorded alone: give --reviewers checker" in err
+
+
+@pytest.mark.parametrize("who", [["--reviewers", "standards"], ["--reviewers", "spec,security"], ["--reviewers", "explorer"], []])
+def test_a_spec_records_reviewer_hint_never_mixes_checker_with_the_panel(capsys, spec_file, who):
+    code, out, err = run(capsys, "--kind", "spec", "--round", "1", "--body", spec_file(), *who, "--clean")
+    assert code != 0 and out == ""
+    assert "checker alone" in err and "correctness,checker" not in err and "correctness, checker" not in err, err
+    # Each value the hint gives is accepted as it stands.
+    for value in re.findall(r"give --reviewers ([\w,]+)", err) + ["spec,correctness", "checker"]:
+        spec_record(capsys, spec_file(), reviewers=value)
 
 
 def test_a_round_record_line_naming_checker_isnt_read():
