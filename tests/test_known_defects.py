@@ -149,11 +149,15 @@ def test_the_listing_reads_this_very_ticket_as_not_it(tmp_path):
 
 
 def test_contributing_names_jq_which_the_listing_tests_need():
-    """The two tests above run `jq`, so CONTRIBUTING.md's "Working on it" says
-    a contributor needs it, beside Python and `pytest`."""
+    """The two tests above run `jq`, so CONTRIBUTING.md's "Working on it" and
+    the README's "Development" both say a contributor needs it, beside Python
+    and `pytest`."""
     working = _between(_read("CONTRIBUTING.md"), "\n## Working on it\n", "\n```")
     need = next(line for line in working.splitlines() if line.startswith("You need "))
     assert "`jq`" in need
+    development = _between(_read("README.md"), "\n## Development\n", "\n```\n")
+    run = next(line for line in development.splitlines() if line.startswith("python3 -m pytest"))
+    assert "pytest, jq" in run
 
 
 def test_the_guard_lets_the_finding_listing_through_in_a_ticket_session(repo):
