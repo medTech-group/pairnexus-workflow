@@ -134,7 +134,7 @@ def test_section_8_says_all_its_tickets_wait():
     o = _lead("Open findings.")
     assert "every build ticket of a spec under its safety rules waits" in o
     assert "until a round on its current body has no finding of the six kinds" in o
-    assert "once the owner has chosen **Publish with what is open**, until each open finding is closed" in o
+    assert "After **Publish with what is open** they wait the same way" in o
 
 
 def test_start_holds_all_its_tickets_and_says_how_they_are_released():
@@ -144,7 +144,7 @@ def test_start_holds_all_its_tickets_and_says_how_they_are_released():
     assert '"Open:" line naming the spec\'s review' in b
     assert "until a round on its current body has no finding of the six kinds" in b
     assert "When that round is recorded" in b and "`ready-for-agent` in place of `needs-info`" in b
-    assert "**Publish with what is open**" in b and "until each open finding is closed" in b
+    assert "Once the owner has chosen **Publish with what is open**, the tickets stay held the same way" in b
     # Step 2 writes the line and runs the rounds.
     two = _bullet(_spec_path(), "Safety rules this touches.")
     assert LINE in two and "Never remove the line" in two
@@ -262,16 +262,25 @@ def test_the_safety_hold_s_open_line_is_released_by_a_round_and_stop_says_what_i
 # --- round 3's fixes -------------------------------------------------------------------
 
 
-def test_publish_with_what_is_open_replaces_the_safety_hold_s_open_line():
-    # Round 3, finding 6: once the owner chooses **Publish with what is open**, the hold's
-    # "Open:" line gives way to one line per open finding on every ticket: a ticket is
-    # released when the last one closes, and at once when none is open.
+def test_after_publish_with_what_is_open_only_a_round_with_none_of_the_six_kinds_releases_the_tickets():
+    # The safety hold has one release: a round on the spec's current body with no finding of
+    # the six kinds. After **Publish with what is open** the tickets stay held, and the edit
+    # that fixes the open findings gets rounds until one is that round. Releasing them on the
+    # owner's choice itself is another ticket's.
     b = _bullet(_spec_path(), "A spec under its safety rules")
-    assert "replace that line on every ticket with one \"Open:\" line for each open finding" in b
-    assert "with none open, each gets `ready-for-agent` in place of `needs-info` at once" in b
+    assert "Once the owner has chosen **Publish with what is open**, the tickets stay held the same way" in b
+    assert "the open findings are fixed by an edit to the spec, whose rounds go on until one has no finding of the six kinds" in b
+    assert "and that round releases them" in b
     c = _bullet(_spec_path(), "Closing an open finding")
-    # Released both ways, said in one place: a clean round, or the owner's choice.
-    assert "or by the owner's choice of **Publish with what is open**" in c
+    assert "It is released only as **A spec under its safety rules** says, by the next round on the spec's current body that has no finding of the six kinds, after **Publish with what is open** as well" in c
+    o = _lead("Open findings.")
+    assert "After **Publish with what is open** they wait the same way: the open findings are fixed by an edit, whose rounds go on until one has no finding of the six kinds (**An edit after publishing**), and that round releases them" in o
+    assert "All its tickets wait (**Open findings**), after **Publish with what is open** as well" in _lead("Rounds:")
+    # No text gives the owner's choice a release of its own.
+    for where, text in (("start", b + c), ("Open findings", o), ("Rounds", _lead("Rounds:"))):
+        assert "at once" not in text, where
+        assert "until each open finding is closed" not in text, where
+        assert "or by the owner's choice" not in text, where
 
 
 def test_the_flow_s_decision_questions_give_a_spec_under_its_safety_rules_its_rounds():

@@ -28,6 +28,7 @@
 - **Unchanged:** every spec that names no safety rule, and every spec on a project that lists none, gets the standard rounds. `workflow review-record`, the records' form and `workflow ready`: the line is text a session writes, with no check in code.
 - **Moved to #934:** the old-rule read (one more round, read as the rule before ADR 0003 read, on a project's first three such specs).
 - **Moved to #937:** a line on such a spec in the flow's §2, where a spec and its tickets are described.
+- **Moved to #938:** releasing such a spec's tickets when the owner chooses to publish with what is open. Here they stay held until an edit's round on the spec has no finding of the six kinds.
 - **For projects updating:** nothing to do. A rule counts once it is listed under a heading that names safety, security or what must not break in a document in `project.rules`. `VERSION` is unchanged. Tests: `tests/test_safety_rule_specs.py`.
 
 **`workflow ready` and `workflow status` read one set of the waiting labels** (#922). The labels that mean a ticket waits on a person (`needs-human`, `owner-task`, `ready-for-human` and `needs-info`) are now one set, `WAITING_LABELS` in `scripts/workflow/issues.py`: `workflow ready` never lists a ticket carrying one as ready, and `workflow status` lists it under waiting, both from that set, where each kept its own copy before, so the two can't drift apart on what waiting means.
