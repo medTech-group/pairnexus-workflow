@@ -2665,7 +2665,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--round", action="append", help="the round's number; for a pass, the round it follows")
     s.add_argument("--commit", action="append", help="the full SHA the round covered (`git rev-parse HEAD`)")
     s.add_argument("--body", action="append", metavar="FILE", help="a spec's review: the file holding the spec's body as you publish it, in place of --commit; the record names its SHA-256")
-    s.add_argument("--reviewers", action="append", help="those that ran, comma-separated: " + ",".join(reviews_mod.REVIEWERS) + "; a spec's review takes " + ",".join(reviews_mod.SPEC_REVIEWERS) + "; a research record takes " + reviews_mod.RESEARCH_REVIEWER + " alone")
+    s.add_argument("--reviewers", action="append", help="those that ran, comma-separated: " + ",".join(reviews_mod.REVIEWERS) + "; a spec's review takes " + ",".join(reviews_mod.SPEC_REVIEWERS) + ", or " + reviews_mod.CHECKER + " alone for the one read after the last round; a research record takes " + reviews_mod.RESEARCH_REVIEWER + " alone")
     result = s.add_mutually_exclusive_group()
     result.add_argument("--clean", dest="clean", action="store_true", default=None, help="nothing left to fix")
     result.add_argument("--not-clean", dest="clean", action="store_false", help="the round found something to fix")
@@ -2680,7 +2680,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--commit", action="append", help="the full SHA of the head the hand-off covers (`git rev-parse HEAD`)")
     s.add_argument("--round", action="append", help="the review rounds so far (0 for none)")
     s.add_argument("--passes", action="append", help="the Correctness passes so far (0 for none)")
-    s.add_argument("--record", action="append", metavar="FILE", help="the last review's record as posted (its record.md, a rule=2 one), from the first round on: its findings marked blocks are the open ones, a security finding shown by its area only")
+    s.add_argument("--record", action="append", metavar="FILE", help="the last review's record as posted (its record.md, a rule=2 one), from the first round on: its findings that block are the open ones (those marked blocks, and a security problem the change adds marked a ticket to fix it), a security finding shown by its area only")
     s.add_argument("--tickets", action="append", metavar="N,N", help="the tickets filed so far, comma-separated (the record's own are added)")
     s.set_defaults(fn=cmd_hand_off)
 

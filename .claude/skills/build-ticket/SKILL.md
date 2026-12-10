@@ -63,7 +63,7 @@ Before the first review, run `WF index reads --base origin/<base>` again, now on
 
 Follow the `review-panel` skill on the diff against the base branch:
 - rounds until one comes back clean, at most the briefing's review rounds in a ticket session, else the profile's `run.review_rounds`;
-- verify each finding, then fix it with a test or answer it with a reason (under the rule, a finding marked a ticket to fix it is filed instead, except a security problem the change adds: "Filing tickets to fix findings, and split tickets", below). Under the rule ("The rule for build reviewers", below), a fresh fixer makes every review's fixes and contests, never you: your doubt goes in the findings table;
+- verify each finding, then fix it with a test or answer it with a reason (under the rule, a finding marked a ticket to fix it is filed instead, except a security problem the change adds: "Filing tickets to fix findings, and split tickets", below), and a note below the floor goes on "Known defects" (below). Under the rule ("The rule for build reviewers", below), a fresh fixer makes every review's fixes and contests, never you: your doubt goes in the findings table;
 - rerun the typecheck and the affected tests after each round;
 - after the last round, any further commit gets a short Correctness pass, at most the briefing's pass cap, else the profile's `run.review_passes` (`review-panel` §5); past it, the owner decides (`passes_used_up`: in a run, `needs-human`, step 6.3). Under the rule (below), there is no pass cap, and a fresh fixer makes each pass's fixes. A pass cap of `until-clean` (#402) is none: fix each pass's findings and run another until one is clean, keeping the PR body's findings table current, since the run's end time can come first; `merge-check` never says `passes_used_up`, and the flag is `--review-passes until-clean`. The exception is a merge of the base that leaves the pull request's own changes identical, which needs CI only: after pushing a merge of the base, run step 6.3's `WF merge-check` (with `--fetch <PR>` and the briefing's flags) and run a pass only when it asks for one. In attended work, where the merge is the owner's, run `WF merge-check --fetch <PR> --json` after pushing a merge of the base, for its review reasons only.
 
@@ -109,6 +109,8 @@ Under the rule (`review-panel` §10), you file three kinds of ticket, so nothing
 - **old:** any other finding marked a ticket to fix it: code the change neither touches nor reaches, or a written rule broken outside the change's own lines;
 - **split:** a part that `WF merge-check` says to split out (`mechanism_repeats` with `next: split`).
 
+**No chain.** A ticket a review filed is one whose body's last machine line (below) is of kind `old` or `late`: `<!-- workflow:fix-ticket from=<n> kind=old|late -->`. Its pull request starts no chain: of its findings marked a ticket to fix it, file only those whose `floor` is `security`, `safety` or `reuse` (one with `security: main` the owner's way, and one with `security: change` never filed but fixed in this pull request, both below), and its split tickets, as for any ticket. Its other findings marked a ticket to fix it, with the floor `data`, `test` or `late`, go on "Known defects" (below) as a note with `known: true` does, each keeping its mark in its entry, with no `issue`. An ordinary ticket, and one whose machine line says `kind=split` (planned work moved out of a pull request, carrying criteria of the ticket it came from), files `old`, `late` and `split` tickets as above.
+
 **This ticket's own fix tickets** are the open issues whose machine line (below) says `from=` this ticket, posted by the account you post as (`gh api user --jq .login`), since only your own filing counts; those saying `kind=split` are its own split tickets. List every open issue with its author and its machine line, if it has one (the last, since a body may quote another above its own), rather than searching, since GitHub's search can miss an issue filed a minute ago:
 
 ```
@@ -153,6 +155,16 @@ What comes after the hold is the owner's. A later review that marks a `security:
 A security problem the change adds (`security: change`) is the one finding never filed as marked: even when marked a ticket to fix it, it is fixed in this pull request, since it still blocks (`review-panel` §10), only its area named in public, and the findings table gives its mark. Marked blocks or note, it follows the usual rule.
 
 In the findings table, a finding filed or found as above has the outcome "Filed #<n>", or "Already filed as #<n>"; a split has its own row, "Split out to #<n>".
+
+### "Known defects"
+
+Under the rule, "Known defects" is the project's one open issue for the defects reviews find and file no ticket for: each finding marked a note with `known: true` (below the floor: `review-panel` §10, **The floor**), and each finding a ticket a review filed doesn't file (**No chain**, above). Add them after each review, once its findings file is written and before its record, as tickets are filed:
+- **The comment:** one comment for each defect, never an edit of its body, so two sessions at once never overwrite each other: what is wrong, in plain words; the file; and the pull request and review that found it ("found by review 2 of #<PR>"), ending with the agents' marker.
+- **Finding it:** it is found by its line `<!-- workflow:known-defects -->`, among the open issues filed by an account with write access, never by its title.
+- **Filing it:** when there is none, file it, titled "Known defects", never `ready-for-agent` or any other label that starts a build: a body saying in plain words what it lists, one comment each, to fix when the owner chooses. The body ends with the line `<!-- workflow:known-defects -->`, then the agents' marker, as a ticket's machine line does.
+- **Two of them:** when more than one is found, the one with the lower number stands: comment on that one. Close each other one (as not planned) once its comments are copied across: only the comments on it posted by an account with write access and carrying the agents' marker (the rest stay on the closed issue), each as a comment on the one that stands beginning with the line "Copied from #<n>, posted <time>." (the closed issue's number and the comment's own time), with a last comment naming the one that stands ("Moved to #<n>").
+- **What never goes on it:** sensitive data (`profile.md`'s list), and a security or safety finding's details. A finding with `security: main` goes the owner's way (above), and one with `security: change` is fixed in this pull request, whatever their marks: neither is ever listed there.
+- **The findings table:** the finding's row gets the outcome "Known defects (#<n>)", with the issue's number.
 
 ## 4. Open the pull request
 

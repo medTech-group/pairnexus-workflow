@@ -26,6 +26,12 @@ CLAIM_LABEL = "workflow:in-progress"
 CARRY_ON_LABEL = "workflow:carry-on"
 INFRA_LABEL = "workflow:infra"
 HUMAN_LABELS = {"needs-human", "owner-task", "ready-for-human"}
+# A ticket held back (the breakdown check, or an open planning finding, #898):
+# never ready while it carries it, even beside `ready-for-agent`.
+NEEDS_INFO_LABEL = "needs-info"
+# The labels that mean a ticket waits on a person: `workflow ready` never lists one
+# carrying any as ready, and `workflow status` lists it under waiting (#922).
+WAITING_LABELS = frozenset(HUMAN_LABELS | {NEEDS_INFO_LABEL})
 # An owner task: what only the owner can do. A blocker carrying one holds what it blocks.
 OWNER_TASK_LABELS = {"owner-task", "ready-for-human"}
 # Tracks a research note: a study's, a fact note's, or one a session filed about a note
@@ -37,6 +43,12 @@ NOT_BUILD_LABELS = {"wayfinder:map", SPEC_LABEL}
 # updating the kit adds no notes to old specs: the date of the release that
 # brings the note in, which that release sets.
 SPEC_REVIEW_SINCE = date(2026, 10, 23)
+# A spec record posted on or after this date was made under ADR 0003's rule
+# (#898): a spec whose latest record for its body isn't clean has its open
+# findings listed, and they hold the tickets they name, so its other tickets
+# get no note. One posted before it keeps "has no clean review". The date this
+# came in until the release that brings it in, which sets it to its own date.
+SPEC_FINDINGS_SINCE = date(2026, 12, 9)
 
 Blocker = Union[int, str]
 
@@ -699,8 +711,8 @@ def readiness(
     """Every open `ready-for-agent` build ticket with whether it is ready and why not.
 
     Ready means: open; labelled ready-for-agent; a build ticket (not a map, a
-    spec or a parent of sub-issues); not needs-human, owner-task or
-    ready-for-human; not research (#572); not claimed (the claim label) unless in `claimed_ok`; no
+    spec or a parent of sub-issues); not needs-human, owner-task,
+    ready-for-human or needs-info (a ticket held back, #898); not research (#572); not claimed (the claim label) unless in `claimed_ok`; no
     open PR closes it; not excluded; no open GitHub issue dependency blocks it;
     every blocker closed *as completed*. A blocker closed as not planned, one
     missing from `issues`, or one in another repository still blocks.
@@ -742,7 +754,7 @@ def readiness(
             v.notes.append(note)
         if num in exclude:
             v.reasons.append("excluded")
-        for lab in sorted(labels & HUMAN_LABELS):
+        for lab in sorted(labels & WAITING_LABELS):
             v.reasons.append(f"labelled {lab}")
         if RESEARCH_LABEL in labels:
             # Research, not a build ticket, whatever its other labels (#572), as `status` reads it (#514).
@@ -822,7 +834,7 @@ def startable(
     return out
 
 
-# ---------- a spec with no clean review (#234) ----------
+# ---------- a spec with no clean review (#234), or none for its body (#898) ----------
 
 _PARENT_HEADING = re.compile(r"^\s*#{1,6}\s*parent\s*:?\s*$", re.I)
 _ISSUE_API_URL = re.compile(r"/repos/([\w.-]+/[\w.-]+)/issues/(\d+)/?$", re.I)
@@ -861,15 +873,20 @@ def parent_of(issue: dict, repo: str | None = None) -> int | None:
     return None
 
 
-def _created_on(issue: dict) -> date | None:
-    """The day an issue was created, in UTC, or None when it can't be read."""
+def _utc_day(value) -> date | None:
+    """The day of a GitHub timestamp, in UTC, or None when it can't be read."""
     from .merge import _time
 
-    t = _time(issue.get("created_at") or issue.get("createdAt"))
+    t = _time(value)
     try:
         return t.astimezone(timezone.utc).date() if t else None
     except OverflowError:  # a date at the edge of the calendar, which GitHub never gives
         return None
+
+
+def _created_on(issue: dict) -> date | None:
+    """The day an issue was created, in UTC, or None when it can't be read."""
+    return _utc_day(issue.get("created_at") or issue.get("createdAt"))
 
 
 def parent_spec(issue: dict, by_num: dict[int, dict], repo: str | None = None, since: date = SPEC_REVIEW_SINCE) -> dict | None:
@@ -888,18 +905,39 @@ def _unread_note(n: int, why: str) -> str:
     return f"spec #{n}: couldn't read its reviews ({why})"
 
 
+def _no_read_note(n: int) -> str:
+    return f"spec #{n}: no review has read its current body"
+
+
+def _old_rule_note(n: int) -> str:
+    return f"spec #{n} has no clean review: check it before building"
+
+
+def _posted_since(r, since: date) -> bool:
+    """The record's comment was posted on or after `since`, in UTC. A time
+    that can't be read counts as before it: the note stays, as a note costs a
+    question."""
+    day = _utc_day(r.created_at)
+    return day is not None and day >= since
+
+
 def _spec_note(
     spec: dict,
     fetch_comments: Callable[[int], object],
     permissions: Callable[[list[str]], object],
     known: dict[str, str],
+    findings_since: date = SPEC_FINDINGS_SINCE,
 ) -> str | None:
-    """The note for one spec, or None when it has a clean review. `known` holds
+    """The note for one spec, or None. From the latest spec record for its
+    current body from an account with write access (a checker's read
+    included): none gives "no review has read its current body"; a clean one,
+    or a not-clean one posted on or after `findings_since`, gives no note; a
+    not-clean one posted before it gives "has no clean review". `known` holds
     the permissions already read (login casefolded -> permission), shared by
     every spec of one `ready`, so each login is looked up once."""
     from .merge import Unreadable, _in_time_order, _may_review, _permissions, _time
     from .posts import CommentsError, _number, comments_from
-    from .reviews import body_hash, read, spec_reviewed
+    from .reviews import body_hash, read, spec_record_for
 
     n = spec["number"]
     body = spec.get("body") if isinstance(spec.get("body"), str) else ""
@@ -935,9 +973,12 @@ def _spec_note(
             return unread_note(f"the reviewers' permissions: {e.why}")
         known.update(got)
         known.update({k: "none" for k in new if k not in got})  # left out: no write access
-    if spec_reviewed([r for r in records if _may_review(r.author, known)], body):
+    latest = spec_record_for([r for r in records if _may_review(r.author, known)], body)
+    if latest is None:
+        return _no_read_note(n)
+    if latest.clean or _posted_since(latest, findings_since):
         return None
-    return f"spec #{n} has no clean review: check it before building"
+    return _old_rule_note(n)
 
 
 def note_unreviewed_specs(
@@ -948,11 +989,15 @@ def note_unreviewed_specs(
     permissions: Callable[[list[str]], object],
     since: date = SPEC_REVIEW_SINCE,
     pull_numbers: Iterable[int] = (),
+    findings_since: date = SPEC_FINDINGS_SINCE,
 ) -> None:
     """Add a note to each ready verdict whose parent spec (`parent_spec`) has
-    no clean spec record for its current body from an account with write
-    access: "spec #<n> has no clean review: check it before building". It
-    never changes whether a ticket is ready.
+    no spec record for its current body from an account with write access,
+    "spec #<n>: no review has read its current body", or whose latest such
+    record isn't clean and was posted before `findings_since`, "spec #<n> has
+    no clean review: check it before building" (`_spec_note`). It never
+    changes whether a ticket is ready: a ticket an open finding holds is
+    labelled `needs-info`, not `ready-for-agent`, so it isn't listed at all.
 
     A spec's comments come from its issue JSON when it carries them (a list,
     as the MCP route's file gives them; a count of 0 is none), else from
@@ -982,6 +1027,6 @@ def note_unreviewed_specs(
         if spec is None:
             continue
         if spec["number"] not in note_of:
-            note_of[spec["number"]] = _spec_note(spec, fetch_comments, permissions, known)
+            note_of[spec["number"]] = _spec_note(spec, fetch_comments, permissions, known, findings_since)
         if note_of[spec["number"]]:
             v.notes.append(note_of[spec["number"]])

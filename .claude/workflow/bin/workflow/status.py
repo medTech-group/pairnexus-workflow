@@ -20,7 +20,6 @@ ITEM = re.compile(r"<!--\s*workflow:item(?:\s+path=([\w-]+))?\s*-->")
 PATHS = ("ticket", "diagnose", "spec", "map")
 # The title update-workflow gives its pull request.
 KIT_UPDATE_TITLE = "Update the workflow kit"
-_WAITING = issues_mod.HUMAN_LABELS | {"needs-info"}
 # The labels a claimed issue's line names.
 _CLAIM_DETAIL = {"spec", "wayfinder:map", issues_mod.READY_LABEL, issues_mod.CARRY_ON_LABEL}
 
@@ -247,8 +246,8 @@ def snapshot(
             where, item = st.specs, Item(n, title, kind + detail)
         elif path is not None:
             where, item = st.planned, Item(n, title, path)
-        elif labels & _WAITING:
-            where, item = st.waiting, Item(n, title, ", ".join(sorted(labels & _WAITING)))
+        elif labels & issues_mod.WAITING_LABELS:
+            where, item = st.waiting, Item(n, title, ", ".join(sorted(labels & issues_mod.WAITING_LABELS)))
         elif issues_mod.CARRY_ON_LABEL in labels:
             # Handed on, review not yet clean: `start` offers "Carry on" (#376). One claimed is listed
             # as claimed only (a run adopted it, #380).
