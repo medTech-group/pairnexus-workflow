@@ -13,7 +13,7 @@ Thank you for helping. This kit started inside one team (PAIR, MedTech LLC) and 
 
 ## Working on it
 
-You need Python 3.11 or later and `pytest`:
+You need Python 3.11 or later, `pytest` and `jq`:
 
 ```bash
 python3 -m pytest tests -q

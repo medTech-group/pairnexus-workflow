@@ -6,15 +6,14 @@ from the finding, the bar where it has one, the agents' marker and the machine
 line `<!-- workflow:fix-ticket from=<n> kind=old|late|split -->`. Read as the
 kit's other text contracts are (prior art: tests/test_build_review_rule.py)."""
 
-import json
 import re
 import shutil
-import subprocess
 
 import pytest
 
 from changelog_notes import since_0110
 from conftest import KIT, git
+from listings import jq_prints
 from workflow import issues
 from workflow.guard import decide
 from workflow.profile import load
@@ -154,7 +153,6 @@ def test_it_looks_for_an_open_one_first():
 
 @pytest.mark.skipif(shutil.which("jq") is None, reason="jq isn't installed")
 def test_the_listing_prints_each_issues_machine_line(tmp_path):
-    jq = _listing().split("--jq '", 1)[1].rsplit("'", 1)[0]
     issues = [
         {"number": 5, "title": "A bug a person wrote", "user": {"login": "someone"}, "body": "labels broken"},
         {"number": 6, "title": "The preview reader", "user": {"login": "owner"},
@@ -169,9 +167,7 @@ def test_the_listing_prints_each_issues_machine_line(tmp_path):
          "body": "#380's `<!-- workflow:fix-ticket from=12 kind=old -->` names its PR\n"
                  "<!-- workflow:fix-ticket from=373 kind=late -->\n<!-- workflow:agent -->"},
     ]
-    (tmp_path / "page.json").write_text(json.dumps(issues))
-    out = subprocess.run(["jq", "-r", jq, str(tmp_path / "page.json")], capture_output=True, text=True, check=True).stdout
-    assert out.splitlines() == [
+    assert jq_prints(_listing(), issues, tmp_path) == [
         "#5 someone - A bug a person wrote",
         "#6 owner <!-- workflow:fix-ticket from=373 kind=split --> The preview reader",
         "#8 owner - No body",

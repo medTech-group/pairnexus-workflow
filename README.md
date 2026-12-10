@@ -738,7 +738,7 @@ Standards and Spec reviews, TDD, the planning interview, specs, tickets and maps
 ## Development
 
 ```bash
-python3 -m pytest tests -q          # Python 3.11+, pytest
+python3 -m pytest tests -q          # Python 3.11+, pytest, jq
 ```
 
 Every hook and script is tested with JSON fixtures, including attempts to get past the guard.
