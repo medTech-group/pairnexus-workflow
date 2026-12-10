@@ -9,7 +9,7 @@ import subprocess
 from datetime import date
 
 from changelog_notes import entry, since_0110
-from test_planning_six_kinds import _between, _flatten, _lead as _lead_in, _planning, _read
+from kit_text import _between, _flatten, _lead as _lead_in, _planning, _read
 from workflow import cli, issues, reviews
 
 START = "skills/start/SKILL.md"
