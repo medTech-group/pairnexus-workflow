@@ -39,14 +39,10 @@ SUMMARY_LINES = 5
 TAIL_LINES = 15
 SHORT_TAIL = 5
 CAUSE_LINES = 15
-CAUSE_WIDTH = 300
-# GitHub refuses a comment over 65,536 characters (#958), so the report fits one,
-# measured in UTF-8 bytes (never fewer than its characters), with room left for a
-# footer the session's post may add. A line over LINE_MAX characters keeps its
-# start and says how many were cut (`_cut`); a report still too long loses its
-# details blocks from the last, then its lines from the end (`_fit`).
+# One GitHub comment holds 65,536 characters (#958): the report fits in one, counted
+# in UTF-8 bytes, with room for a footer. `_cut` shortens a long line, `_fit` the report.
 COMMENT_MAX = 65_536
-REPORT_MAX = COMMENT_MAX - 1_536
+REPORT_MAX = 64_000
 LINE_MAX = 500
 CAUSE = re.compile(r"Error|error:|Exception|Traceback|failed to|Cannot|refused|[Dd]ocker")
 NO_COUNTS = "no test counts found in the output; check the suite's regexes"
@@ -429,7 +425,7 @@ def causes(out: str) -> list[str]:
     found = []
     for line in out.splitlines():
         if CAUSE.search(line):
-            found.append(_cut(line.rstrip(), CAUSE_WIDTH))
+            found.append(_cut(line.rstrip(), 300))
             if len(found) == CAUSE_LINES:
                 break
     return found
@@ -848,60 +844,31 @@ def _short_tail(text: str) -> str:
     return "\n".join(text.strip().splitlines()[-SHORT_TAIL:])
 
 
-def _cut(line: str, width: int | None = None) -> str:
-    """The line, or over `width` (LINE_MAX) characters its start and how many
-    characters were cut."""
-    width = LINE_MAX if width is None else width
-    if len(line) <= width:
-        return line
-    return f"{line[:width]} … ({len(line) - width:,} characters cut)"
+def _cut(line: str, width: int = 0) -> str:
+    """Over `width` (LINE_MAX) characters: the line's start, saying how many were cut."""
+    width = width or LINE_MAX
+    return line if len(line) <= width else f"{line[:width]} … ({len(line) - width:,} characters cut)"
 
 
-def _cut_all(text: str) -> list[str]:
-    return [_cut(x) for x in text.splitlines()]
-
-
-def _size(lines: list[str]) -> int:
-    return len("\n".join(lines).encode("utf-8"))
-
-
-def _fit(top: list[str], blocks: list[tuple[str, list[str]]], end: list[str]) -> list[str]:
-    """The report's lines within REPORT_MAX: `top` (its first line, which
-    `merge-check` reads, never changes), each details block (named, with its
-    lines), then `end`. Details blocks go from the last, saying which and where
-    their full output is; past that, lines go from the end of `top`, closing a
-    code block left open, saying so."""
-    kept = list(blocks)
-
-    def note() -> list[str]:
-        gone = blocks[len(kept):]
-        if not gone:
-            return []
-        return [
-            "",
-            f"- **Left out to fit one GitHub comment** ({COMMENT_MAX:,} characters): the details of "
-            + "; ".join(name for name, _ in gone)
-            + ".",
-        ]
-
-    def whole() -> list[str]:
-        return top + [x for _, b in kept for x in b] + note() + end
-
-    while kept and _size(whole()) > REPORT_MAX:
-        kept.pop()
-    if _size(whole()) <= REPORT_MAX:
-        return whole()
-    cut = ["", "- **The report was cut here to fit one GitHub comment** "
-           f"({COMMENT_MAX:,} characters); the full output is in each shard's log."]
-    rest = note() + cut + end
-    body = list(top)
+def _fit(lines: list[str], starts: list[tuple[int, str]]) -> str:
+    """The report within REPORT_MAX, its first line unchanged: details blocks
+    (each its first line's index and its name) go from the last, saying so; then
+    lines go from the end, closing a code block left open, saying so."""
+    for k in range(len(starts), -1, -1):
+        body = lines[: starts[k][0]] if k < len(starts) else lines
+        gone = "; ".join(name for _, name in starts[k:])
+        note = ["", f"- **Left out to fit one GitHub comment** ({COMMENT_MAX:,} characters): the details of {gone}."] if gone else []
+        md = "\n".join(body + note + ["", AGENT_MARKER])
+        if len(md.encode("utf-8")) <= REPORT_MAX:
+            return md
+    note += ["", f"- **The report was cut here to fit one GitHub comment** ({COMMENT_MAX:,} characters); the full output is in each shard's log."]
     while len(body) > 1:
-        fences = sum(1 for x in body[1:] if x.strip().startswith("```")) % 2
-        close = ["  ```"] if fences else []
-        if _size(body + close + rest) <= REPORT_MAX:
-            return body + close + rest
-        body.pop()
-    return body + rest
+        body = body[:-1]
+        close = ["  ```"] if sum(x.strip().startswith("```") for x in body) % 2 else []
+        md = "\n".join(body + close + note + ["", AGENT_MARKER])
+        if len(md.encode("utf-8")) <= REPORT_MAX:
+            break
+    return md
 
 
 def report(
@@ -972,7 +939,7 @@ def report(
         lines.append(line)
         tail = _short_tail(rs[-1].tail)
         if tail:
-            lines += ["  ```", *("  " + x for x in _cut_all(tail)), "  ```"]
+            lines += ["  ```", *("  " + _cut(x) for x in tail.splitlines()), "  ```"]
     if sel.names == []:
         pass  # nothing ran, so there is nothing to compare
     elif base_problem:
@@ -996,19 +963,19 @@ def report(
         lines.append("- No base-branch count given: this doesn't show whether tests were removed.")
     for n in base_notes or []:
         lines.append(f"- Base branch: {n}.")
-    blocks = []
+    starts: list[tuple[int, str]] = []
     for r in [r for r in results if not r.ok][:3]:
-        block = ["", f"<details><summary>{r.suite} shard {r.index} (exit {r.exit})</summary>", ""]
+        starts.append((len(lines), f"{r.suite} shard {r.index}" + (f" (full output: `{r.log}`)" if r.log else "")))
+        lines += ["", f"<details><summary>{r.suite} shard {r.index} (exit {r.exit})</summary>", ""]
         if r.problem:
-            block += [r.problem, ""]
+            lines += [r.problem, ""]
         if r.causes:
-            block += ["Likely cause:", "", "```", *(_cut(c) for c in r.causes), "```", ""]
-        block += ["Tail:", "", "```", *_cut_all(r.tail), "```"]
+            lines += ["Likely cause:", "", "```", *map(_cut, r.causes), "```", ""]
+        lines += ["Tail:", "", "```", *map(_cut, r.tail.split("\n")), "```"]
         if r.log:
-            block += ["", f"Full output: `{r.log}`"]
-        block.append("</details>")
-        blocks.append((f"{r.suite} shard {r.index}" + (f" (full output: `{r.log}`)" if r.log else ""), block))
+            lines += ["", f"Full output: `{r.log}`"]
+        lines.append("</details>")
     scoped = {r.suite for r in results} != {s.name for s in profile.suites}
     lines[0] = headline(sha, ok, bool(dirty or changed), scoped=scoped)
-    # The session posts this report on its PR: an agent's post, so it carries the marker.
-    return ok, "\n".join(_fit(lines, blocks, ["", AGENT_MARKER]))
+    # The session posts this report on its PR: an agent's post, so it carries the marker (`_fit`).
+    return ok, _fit(lines, starts)
