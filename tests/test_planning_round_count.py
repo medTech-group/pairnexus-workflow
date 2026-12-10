@@ -142,6 +142,16 @@ def test_a_last_round_s_lost_findings_hold_every_ticket():
     assert "an edit's round with no finding of the six kinds closes" in count
 
 
+def test_a_pull_request_s_body_names_a_last_round_s_lost_findings():
+    """A pull request has no "Open findings" comment: its body tells the owner, who
+    merges it, that the last round's findings were lost."""
+    count = _count()
+    assert (
+        "For a pull request, its body says the last round wasn't clean (or its result is unknown) "
+        "and its findings were lost" in count
+    )
+
+
 def test_the_lines_carry_the_safety_rules_a_draft_touches():
     """A rule named in an earlier session's round is kept by its lines: a later
     session that rewrites the draft takes it back, so the draft stays under its
