@@ -240,8 +240,26 @@ def test_the_lines_carry_the_safety_rules_a_draft_touches():
     # a sentence of its own that the draft's line is no condition of.
     assert UNCONDITIONAL in count
     assert "a result line also every safety rule" not in count
-    assert "a later session that reads one writes them into the body" in count
+    assert "A later session that reads either writes them into the body" in count
     assert "the draft is under its safety rules" in count
+
+
+CHECKER_RULE = "A rule a `planning-checker` read first names is posted there at once, on a line of its own"
+
+
+def test_a_rule_a_read_first_names_is_posted_at_once():
+    """The one read after the last round names a rule, written only into the draft
+    in `/tmp`; the session ends before another line is posted. Only a reviewer's
+    naming reached a line, so a later session never learned of it, and published
+    under the standard rounds. Any read's first naming is posted at once, where the
+    round lines go, and a later session writes it into the body: in §8 and in the
+    guided start alike."""
+    count = _count()
+    review = _start_review()
+    for text in (count, review):
+        assert CHECKER_RULE in text
+    assert "A later session that reads either writes them into the body" in count
+    assert "a session that carries on writes each rule a line names into the body" in review
 
 
 def test_without_the_last_round_s_copy_there_is_no_one_read():
