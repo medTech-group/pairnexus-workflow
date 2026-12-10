@@ -191,7 +191,7 @@ def test_start_s_spec_step_runs_no_round_before_its_started_line():
 
 def test_start_s_spec_step_s_lines_carry_the_safety_rules():
     review = _start_review()
-    assert 'each line carrying the draft\'s "Safety rules this touches:" line' in review
+    assert 'each line carries the draft\'s "Safety rules this touches:" line' in review
 
 
 def test_start_s_spec_step_runs_no_round_when_the_count_can_t_be_found():
