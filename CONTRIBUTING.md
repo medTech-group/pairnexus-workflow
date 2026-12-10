@@ -11,6 +11,16 @@ Thank you for helping. This kit started inside one team (PAIR, MedTech LLC) and 
 - **Anything bigger** (a new skill, a change to how runs, the guard or the update path behave): open an issue first, so we can agree the approach before you spend the time.
 - **Security problems:** never in public; see [SECURITY.md](SECURITY.md).
 
+## Must not break
+
+These are the kit's safety rules: planning reads every spec that touches one against it, each round, until nothing blocks. Breaking one is a security problem, reported as [SECURITY.md](SECURITY.md) says.
+
+- **The guard never fails open.** A ticket or conductor session is refused what `docs/enforcement.md` says it refuses: a push to the base branch, a write to a protected path, a deploy, a post without the agents' marker or matching the profile's sensitive patterns. When something is wrong (an invalid profile, a malformed hook event, an error in the guard, running out of time, an old `python3`), the guard refuses in those sessions, and its hook blocks the tool in every role. Its matcher stays the same as "The tools the guard sees" in `docs/enforcement.md`, in a vendored project's settings and in the plugin's hooks file alike.
+- **The base branch changes only through a merged pull request.** Nothing in the kit pushes to it, force-pushes or deletes it, merges with `--admin` or `bypass_rules`, or changes its protection, its rulesets or the default branch.
+- **An update vendors only a release of the kit.** `vendor verify --strict` fails on a file the lock doesn't record. This repository's own copy in `.claude/` changes only through the kit's update pull request.
+- **A release publishes only through the gate.** `VERSION` changes only in a release pull request, and that merges only with a gate report saying pass for its exact head commit, or with the three-part skip below, never twice in a row.
+- **Nothing the kit posts or logs leaks a project's secrets or sensitive data,** as the "Sensitive data" and "Secrets" sections of a project's `profile.md` define them.
+
 ## Working on it
 
 You need Python 3.11 or later, `pytest` and `jq`:
