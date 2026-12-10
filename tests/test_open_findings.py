@@ -6,10 +6,11 @@ text: `start`, `next`, the conductor, `review-panel` §8 and `docs/charter.md`
 import re
 import shlex
 import subprocess
+from datetime import date
 
 from changelog_notes import entry, since_0110
 from test_planning_six_kinds import _between, _flatten, _lead as _lead_in, _planning, _read
-from workflow import cli, reviews
+from workflow import cli, issues, reviews
 
 START = "skills/start/SKILL.md"
 NO_READ = '"spec #<n>: no review has read its current body"'
@@ -226,12 +227,27 @@ def _note(log: str | None = None) -> str:
     return _flatten(entry("#898", since_0110(log)))
 
 
-def test_the_changelog_notes_it_under_unreleased_with_the_line_for_the_release():
-    note = _note()
-    unreleased = _read("CHANGELOG.md").split("## Unreleased", 1)[1].split("\n## ", 1)[0]
-    assert "(#898)." in unreleased
-    assert "The release that brings this in sets the second cutoff to its own date" in note
+def _check_note(note: str) -> None:
     assert "`SPEC_FINDINGS_SINCE`" in note
+    # The release that brings this in has set the second cutoff to its own date (#940).
+    assert "`SPEC_FINDINGS_SINCE` is set to this release's date, 2026-12-10" in note
+    assert "The release that brings this in sets the second cutoff to its own date" not in note
     assert 'a spec noted "no clean review" keeps the note until its one round under the new rule' in note
     assert "--reviewers checker" in note and '"Open findings"' in note
     assert "tests/test_open_findings.py" in note
+
+
+def test_the_changelog_notes_it_under_unreleased_with_the_line_for_the_release():
+    # `since_0110` reads from "## Unreleased" down, and `entry` finds the note there.
+    _check_note(_note())
+
+
+def test_the_changelog_note_is_found_after_a_release_moves_it():
+    # A release puts its version heading straight under "## Unreleased" and the notes under it (#940).
+    log = _read("CHANGELOG.md").replace("## Unreleased\n", "## Unreleased\n\n## 0.1.24\n", 1)
+    assert "## Unreleased\n\n## 0.1.24\n" in log
+    _check_note(_note(log))
+
+
+def test_the_release_set_the_second_cutoff_to_its_own_date():
+    assert issues.SPEC_FINDINGS_SINCE == date(2026, 12, 10)
