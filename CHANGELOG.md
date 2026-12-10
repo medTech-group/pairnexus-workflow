@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**The planning text tests share one helper module** (#913). Split out of #897 by its review. `tests/kit_text.py` now holds the helpers the planning text tests read the kit's skills and docs with (`_read`, `_flatten`, `_between`, `_planning` and `_lead`), taking the kit's path from `tests/conftest.py`'s `KIT` rather than defining its own. `tests/test_planning_six_kinds.py`, `tests/test_planning_rounds.py` and `tests/test_open_findings.py` import them from it, with no copy left, and `docs/architecture/tests.md` lists it.
+
+- **Unchanged:** the kit itself, and what each helper returns.
+- **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_kit_text.py`.
+
 **The "Known defects" issue says which kind of defect each is** (#928). The body `build-ticket` writes when it files the issue now names both kinds it lists: lesser defects reviews found outside their changes, below the floor, and graver ones a pull request building a review-filed ticket doesn't file (**No chain**). A comment No chain sends there names its floor in the body's words: "lost or exposed data", "a broken or flaky test or a failing required check", or "a defect on lines already reviewed".
 
 - **Unchanged:** what goes on the issue, how it is found and filed, and which findings get a ticket.

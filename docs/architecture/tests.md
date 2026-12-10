@@ -1,5 +1,6 @@
 Covers: tests/changelog_notes.py
 Covers: tests/listings.py
+Covers: tests/kit_text.py
 
 # tests
 
@@ -11,3 +12,8 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `entry`: in `changelog_notes.py`, one ticket's note in those notes: from the heading ending `(#<ticket>).` down to the next note's heading. Status's and doctor's Ctrl-C tests read their notes with it (#717).
 - `released`: in `changelog_notes.py`, the latest released version: the heading after `## Unreleased`, without a leading `v`, for a test that checks `VERSION` wasn't bumped (#736).
 - `jq_prints`: in `listings.py`, the lines a skill's `gh api … --jq '…'` listing prints for one page of sample issues, by running its filter with `jq`: the fix tickets' listing and the "Known defects" issue's (#927).
+- `_read`: in `kit_text.py`, a kit file's text, by its path from the kit's root (`conftest.py`'s `KIT`), for the tests that check what the kit's skills and docs say (#913).
+- `_flatten`: in `kit_text.py`, the text with every run of whitespace made one space, so a test reads a rule across its line breaks (#913).
+- `_between`: in `kit_text.py`, the text after a start marker up to an end marker (or to the end), asserting the start is there (#913).
+- `_planning`: in `kit_text.py`, `review-panel` §8, the planning review, up to the next heading, as written (#913).
+- `_lead`: in `kit_text.py`, the paragraph (with its list) that opens with a given bold lead, up to the next bold-led paragraph, asserting exactly one opens with it (#913).
