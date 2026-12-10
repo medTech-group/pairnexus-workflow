@@ -412,3 +412,14 @@ def test_the_changelog_notes_it_under_unreleased():
     assert "Planning round <n> of the draft" in note
     assert "never from 1" in note
     assert "tests/test_planning_round_count.py" in note
+
+
+def test_the_changelog_says_when_the_one_round_on_lost_findings_closes_it():
+    """The note said the round's record closes the finding, clean or not: tickets
+    released before the one read after it, or before the safety rules' hold when
+    either first names a rule. It says what §8 says."""
+    note = _flatten(entry("#914", since_0110()))
+    closes = note[note.index("closes that finding") :]
+    assert "once the one read after it is recorded" in closes
+    assert "when either first names a rule, each ticket not claimed or built is held first" in closes
+    assert "what the one read after it finds wrong" in note
