@@ -10,7 +10,7 @@ import re
 from changelog_notes import entry
 from conftest import git
 from listings import jq_prints
-from test_planning_six_kinds import _between, _flatten, _lead, _read
+from kit_text import _between, _flatten, _lead, _read
 from workflow.guard import decide
 from workflow.profile import load
 
@@ -39,11 +39,11 @@ def _no_chain() -> str:
 
 
 def _filed() -> str:
-    return _flatten(_between(_known(), "\n- **Filing it:**", "\n- **Two of them:**"))
+    return _flatten(_lead(_known(), "Filing it:**"))
 
 
 def _comment() -> str:
-    return _flatten(_between(_known(), "\n- **The comment:**", "\n- **Finding it:**"))
+    return _flatten(_lead(_known(), "The comment:**"))
 
 
 def _body_floors() -> dict[str, str]:
@@ -56,8 +56,9 @@ def _body_floors() -> dict[str, str]:
 
 def test_its_helpers_are_the_shared_ones():
     """The overview's "Reuse, not copies": this file reads the text with
-    tests/test_planning_six_kinds.py's helpers, never copies of them."""
-    import test_planning_six_kinds as shared
+    tests/kit_text.py's helpers, never copies of them, and its list items with
+    the shared `_lead` (#930)."""
+    import kit_text as shared
 
     for name in ("_read", "_flatten", "_lead", "_between"):
         assert globals().get(name) is getattr(shared, name), name
@@ -93,7 +94,7 @@ def test_what_goes_on_it_one_comment_each():
 
 def _finding() -> str:
     """The **Finding it:** item, as written."""
-    return _between(_known(), "\n- **Finding it:**", "\n- **Filing it:**")
+    return _lead(_known(), "Finding it:**")
 
 
 def _finding_listing() -> str:
@@ -215,7 +216,7 @@ def test_a_no_chain_comment_names_its_floor_in_the_bodys_words():
 
 
 def test_with_two_the_lower_number_stands_and_the_other_is_closed_once_copied():
-    two = _flatten(_between(_known(), "\n- **Two of them:**", "\n- **What never goes on it:**"))
+    two = _flatten(_lead(_known(), "Two of them:**"))
     assert "the one with the lower number stands" in two
     assert "comment on that one" in two
     assert "once its comments are copied across" in two
@@ -227,20 +228,20 @@ def test_with_two_the_lower_number_stands_and_the_other_is_closed_once_copied():
 
 def test_a_security_fix_in_known_defects():
     """A security fix in "Known defects"."""
-    two = _flatten(_between(_known(), "\n- **Two of them:**", "\n- **What never goes on it:**"))
+    two = _flatten(_lead(_known(), "Two of them:**"))
     assert "only the comments on it posted by an account with write access and carrying the agents' marker" in two
     assert "the rest stay on the closed issue" in two
 
 
 def test_what_never_goes_on_it():
-    never = _flatten(_between(_known(), "\n- **What never goes on it:**", "\n- **The findings table:**"))
+    never = _flatten(_lead(_known(), "What never goes on it:**"))
     assert "sensitive data" in never and "`profile.md`" in never
     assert "a security or safety finding's details" in never
     assert "`security: main`" in never and "`security: change`" in never
 
 
 def test_the_findings_table_names_it():
-    table = _flatten(_between(_known(), "\n- **The findings table:**", "\n### "))
+    table = _flatten(_lead(_known(), "The findings table:**"))
     assert '"Known defects (#<n>)"' in table
 
 
@@ -302,9 +303,9 @@ def test_the_conductor_says_fewer_are_filed_and_where_the_rest_go():
 
 def test_the_charter_says_fewer_are_filed_and_where_the_rest_go():
     charter = _read(CHARTER)
-    settle = _flatten(_between(charter, "\n- **How a ticket's review settles under the rule for build reviewers**", "\n- **"))
+    settle = _flatten(_lead(charter, "How a ticket's review settles under the rule for build reviewers**"))
     assert "above the floor" in settle and '"Known defects"' in settle
-    join = _flatten(_between(charter, "\n- **Tickets filed during the run join it**", "\n- **"))
+    join = _flatten(_lead(charter, "Tickets filed during the run join it**"))
     assert '"Known defects"' in join and "`old` or `late`" in join
 
 
@@ -317,7 +318,7 @@ def test_the_run_report_names_known_defects_where_tickets_join():
 
 
 def test_the_flow_says_what_a_reviews_findings_become():
-    step = _flatten(_between(_read(FLOW), "**What blocks.**", "\n   - **The fixer.**"))
+    step = _flatten(_lead(_read(FLOW), "What blocks.**"))
     assert "above the floor" in step
     assert '"Known defects"' in step
     assert "`old` or `late`" in step

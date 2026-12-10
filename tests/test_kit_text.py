@@ -128,3 +128,100 @@ def test_the_tests_page_covers_the_module_and_lists_its_helpers():
     helpers = page.split("\n## Helpers\n", 1)[1].split("\n## ", 1)[0]
     for name in HELPERS:
         assert re.search(rf"^- `{name}`: in `kit_text\.py`, \S", helpers, re.M), name
+
+
+# --- #930: `_lead` also reads a list item led by a bold word -------------------
+
+
+def _refused(text: str, lead: str) -> str:
+    try:
+        kit_text._lead(text, lead)
+    except AssertionError as e:
+        return str(e)
+    raise AssertionError(f"{text!r}: {lead!r} read, not refused")
+
+
+def test_lead_reads_a_list_item_with_its_indented_lines_up_to_the_next_item():
+    text = (
+        "Intro.\n\n"
+        "- **One:** first\n"
+        "  more of it\n"
+        "  - a nested item\n"
+        "\n"
+        "  ```\n"
+        "  code\n"
+        "  ```\n"
+        "\n"
+        "  Its last paragraph.\n"
+        "- **Two:** second\n"
+    )
+    assert kit_text._lead(text, "One:") == (
+        "** first\n  more of it\n  - a nested item\n\n  ```\n  code\n  ```\n\n  Its last paragraph."
+    )
+    assert kit_text._lead(text, "Two:") == "** second"
+
+
+def test_lead_ends_a_list_item_at_the_next_paragraph_or_heading():
+    for after in ("\n\nA paragraph.\n", "\nA paragraph.\n", "\n\n### A heading\n", "\n\n**Bold.** paragraph\n"):
+        text = f"- **One:** first\n  more{after}"
+        assert kit_text._lead(text, "One:") == "** first\n  more", after
+
+
+def test_lead_reads_an_indented_list_item_up_to_the_next_at_its_depth():
+    text = (
+        "1. A step:\n"
+        "   - **What blocks.** a finding\n"
+        "     blocks only with a reproducer\n"
+        "   - **The fixer.** a fresh agent\n"
+        "2. Another step.\n"
+    )
+    assert kit_text._lead(text, "What blocks.") == "** a finding\n     blocks only with a reproducer"
+    assert kit_text._lead(text, "The fixer.") == "** a fresh agent"
+
+
+def test_lead_reads_a_paragraph_as_before_beside_list_items():
+    text = "**One.** first\n- **Item:** x\n\n**Two.** second\n- **Other:** y\n"
+    assert kit_text._lead("\n" + text, "One.") == "** first\n- **Item:** x"
+    assert kit_text._lead("\n" + text, "Two.") == "** second\n- **Other:** y\n"
+
+
+def test_lead_refuses_a_missing_lead_or_one_opening_two_items():
+    for text in (
+        "- **Other:** x\n",
+        "- **One:** a\n- **One:** b\n",
+        "- **One:** a\n\n  - **One:** b\n",
+        "\n**One:** a\n\n- **One:** b\n",
+    ):
+        assert "**One:" in _refused(text, "One:"), text
+
+
+def test_lead_reads_a_lead_as_written_not_as_a_pattern():
+    text = "- **Two (2) a.b:** yes\n- **Two (2) aXb:** no\n"
+    assert kit_text._lead(text, "Two (2) a.b:") == "** yes"
+
+
+def test_the_known_defects_test_reads_its_items_with_the_shared_lead():
+    """#930: tests/test_known_defects.py reads `build-ticket`'s list items with
+    the shared `_lead`, never by cutting between two items' leads itself."""
+    import test_known_defects
+
+    defined = _defined("tests/test_known_defects.py")
+    for name in HELPERS:
+        assert name not in defined, f"{name}: a copy in test_known_defects.py"
+    assert test_known_defects._lead is kit_text._lead
+    tree = ast.parse((KIT / "tests/test_known_defects.py").read_text(encoding="utf-8"))
+    cuts = [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and getattr(node.func, "id", None) == "_between"
+        and any(isinstance(a, ast.Constant) and isinstance(a.value, str) and "- **" in a.value for a in node.args)
+    ]
+    assert not cuts, f"list items cut by hand on lines {cuts}"
+
+
+def test_the_tests_page_says_lead_reads_a_list_item_too():
+    page = (KIT / PAGE).read_text(encoding="utf-8")
+    entry = re.search(r"^- `_lead`: in `kit_text\.py`, (.*)$", page, re.M).group(1)
+    assert "list item" in entry and "indented" in entry
+    assert "#930" in entry

@@ -6,6 +6,8 @@ rewording that keeps the rule passes. The kit's path is `tests/conftest.py`'s
 `KIT` (#913).
 """
 
+import re
+
 from conftest import KIT
 
 PANEL = "skills/review-panel/SKILL.md"
@@ -30,7 +32,26 @@ def _planning() -> str:
 
 
 def _lead(text: str, lead: str) -> str:
-    """The paragraph (with its list) that opens with the bold `lead`, up to the next bold-led paragraph."""
+    """The text after the bold `lead`, which opens exactly one paragraph or list item.
+
+    A paragraph (`**<lead>` at a line's start) runs with its list up to the next
+    bold-led paragraph. A list item (`- **<lead>`, at any indent) runs with the
+    lines indented under it, blank lines among them, up to the next line at its
+    indent or less: the next item, a paragraph or a heading (#930). The blank
+    lines after an item are left out."""
     start = f"\n**{lead}"
-    assert text.count(start) == 1, f"one paragraph opens with **{lead}"
-    return text.split(start, 1)[1].split("\n\n**", 1)[0]
+    items = list(re.finditer(rf"^([ \t]*)- \*\*{re.escape(lead)}", text, re.M))
+    assert text.count(start) + len(items) == 1, f"one paragraph or list item opens with **{lead}"
+    if not items:
+        return text.split(start, 1)[1].split("\n\n**", 1)[0]
+    item = items[0]
+    depth = len(item.group(1))
+    first, *rest = text[item.end():].split("\n")
+    lines = [first]
+    for line in rest:
+        if line.strip() and len(line) - len(line.lstrip()) <= depth:
+            break
+        lines.append(line)
+    while len(lines) > 1 and not lines[-1].strip():
+        lines.pop()
+    return "\n".join(lines)
