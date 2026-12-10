@@ -142,6 +142,15 @@ def test_the_lines_carry_the_safety_rules_a_draft_touches():
     assert "the draft is under its safety rules" in count
 
 
+def test_without_the_last_round_s_copy_there_is_no_one_read():
+    """The one read needs `/tmp/plan-check-<issue>-after/round.md`, lost with an
+    earlier session: without it there is no one read, and so no record."""
+    count = _count()
+    assert "Without the last round's copy of `spec.md` (**One read after the last round**), there is no one read" in count
+    assert "so the published body has no record" in count
+    assert "A spec's published body then has no record" not in count
+
+
 def test_records_say_an_earlier_session_s_records_are_lost_and_its_lines_stand_for_them():
     count = _count()
     assert "lost with its `/tmp`" in count
