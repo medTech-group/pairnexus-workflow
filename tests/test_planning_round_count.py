@@ -219,6 +219,21 @@ def test_the_one_round_on_lost_findings_lists_its_findings_before_its_record():
         assert listed < text.index("Its record, clean or not, closes")
 
 
+READ_LISTED = "and what the one read after it finds wrong before the read's record is"
+
+
+def test_the_one_read_after_the_one_round_lists_its_findings_before_its_record():
+    """The one read on that round's fixes finds a fix wrong, its record is posted,
+    and the session ends before the finding is listed: a later session sees both
+    records and closes the entry, releasing a ticket the finding touches. What the
+    read finds wrong is listed first too, in §8 and in the guided start alike."""
+    lost = _between(_count(), "as one finding that touches no criterion", "For a pull request, its body")
+    start = _start_lost()
+    for text in (lost, start):
+        assert READ_LISTED in text
+        assert text.index(READ_LISTED) < text.index("Its record, clean or not, closes")
+
+
 def test_a_pull_request_s_body_names_a_last_round_s_lost_findings():
     """A pull request has no "Open findings" comment: its body tells the owner, who
     merges it, that the last round's findings were lost."""
