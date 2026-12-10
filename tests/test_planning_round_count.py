@@ -163,6 +163,31 @@ def test_a_last_round_s_lost_findings_get_one_round_and_no_more():
     assert "an edit's round with no finding of the six kinds closes" not in count
 
 
+SAFETY_ROUNDS = "unless the spec is under its safety rules or that round first names a rule"
+
+
+def _start_lost() -> str:
+    text = _flatten(_read(START))
+    closing = _between(text, "- **Closing an open finding**", " - **An edit's round holds tickets too.**")
+    return closing.split("The finding for a last round's lost findings", 1)[1]
+
+
+def test_the_one_round_on_lost_findings_keeps_a_safety_rule_s_rounds():
+    """A spec under its safety rules gets rounds until one has no finding of the six
+    kinds, and a rule a clean round first names sends the spec to one more round
+    that reads against it (**Rounds**): the one round on lost findings has no round
+    after it only when neither holds, in §8 and in the guided start alike."""
+    lost = _between(_count(), "as one finding that touches no criterion", "For a pull request, its body")
+    start = _start_lost()
+    for text in (lost, start):
+        # The case let through: its rounds go on as **Rounds** says.
+        assert SAFETY_ROUNDS in text
+        assert "its rounds go on as" in text and "**Rounds** says" in text
+    # The case still refused: any other spec gets no round after it.
+    assert "no round follows it" in lost
+    assert "no round after it" in start
+
+
 def test_a_pull_request_s_body_names_a_last_round_s_lost_findings():
     """A pull request has no "Open findings" comment: its body tells the owner, who
     merges it, that the last round's findings were lost."""
