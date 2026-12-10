@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pytest
 
-from changelog_notes import since_0110
+from changelog_notes import entry, since_0110
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -255,8 +255,21 @@ def test_contributing_names_the_test_in_its_writing_rules():
     assert "says why in its body" in writing
 
 
+def _note(log: str | None = None) -> str:
+    """#902's note, found before and after a release moves it under its version."""
+    return entry("#902", since_0110(log))
+
+
 def test_changelog_note_under_unreleased():
-    notes = since_0110()
-    unreleased = notes[:notes.index("\n## ", len("## Unreleased"))]
-    assert "(#902)." in unreleased
-    assert "tests/test_words_read.py" in unreleased
+    note = _note()
+    assert "(#902)." in note
+    assert "tests/test_words_read.py" in note
+
+
+def test_the_changelog_note_is_found_after_a_release_moves_it():
+    # A release puts its version heading under "## Unreleased" and the notes under it.
+    log = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    log = log.replace("## Unreleased\n", "## Unreleased\n\n## 0.9.9\n", 1)
+    note = _note(log)
+    assert "(#902)." in note
+    assert "tests/test_words_read.py" in note
