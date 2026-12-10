@@ -63,6 +63,8 @@ A change to the check's own workflow or script is reviewed as CI config. The che
 - say what happens, not what might;
 - everyday examples, so readers see their own project: a notes app, a shop, a booking page.
 
+**Words a session reads.** `tests/test_words_read.py` lists the paths a session takes (a quick ticket, a spec, building a ticket, a run) and the files each reads in full, with a ceiling for each path in words. It fails when a path's count goes above its ceiling: cut words on that path, or move text to a file only the step that needs it reads. It fails too when a ceiling is more than 2% above its count, so a pull request that cuts words lowers the ceiling to the new count. A pull request that raises a ceiling says why in its body. When a skill starts reading another file in full, or stops, correct the path's list in the same pull request.
+
 **Names in their places.** pair-drop, PAIR's own project, is named only in the README's "Where it came from"; patient data appears only as one sensitive-data example among others (phone numbers, payment details, children's names). The names test, `tests/test_example_names.py`, lists the allowed places and reads every file a project receives, plus the README and the quickstart; a new place is a deliberate change to that list. History (`CHANGELOG.md`, `docs/spike.md`, `docs/proposal.md`) keeps its names.
 
 Keep a skill's instructions where they act, not in a separate essay.
