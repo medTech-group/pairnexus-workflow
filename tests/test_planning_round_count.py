@@ -175,14 +175,21 @@ def _start_review() -> str:
     return _between(text, "- Review the draft before publishing it:", " - **Safety rules this touches.**")
 
 
-def test_start_s_spec_step_posts_each_round_s_line_and_goes_on_from_the_last():
+def test_start_s_spec_step_posts_each_round_s_line():
     review = _start_review()
     assert "Planning round <n> of the draft" in review
     assert "the item's issue" in review
     # A map's Destination item has no issue: the same place §8 names.
     assert "a comment on the map naming it" in review
-    assert "goes on from the last line posted, never from 1" in review
     assert f"**{COUNT[:-1]}**" in review
+
+
+def test_planning_review_in_start_and_the_changelog():
+    rule = "goes on from the highest `started` line posted by an account with write access, never from 1"
+    review = _start_review()
+    note = _flatten(entry("#914", since_0110()))
+    assert rule in review and rule in note
+    assert "the last line posted" not in review and "the last line posted" not in note
 
 
 def test_start_s_spec_step_runs_no_round_before_its_started_line():
