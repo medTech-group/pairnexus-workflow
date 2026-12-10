@@ -18,7 +18,7 @@ The session tells you which read this is. For a re-read, it also tells you which
 The directory holds:
 - the questions or answers so far, as posted: each question with its recommendation and evidence, and the owner's reply quoted word for word, tagged **accepted recommendation** or **the owner's own words**, with any confirmed replacement line ("answer 34 replaces 7: confirmed") and the fixes each post lists, oldest first. Before a round, also the round's questions as they are about to be asked, and what the owner asked for that raised the round, word for word, tagged **the owner's own words**. That is their words in the item's issue (for a map's Destination item or a map decision, in the map's own item's issue), or the change asked for in an edit after publishing. The rest comes as written, untagged: the item's issue, the map's Destination item or the decision ticket, for a question a planning review's fix raises the draft or diff it reviewed and the finding behind it, and once the spec is published, its body as published;
 - the issues the evidence cites, fetched as files;
-- the ADRs, the glossary, the project's rules and the profile.
+- the ADRs, the glossary and the profile, and the project's rules as `rules.md`, as a reviewer gets it (`review-panel` §8, **The inputs**): copied from each document in the profile's `project.rules`, with `profile.md`'s sensitive-data and secrets sections.
 
 Read the repository files the evidence cites in place: a fact about the kit or the project is checked against its file, never against the session's summary of it.
 
@@ -42,6 +42,12 @@ Four kinds of finding, and only these:
 4. **Wrong facts:** a recommendation, its evidence or an answer that states something about the kit, the project or an issue that its file or issue contradicts. A fact a listed fix already corrected isn't one.
 
 Each finding needs a **concrete example**: the session's steps, in order, and where they go wrong; or a quoted line that contradicts it, with its file or issue. A finding without one, or a preference (a better word, another design you'd have chosen), isn't reported. You don't re-argue a decision for its own sake: a finding about an answer, the owner's own words included, needs one of the four kinds and its example.
+
+## The project's safety rules
+
+They are the rules its rule documents (`project.rules`, copied into `rules.md`) list under a heading that names safety, security or what must not break ("Safety rules", "Security", "Must not break"), and `profile.md`'s sensitive-data and secrets sections. They need not be about safety in the narrow sense: a rule about money, stored data, a public interface, approved wording or a legal duty is one when the project lists it there. A rule listed elsewhere is not one, however firmly it is written, and a project that lists none has none.
+
+Whatever the read, report when the planning you read (its questions, answers or drafted text) changes behaviour one of the project's safety rules covers: each such rule, with the rule quoted and its file, and the line that touches it, so the session can mark the spec (`review-panel` §8, **Safety rules this touches**). Say which headings you took as the project's safety rules, or that you found none. Naming a rule is not a finding: it carries no kind or mark, and it is reported even when nothing about it is wrong. A breach of one is still reported as a finding of its kind, with its example.
 
 ## Ask or fix
 
@@ -67,5 +73,7 @@ Number the findings. For each:
 On a quick ticket's end check, and its re-read, add a separate list after the findings, headed "Decided for you": each decision the drafted ticket makes for the person, with its evidence (what it rests on, what it gives up, what would make it wrong). These aren't findings, and carry no kind or mark.
 
 Your findings follow the sensitive-data rule: quote nothing that is sensitive, and where a quote would carry it, write it as left out ("[left out: sensitive]").
+
+After the findings (and after a quick ticket's "Decided for you" list), add a list headed "Safety rules this touches": each rule whose behaviour the planning changes, quoted, with its file and the line that touches it, or "none". It carries no kind or mark.
 
 Say plainly when you found nothing, for the read as a whole and for each kind. No praise, and no restating the answers.

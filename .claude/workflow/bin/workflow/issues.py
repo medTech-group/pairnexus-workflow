@@ -46,9 +46,9 @@ SPEC_REVIEW_SINCE = date(2026, 10, 23)
 # A spec record posted on or after this date was made under ADR 0003's rule
 # (#898): a spec whose latest record for its body isn't clean has its open
 # findings listed, and they hold the tickets they name, so its other tickets
-# get no note. One posted before it keeps "has no clean review". The date this
-# came in until the release that brings it in, which sets it to its own date.
-SPEC_FINDINGS_SINCE = date(2026, 12, 9)
+# get no note. One posted before it keeps "has no clean review". The date of
+# the release that brought this in, 0.1.24 (#940); 2026-12-09 until then.
+SPEC_FINDINGS_SINCE = date(2026, 12, 10)
 
 Blocker = Union[int, str]
 
