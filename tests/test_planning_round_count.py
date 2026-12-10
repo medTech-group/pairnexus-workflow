@@ -121,6 +121,17 @@ def test_rounds_point_a_later_session_to_the_count():
     assert f"**{COUNT[:-1]}**" in rounds
 
 
+def test_a_last_round_s_lost_findings_hold_every_ticket():
+    """Round 3 not clean, its findings in an earlier session's lost `/tmp`: the
+    session can't name them, so they stand as one open finding that touches no
+    criterion, which holds all the spec's tickets (**Open findings**). The same
+    when the count isn't found, and the last round's result is unknown."""
+    count = _count()
+    assert "When the last round wasn't clean, or its result is unknown, and its findings aren't in this session" in count
+    assert "as one finding that touches no criterion" in count
+    assert "an edit's round with no finding of the six kinds closes" in count
+
+
 def test_records_say_an_earlier_session_s_records_are_lost_and_its_lines_stand_for_them():
     count = _count()
     assert "lost with its `/tmp`" in count
