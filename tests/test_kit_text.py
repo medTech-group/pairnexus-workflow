@@ -185,12 +185,23 @@ def test_lead_reads_a_paragraph_as_before_beside_list_items():
     assert kit_text._lead("\n" + text, "Two.") == "** second\n- **Other:** y\n"
 
 
+def test_lead_reads_the_one_paragraph_as_before_when_an_item_shares_its_lead():
+    """`review-panel` §10 has the paragraph `**Security.**` and the item
+    `- **Security:**`: one paragraph opens with the lead, so `_lead` reads it as
+    before and leaves the item alone. An item is read only when no paragraph
+    opens with the lead."""
+    text = "\n**Security.** the paragraph\n\n**Then.** its list\n- **Marks:** x\n- **Security:** the item\n"
+    assert kit_text._lead(text, "Security") == ".** the paragraph"
+    assert kit_text._lead(text, "Security:") == "** the item"
+    assert kit_text._lead(text + "- **Security:** another item\n", "Security") == ".** the paragraph"
+
+
 def test_lead_refuses_a_missing_lead_or_one_opening_two_items():
     for text in (
         "- **Other:** x\n",
         "- **One:** a\n- **One:** b\n",
         "- **One:** a\n\n  - **One:** b\n",
-        "\n**One:** a\n\n- **One:** b\n",
+        "\n**One:** a\n\n**One:** b\n- **One:** c\n",
     ):
         assert "**One:" in _refused(text, "One:"), text
 

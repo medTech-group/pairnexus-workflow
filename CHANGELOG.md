@@ -7,7 +7,7 @@
 - **Unchanged:** the kit itself, and what each helper returns.
 - **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_kit_text.py`.
 
-**The shared test helper `_lead` reads a list item too** (#930). Split out of #901's pull request #926 by its review. `_lead` in `tests/kit_text.py` now also reads a list item led by a bold word (`- **Finding it:** …`), with the lines indented under it, up to the next item, paragraph or heading, and refuses a lead that is missing or opens two items. `tests/test_known_defects.py` reads `build-ticket`'s "Known defects" items, the charter's and the flow's with it, imports the helpers from `tests/kit_text.py`, and cuts no item by hand. `docs/architecture/tests.md`'s `_lead` entry says so.
+**The shared test helper `_lead` reads a list item too** (#930). Split out of #901's pull request #926 by its review. `_lead` in `tests/kit_text.py` now also reads a list item led by a bold word (`- **Finding it:** …`), with the lines indented under it, up to the next item, paragraph or heading, when no paragraph opens with that lead, and refuses a lead that is missing or opens two items. `tests/test_known_defects.py` reads `build-ticket`'s "Known defects" items, the charter's and the flow's with it, imports the helpers from `tests/kit_text.py`, and cuts no item by hand. `docs/architecture/tests.md`'s `_lead` entry says so.
 
 - **Unchanged:** the kit itself, and what `_lead` returns for a paragraph.
 - **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_kit_text.py`, `tests/test_known_defects.py`.

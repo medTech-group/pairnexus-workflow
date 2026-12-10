@@ -32,18 +32,23 @@ def _planning() -> str:
 
 
 def _lead(text: str, lead: str) -> str:
-    """The text after the bold `lead`, which opens exactly one paragraph or list item.
+    """The text after the bold `lead`, from the one paragraph it opens or, when
+    it opens none, the one list item.
 
     A paragraph (`**<lead>` at a line's start) runs with its list up to the next
-    bold-led paragraph. A list item (`- **<lead>`, at any indent) runs with the
+    bold-led paragraph; when one opens with the lead it is read as before, and
+    list items with the same lead are left alone. Only when no paragraph opens
+    with it is a list item read (`- **<lead>`, at any indent): it runs with the
     lines indented under it, blank lines among them, up to the next line at its
     indent or less: the next item, a paragraph or a heading (#930). The blank
     lines after an item are left out."""
     start = f"\n**{lead}"
-    items = list(re.finditer(rf"^([ \t]*)- \*\*{re.escape(lead)}", text, re.M))
-    assert text.count(start) + len(items) == 1, f"one paragraph or list item opens with **{lead}"
-    if not items:
+    paragraphs = text.count(start)
+    if paragraphs:
+        assert paragraphs == 1, f"one paragraph opens with **{lead}"
         return text.split(start, 1)[1].split("\n\n**", 1)[0]
+    items = list(re.finditer(rf"^([ \t]*)- \*\*{re.escape(lead)}", text, re.M))
+    assert len(items) == 1, f"one paragraph or list item opens with **{lead}"
     item = items[0]
     depth = len(item.group(1))
     first, *rest = text[item.end():].split("\n")
