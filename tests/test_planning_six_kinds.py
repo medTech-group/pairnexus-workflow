@@ -8,9 +8,8 @@ not its exact wording, so a later rewording that keeps the rule passes."""
 import re
 
 from changelog_notes import entry
-from conftest import KIT
+from kit_text import PANEL, _between, _flatten, _lead, _planning, _read
 
-PANEL = "skills/review-panel/SKILL.md"
 REVIEWER = "agents/correctness-reviewer.md"
 
 # Each kind by words only it uses, so a kind listed twice, or left out, shows.
@@ -22,31 +21,6 @@ KINDS = {
     "a plan that can't work": r"\ba plan that can't work as written\b",
     "a lost protection": r"\bthe loss of a protection the system has today\b",
 }
-
-
-def _read(rel: str) -> str:
-    return (KIT / rel).read_text(encoding="utf-8")
-
-
-def _flatten(text: str) -> str:
-    return " ".join(text.split())
-
-
-def _between(text: str, start: str, end: str) -> str:
-    assert start in text, f"has {start!r}"
-    return text.split(start, 1)[1].split(end, 1)[0]
-
-
-def _planning() -> str:
-    """`review-panel` §8, up to the next heading, as written."""
-    return _between(_read(PANEL), ". The planning review\n", "\n## ")
-
-
-def _lead(text: str, lead: str) -> str:
-    """The paragraph (with its list) that opens with the bold `lead`, up to the next bold-led paragraph."""
-    start = f"\n**{lead}"
-    assert text.count(start) == 1, f"one paragraph opens with **{lead}"
-    return text.split(start, 1)[1].split("\n\n**", 1)[0]
 
 
 def _brief(name: str) -> str:

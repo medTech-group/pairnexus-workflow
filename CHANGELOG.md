@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**The planning text tests share one helper module** (#913). Split out of #897 by its review. `tests/kit_text.py` now holds the helpers the planning text tests read the kit's skills and docs with (`_read`, `_flatten`, `_between`, `_planning` and `_lead`), taking the kit's path from `tests/conftest.py`'s `KIT` rather than defining its own. `tests/test_planning_six_kinds.py`, `tests/test_planning_rounds.py` and `tests/test_open_findings.py` import them from it, with no copy left, and `docs/architecture/tests.md` lists it.
+
+- **Unchanged:** the kit itself, and what each helper returns.
+- **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_kit_text.py`.
+
 ## 0.1.24
 
 **Shorter planning, and build reviews that file fewer tickets** (ADR 0003, its first release). A planning review now blocks only on six kinds of finding: an owner's answer dropped, changed or made up, a wrong fact, a contradiction, a safety problem, a plan that can't work as written, or a lost protection. Anything else is a note, never a question for the owner. Rounds after the first also read what changed, and a document gets its rounds once in its life, with one round for an edit after publishing. A ticket waits only when an open planning finding names it, and `workflow ready` stops noting every ticket of a spec. A spec that touches one of the project's safety rules is read whole against them every round, until none blocks. A build review marks a ticket for a defect outside the change only above a floor, and a security problem the change adds, marked a ticket, keeps the review from being clean. Below the floor, `build-ticket` lists it on a "Known defects" issue, and a ticket a review filed starts no chain of further tickets. A test fails when the words a session reads on a path go up. And a ticket session can now mark its own draft pull request ready for review, and `workflow ready` and `workflow status` read one set of the waiting labels.
