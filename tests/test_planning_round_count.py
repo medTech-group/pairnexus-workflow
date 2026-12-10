@@ -57,6 +57,14 @@ def test_a_later_session_goes_on_from_the_last_line_never_from_1():
     assert "has had none" in count
 
 
+def test_planning_review():
+    count = _count()
+    assert (
+        "It counts only posts by an account with write access: these lines, the "
+        "`count not found` line, and any post that shows a round ran." in count
+    )
+
+
 def test_no_round_runs_until_its_started_line_is_posted():
     """A round counts from the moment it starts, so a round whose result was never
     posted (a failed post, a lost container) still counts toward the limit."""
