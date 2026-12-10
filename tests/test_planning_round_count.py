@@ -259,6 +259,27 @@ def test_records_say_an_earlier_session_s_records_are_lost_and_its_lines_stand_f
     assert "their lines stand for them" in count
 
 
+OPENED = "An opened planning pull request goes on counting by these lines"
+NO_REVIEW = "`merge-check`'s `no_review` on it runs no round past the limit"
+
+
+def test_an_opened_planning_pull_request_keeps_counting_by_its_lines():
+    """Rounds 1 to 3 ran before it opened, their records lost with an earlier
+    session's `/tmp`: it opens with no round record, and `merge-check` says
+    `no_review`. Counting its own records (none) would give it a round 1, its 4th.
+    Its issue's lines still count, after it opens, in §8 and in the guided start."""
+    count = _count()
+    step = _between(_flatten(_read(START)), "4. **Commit what the session wrote,**", "5. **Build in a fresh session.**")
+    for text in (count, step):
+        # The case let through: the owner merges it on the lines.
+        assert "its body names the rounds whose records were lost" in text
+        assert "the owner merges it on the lines" in text
+        # The case still refused: a round past the limit because it has no record.
+        assert NO_REVIEW in text
+    assert OPENED in count
+    assert "after it opens as well" in step
+
+
 # --- the guided start's Spec step says the same ---------------------------------
 
 
