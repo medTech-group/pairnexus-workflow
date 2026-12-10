@@ -188,6 +188,19 @@ def test_the_one_round_on_lost_findings_keeps_a_safety_rule_s_rounds():
     assert "no round after it" in start
 
 
+def test_the_one_round_on_lost_findings_lists_its_findings_before_its_record():
+    """A record posted before its findings are listed (a lost container between the
+    two) would close the entry with nothing listed, releasing every ticket: what
+    the round leaves open is listed first, in §8 and in the guided start alike."""
+    lost = _between(_count(), "as one finding that touches no criterion", "For a pull request, its body")
+    start = _start_lost()
+    assert "listed by name (**Open findings**) before its record is posted" in lost
+    assert "added by name before its record is posted" in start
+    for text in (lost, start):
+        listed = text.index("before its record is posted")
+        assert listed < text.index("Its record, clean or not, closes")
+
+
 def test_a_pull_request_s_body_names_a_last_round_s_lost_findings():
     """A pull request has no "Open findings" comment: its body tells the owner, who
     merges it, that the last round's findings were lost."""
