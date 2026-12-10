@@ -1,0 +1,141 @@
+"""#914: a later session can tell how many planning rounds an unpublished draft (or a
+planning pull request not yet opened) has had, so the life limit of #897 holds across
+sessions and each round's record carries the right number. Read as a text contract on
+`review-panel` §8 and the guided start's Spec step, by bold lead with
+`tests/kit_text.py`'s helpers: each test checks what a part says, not its exact wording."""
+
+from changelog_notes import entry, since_0110
+from kit_text import _between, _flatten, _lead as _lead_in, _planning, _read
+
+START = "skills/start/SKILL.md"
+COUNT = "The count across sessions."
+
+
+def _lead(name: str) -> str:
+    """§8's paragraph (with its list) that opens with the bold `name`, flattened."""
+    return _flatten(_lead_in(_planning(), name))
+
+
+def _count() -> str:
+    return _lead(COUNT)
+
+
+# --- §8: where the count is kept ----------------------------------------------
+
+
+def test_section_8_says_the_count_is_kept_on_github_not_in_tmp():
+    count = _count()
+    # Why: the records wait in /tmp, which a later session can't see.
+    assert "`/tmp`" in count and "later session" in count
+    # After each round, one line naming its round number and whether it was clean.
+    assert "after each round" in count or "once each round's `record.md` is written" in count
+    assert "Planning round <n> of the draft: clean" in count
+    assert "`not clean`" in count
+
+
+def test_the_line_goes_where_that_document_s_question_rounds_go():
+    count = _count()
+    # A spec's draft: the item's issue, or the map naming its Destination item.
+    assert "the item's issue" in count
+    assert "a comment on the map naming it" in count
+    # A pull request: the decision ticket, or the spec's issue for a spec session's.
+    assert "the decision ticket" in count
+    assert "the spec's issue" in count
+    assert "Planning round <n> of the pull request from <branch>" in count
+    # It isn't an answer: the reviewers' `answers.md` never takes it.
+    assert "`answers.md`" in count
+
+
+def test_a_later_session_goes_on_from_the_last_line_never_from_1():
+    count = _count()
+    assert "picks up an unpublished draft or a pull request not yet opened" in count
+    assert "an account with write access" in count
+    assert "that number plus one, never 1" in count
+    # At the limit, it runs none.
+    assert "at the limit it runs none" in count
+    # With no line and no sign of a round, the draft has had none.
+    assert "has had none" in count
+
+
+def test_the_line_is_posted_before_the_next_round():
+    count = _count()
+    assert "A round whose line can't be posted is the last this session runs" in count
+
+
+# --- §8: when the count can't be found ----------------------------------------
+
+
+def test_a_session_that_can_t_find_the_count_runs_no_round_past_the_limit():
+    count = _count()
+    cant = count.split("When it can't find the count", 1)
+    assert len(cant) == 2, "says what happens when it can't find the count"
+    cant = cant[1]
+    # It runs no round: the limit is taken as reached.
+    assert "it runs no round" in cant and "takes the limit as reached" in cant
+    # When that is: a number skipped, a round shown by another post, a line not posted.
+    assert "skip a number" in cant
+    assert "a round ran that no line names" in cant
+    assert "couldn't be posted" in cant
+    # What it does instead: its own line, then on as after a last round.
+    assert "count not found, no further round" in cant
+    assert "as after a last round" in cant
+    assert "named in the handover" in cant
+    assert "the count wasn't found" in cant
+
+
+def test_a_spec_under_its_safety_rules_asks_the_owner_when_its_count_is_lost():
+    """Such a spec has no limit to reach (**Rounds**): with its count lost, the owner's
+    question after five rounds comes before any further round, never a round unasked."""
+    cant = _count().split("When it can't find the count", 1)[1]
+    assert "**A spec under its safety rules**" in cant or "a spec under its safety rules" in cant
+    assert "**Another round**" in cant and "**Publish with what is open**" in cant and "**Stop**" in cant
+
+
+def test_the_one_round_under_the_new_rule_posts_its_line_and_none_follows():
+    count = _count()
+    assert "the one round under the new rule" in count
+    assert "no round follows it" in count
+
+
+def test_rounds_point_a_later_session_to_the_count():
+    rounds = _lead("Rounds:")
+    assert f"**{COUNT[:-1]}**" in rounds
+
+
+def test_records_say_an_earlier_session_s_records_are_lost_and_its_lines_stand_for_them():
+    count = _count()
+    assert "lost with its `/tmp`" in count
+    assert "their lines stand for them" in count
+
+
+# --- the guided start's Spec step says the same ---------------------------------
+
+
+def _start_review() -> str:
+    text = _flatten(_read(START))
+    return _between(text, "- Review the draft before publishing it:", " - **Safety rules this touches.**")
+
+
+def test_start_s_spec_step_posts_each_round_s_line_and_goes_on_from_the_last():
+    review = _start_review()
+    assert "Planning round <n> of the draft" in review
+    assert "the item's issue" in review
+    assert "goes on from the last line posted, never from 1" in review
+    assert f"**{COUNT[:-1]}**" in review
+
+
+def test_start_s_spec_step_runs_no_round_when_the_count_can_t_be_found():
+    review = _start_review()
+    assert "can't find the count" in review
+    assert "runs no round" in review
+    assert "as after a last round" in review
+
+
+# --- the changelog -------------------------------------------------------------
+
+
+def test_the_changelog_notes_it_under_unreleased():
+    note = _flatten(entry("#914", since_0110()))
+    assert "Planning round <n> of the draft" in note
+    assert "never from 1" in note
+    assert "tests/test_planning_round_count.py" in note
