@@ -9,6 +9,10 @@ from kit_text import _between, _flatten, _lead as _lead_in, _planning, _read
 
 START = "skills/start/SKILL.md"
 COUNT = "The count across sessions."
+UNCONDITIONAL = (
+    "A result line also carries every safety rule that round's reviewers named, "
+    "whether or not the draft has the line yet"
+)
 
 
 def _lead(name: str) -> str:
@@ -176,8 +180,10 @@ def test_the_lines_carry_the_safety_rules_a_draft_touches():
     count = _count()
     assert 'Once the draft has a "Safety rules this touches:" line, each line carries it' in count
     # A rule a round's reviewers first name goes into the body only with its fixes,
-    # after the result line is posted: the result line carries it all the same.
-    assert "a result line also every safety rule that round's reviewers named" in count
+    # after the result line is posted: the result line carries it all the same, in
+    # a sentence of its own that the draft's line is no condition of.
+    assert UNCONDITIONAL in count
+    assert "a result line also every safety rule" not in count
     assert "a later session that reads one writes them into the body" in count
     assert "the draft is under its safety rules" in count
 
@@ -231,7 +237,8 @@ def test_start_s_spec_step_runs_no_round_before_its_started_line():
 def test_start_s_spec_step_s_lines_carry_the_safety_rules():
     review = _start_review()
     assert 'each line carries the draft\'s "Safety rules this touches:" line' in review
-    assert "a result line also every safety rule that round's reviewers named" in review
+    assert UNCONDITIONAL in review
+    assert "a result line also every safety rule" not in review
 
 
 def test_start_s_spec_step_runs_no_round_when_the_count_can_t_be_found():
