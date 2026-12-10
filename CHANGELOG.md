@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**The "Known defects" issue says which kind of defect each is** (#928). The body `build-ticket` writes when it files the issue now names both kinds it lists: lesser defects reviews found outside their changes, below the floor, and graver ones a pull request building a review-filed ticket doesn't file (**No chain**). A comment No chain sends there names its floor in the body's words: "lost or exposed data", "a broken or flaky test or a failing required check", or "a defect on lines already reviewed".
+
+- **Unchanged:** what goes on the issue, how it is found and filed, and which findings get a ticket.
+- **For projects updating:** nothing to do. A "Known defects" issue filed before keeps its body; edit it by hand to name both kinds if you like. `VERSION` is unchanged. Tests: `tests/test_known_defects.py`.
+
 ## 0.1.24
 
 **Shorter planning, and build reviews that file fewer tickets** (ADR 0003, its first release). A planning review now blocks only on six kinds of finding: an owner's answer dropped, changed or made up, a wrong fact, a contradiction, a safety problem, a plan that can't work as written, or a lost protection. Anything else is a note, never a question for the owner. Rounds after the first also read what changed, and a document gets its rounds once in its life, with one round for an edit after publishing. A ticket waits only when an open planning finding names it, and `workflow ready` stops noting every ticket of a spec. A spec that touches one of the project's safety rules is read whole against them every round, until none blocks. A build review marks a ticket for a defect outside the change only above a floor, and a security problem the change adds, marked a ticket, keeps the review from being clean. Below the floor, `build-ticket` lists it on a "Known defects" issue, and a ticket a review filed starts no chain of further tickets. A test fails when the words a session reads on a path go up. And a ticket session can now mark its own draft pull request ready for review, and `workflow ready` and `workflow status` read one set of the waiting labels.
