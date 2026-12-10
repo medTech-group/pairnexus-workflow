@@ -847,7 +847,8 @@ def _short_tail(text: str) -> str:
 def _cut(line: str, width: int = 0) -> str:
     """Over `width` (LINE_MAX) characters: the line's start, saying how many were cut."""
     width = width or LINE_MAX
-    return line if len(line) <= width else f"{line[:width]} … ({len(line) - width:,} characters cut)"
+    n = len(line) - width
+    return line if n <= 0 else f"{line[:width]} … ({n:,} character{'s' if n != 1 else ''} cut)"
 
 
 def _fit(lines: list[str], starts: list[tuple[int, str]]) -> str:

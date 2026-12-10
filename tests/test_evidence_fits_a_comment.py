@@ -79,6 +79,11 @@ def test_the_cut_counts_the_characters_it_cut():
     assert evidence._cut("y" * evidence.LINE_MAX) == "y" * evidence.LINE_MAX
 
 
+def test_the_cut_says_character_when_one_was_cut():
+    assert evidence._cut("y" * (evidence.LINE_MAX + 1)).endswith(" … (1 character cut)")
+    assert evidence._cut("y" * (evidence.LINE_MAX + 2)).endswith(" … (2 characters cut)")
+
+
 def test_the_first_line_is_the_one_a_short_report_has():
     prof = _prof()
     _, short = evidence.report(SHA, prof, [_failing(width=10)])
