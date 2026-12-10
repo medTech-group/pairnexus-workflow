@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**The run report lists what a run added to "Known defects"** (#929). Split out of #901 by its review. In its follow-ups, the run report now lists each comment posted on "Known defects" during the run, by an account with write access and carrying the agents' marker: one line each with its defect, the pull request that found it and the issue it is on, or "Known defects: nothing added". It reads every open issue `build-ticket`'s **Finding it** counts, not only the lower number, so two filed at once by two sessions are both listed, and counts a copied comment by the time its "Copied from" line gives, so a defect found before the run isn't listed again.
+
+- **Unchanged:** how sessions find, file and comment on "Known defects", and the report's other sections.
+- **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_known_defects.py`.
+
 **The planning text tests share one helper module** (#913). Split out of #897 by its review. `tests/kit_text.py` now holds the helpers the planning text tests read the kit's skills and docs with (`_read`, `_flatten`, `_between`, `_planning` and `_lead`), taking the kit's path from `tests/conftest.py`'s `KIT` rather than defining its own. `tests/test_planning_six_kinds.py`, `tests/test_planning_rounds.py` and `tests/test_open_findings.py` import them from it, with no copy left, and `docs/architecture/tests.md` lists it.
 
 - **Unchanged:** the kit itself, and what each helper returns.

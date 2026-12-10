@@ -16,6 +16,7 @@ One comment on the tracking issue, written for the owner to act on. Build it onl
 - **Each merged PR's timeline**, every page (`gh api --paginate --slurp 'repos/<repo>/issues/<PR>/timeline?per_page=100'`, or one `?page=N` at a time where `--paginate` is refused): one with an `added_to_merge_queue` event went through the merge queue, whoever queued it. For those, when it was last added to the queue, and its reviews and review threads.
 - **The by-hand issue:** its open checkboxes.
 - **The tracking issue's comments:** each ticket session's notes and failures.
+- **"Known defects":** every open issue `build-ticket` §3's **Finding it** counts (holding its line, filed by an account with write access), not only the lower number: two sessions can each file one at once, and nothing may merge them before the report. Their comments, every page.
 
 ## Its sections
 
@@ -43,7 +44,7 @@ One comment on the tracking issue, written for the owner to act on. Build it onl
    - each PR that merged with a request made after it was queued: changes requested, or an open review thread, from after it was last added to the queue. The queue doesn't stop for one (flow §4), so flag it with the request's link, and offer a revert: a pull request reverting its merge commit (`git revert -m 1 <merge commit>`), for the owner to decide. The conductor makes it only once the owner allows it, recorded in the ledger first (the `conductor` skill's "Reverting a merged change"), and pushes it in a command of its own, never chained with the revert;
    - the owner tasks still open;
    - the by-hand issue's open checkboxes, counted, with a link.
-7. **Follow-ups.** What the reviews found that wasn't this run's to fix, each with a suggested ticket.
+7. **Follow-ups.** What the reviews found that wasn't this run's to fix, each with a suggested ticket. Then what the run added to "Known defects": each comment on those issues posted during the run (since the go, the charter's `approved.at`) by an account with write access, as `build-ticket` checks it, and carrying the agents' marker. A copy (it begins "Copied from #<n>, posted <time>.") counts by the time it gives, so a defect found before the run isn't listed, and is listed once when its original is still on another one read here. One line each with its defect, the pull request that found it and the issue it is on, with a link; or "Known defects: nothing added".
 8. **The project's health:**
    - CI duration on the base branch, now and at the start;
    - flaky tests seen;
