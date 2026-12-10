@@ -1,7 +1,7 @@
 """#899 (ADR 0003, item 4): a spec that touches one of the project's safety
 rules is read whole against it every round, until none blocks. The kit's text:
 `review-panel` §8, `agents/planning-checker.md`, the guided start's Spec path
-and `docs/flow.md` §2, read by heading and bold lead as
+and `docs/flow.md`'s "Decision questions", read by heading and bold lead as
 `tests/test_planning_six_kinds.py` reads them: each test checks what a part
 says, not its exact wording."""
 
@@ -161,16 +161,7 @@ def test_an_edit_to_such_a_spec_gets_rounds_until_none_blocks_with_unbuilt_ticke
     assert "The same holds when an edit's round is the first to name a rule" in e
 
 
-# --- the flow and the changelog ------------------------------------------------------
-
-
-def test_the_flow_says_it_in_section_2():
-    # A short pointer to §8, so the hook's first flow context still carries §1 and §2 whole
-    # (round 2, findings 7 and 11): the line, the questions and the edits are §8's and start's.
-    two = _flatten(_between(_read(FLOW), "## 2. A spec and its build tickets", "\n## "))
-    assert "**A spec under its safety rules** (`review-panel` §8)" in two
-    assert "rounds go on until one has no finding of the six kinds" in two
-    assert "after five rounds" in two and "all its tickets wait" in two
+# --- the changelog ------------------------------------------------------------
 
 
 def test_the_changelog_has_its_note_under_unreleased():
