@@ -27,10 +27,10 @@ def test_section_8_says_the_count_is_kept_on_github_not_in_tmp():
     count = _count()
     # Why: the records wait in /tmp, which a later session can't see.
     assert "`/tmp`" in count and "later session" in count
-    # After each round, one line naming its round number and whether it was clean.
-    assert "after each round" in count or "once each round's `record.md` is written" in count
-    assert "Planning round <n> of the draft: clean" in count
-    assert "`not clean`" in count
+    # A line when each round starts, then its result once its record is written.
+    assert "Planning round <n> of the draft: started" in count
+    assert "Once its `record.md` is written" in count
+    assert "`clean` (or `not clean`) in place of `started`" in count
 
 
 def test_the_line_goes_where_that_document_s_question_rounds_go():
@@ -41,7 +41,7 @@ def test_the_line_goes_where_that_document_s_question_rounds_go():
     # A pull request: the decision ticket, or the spec's issue for a spec session's.
     assert "the decision ticket" in count
     assert "the spec's issue" in count
-    assert "Planning round <n> of the pull request from <branch>" in count
+    assert "of the pull request" in count
     # It isn't an answer: the reviewers' `answers.md` never takes it.
     assert "`answers.md`" in count
 
@@ -57,9 +57,21 @@ def test_a_later_session_goes_on_from_the_last_line_never_from_1():
     assert "has had none" in count
 
 
-def test_the_line_is_posted_before_the_next_round():
+def test_no_round_runs_until_its_started_line_is_posted():
+    """A round counts from the moment it starts, so a round whose result was never
+    posted (a failed post, a lost container) still counts toward the limit."""
     count = _count()
-    assert "A round whose line can't be posted is the last this session runs" in count
+    assert "Before a round's reviewers start, post `Planning round <n> of the draft: started`" in count
+    assert "no round runs until its `started` line is posted" in count
+    assert "goes on from the highest `started` line" in count
+    assert "A round with a `started` line and no result counts as run and not clean" in count
+
+
+def test_only_github_posts_show_a_round_ran_never_a_handover():
+    """A handover is chat, never seen by a later session: it can't be a sign."""
+    count = _count()
+    assert "handover naming a planning round" not in count
+    assert "couldn't be posted" not in count
 
 
 # --- §8: when the count can't be found ----------------------------------------
@@ -72,10 +84,9 @@ def test_a_session_that_can_t_find_the_count_runs_no_round_past_the_limit():
     cant = cant[1]
     # It runs no round: the limit is taken as reached.
     assert "it runs no round" in cant and "takes the limit as reached" in cant
-    # When that is: a number skipped, a round shown by another post, a line not posted.
+    # When that is: a number skipped, or a round shown by another post.
     assert "skip a number" in cant
     assert "a round ran that no line names" in cant
-    assert "couldn't be posted" in cant
     # What it does instead: its own line, then on as after a last round.
     assert "count not found, no further round" in cant
     assert "as after a last round" in cant
@@ -122,6 +133,12 @@ def test_start_s_spec_step_posts_each_round_s_line_and_goes_on_from_the_last():
     assert "the item's issue" in review
     assert "goes on from the last line posted, never from 1" in review
     assert f"**{COUNT[:-1]}**" in review
+
+
+def test_start_s_spec_step_runs_no_round_before_its_started_line():
+    review = _start_review()
+    assert "`started`" in review
+    assert "no round runs until its `started` line is posted" in review
 
 
 def test_start_s_spec_step_runs_no_round_when_the_count_can_t_be_found():
