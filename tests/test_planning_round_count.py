@@ -241,6 +241,18 @@ def test_start_s_spec_step_runs_no_round_when_the_count_can_t_be_found():
     assert "as after a last round" in review
 
 
+def test_start_s_spec_step_counts_its_pull_request_s_rounds():
+    """A spec session's ADR or glossary pull request not yet opened: a later session
+    carrying on step 4 ("Carry on" finishes it there) finds the count where §8 says,
+    and goes on from it, never from 1."""
+    text = _flatten(_read(START))
+    step = _between(text, "4. **Commit what the session wrote,**", "5. **Build in a fresh session.**")
+    assert f"**{COUNT[:-1]}**" in step
+    assert "`of the pull request` lines on the spec's issue" in step
+    assert "the highest `started` line" in step
+    assert "no round at the limit or when the count can't be found" in step
+
+
 def test_start_s_open_findings_lists_a_last_round_s_lost_findings():
     """Round 3 not clean, its findings lost with an earlier session: the guided start
     lists that as §8 does, so the spec's tickets wait."""
