@@ -179,6 +179,8 @@ def test_start_s_spec_step_posts_each_round_s_line_and_goes_on_from_the_last():
     review = _start_review()
     assert "Planning round <n> of the draft" in review
     assert "the item's issue" in review
+    # A map's Destination item has no issue: the same place §8 names.
+    assert "a comment on the map naming it" in review
     assert "goes on from the last line posted, never from 1" in review
     assert f"**{COUNT[:-1]}**" in review
 
