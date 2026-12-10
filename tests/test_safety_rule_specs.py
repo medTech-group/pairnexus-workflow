@@ -281,3 +281,12 @@ def test_publish_with_what_is_open_replaces_the_safety_hold_s_open_line():
     c = _bullet(_spec_path(), "Closing an open finding")
     # Released both ways, said in one place: a clean round, or the owner's choice.
     assert "or by the owner's choice of **Publish with what is open**" in c
+
+
+def test_the_flow_s_decision_questions_give_a_spec_under_its_safety_rules_its_rounds():
+    # Round 3, finding 7: where the flow says what rounds a document and an edit get, it
+    # says the exception too, outside the hook's first flow context.
+    dq = _flatten(_between(_read(FLOW), "\n## Decision questions\n", "\n## "))
+    line = _bullet(dq, "Not the planning review.")
+    assert "an edit after publishing one round, outside them" in line
+    assert "(§8, **Rounds**; a spec under its safety rules gets rounds until one has no finding of the six kinds)" in line
