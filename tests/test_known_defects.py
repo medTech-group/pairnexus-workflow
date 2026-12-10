@@ -38,6 +38,19 @@ def _no_chain() -> str:
     return _flatten(_lead(_review(), "No chain."))
 
 
+def _filed() -> str:
+    return _flatten(_between(_known(), "\n- **Filing it:**", "\n- **Two of them:**"))
+
+
+def _comment() -> str:
+    return _flatten(_between(_known(), "\n- **The comment:**", "\n- **Finding it:**"))
+
+
+def _body_floors() -> dict[str, str]:
+    """The floors the body names, each as `"<plain words>" (`<floor>`)`."""
+    return {floor: words for words, floor in re.findall(r'"([^"]+)" \(`(data|test|late)`\)', _filed())}
+
+
 # --- the helpers --------------------------------------------------------------
 
 
@@ -67,7 +80,7 @@ def test_what_goes_on_it_one_comment_each():
     assert "a note with `known: true`" in text
     assert "each finding a ticket a review filed doesn't file (**No chain**, above)" in text
     # One comment for each defect, so two sessions at once never overwrite each other.
-    comment = _flatten(_between(_known(), "\n- **The comment:**", "\n- **Finding it:**"))
+    comment = _comment()
     assert "one comment" in comment
     assert "never an edit of its body" in comment and "two sessions" in comment
     for part in ("in plain words", "the file", '"found by review 2 of #<PR>"'):
@@ -169,12 +182,36 @@ def test_the_guard_lets_the_finding_listing_through_in_a_ticket_session(repo):
 
 
 def test_it_is_filed_when_there_is_none_with_its_title_and_marker():
-    filed = _flatten(_between(_known(), "\n- **Filing it:**", "\n- **Two of them:**"))
+    filed = _filed()
     assert "when there is none" in filed
     assert 'titled "Known defects"' in filed
     assert f"ends with the line `{MARKER}`, then the agents' marker" in filed
     # Never a ticket: nothing builds it.
     assert "never `ready-for-agent`" in filed
+
+
+def test_the_issue_body_names_both_kinds_of_entry():
+    """#928: the body lists lesser defects outside a change, below the floor, and
+    graver ones a ticket a review filed doesn't file, so a `data`, `test` or
+    `late` one doesn't read as a lesser defect."""
+    filed = _filed()
+    assert "lesser defects outside a change, below the floor" in filed
+    assert "graver ones a ticket a review filed doesn't file (**No chain**)" in filed
+
+
+def test_a_no_chain_comment_names_its_floor_in_the_bodys_words():
+    """#928: a comment **No chain** sends names its floor in plain words, the
+    body's own (CONTRIBUTING.md: the same name for the same thing everywhere).
+    The floors' words are written once, in **Filing it**, so the words a session
+    reads stay under their ceiling (tests/test_words_read.py)."""
+    comment = _comment()
+    assert "**No chain** sends also names its floor in the body's plain words (**Filing it**)" in comment
+    assert not re.search(r"`(data|test|late)`", comment), comment
+    floors = _body_floors()
+    assert set(floors) == {"data", "test", "late"}, floors
+    assert floors["data"] == "lost or exposed data"
+    assert floors["test"] == "a broken or flaky test or a failing required check"
+    assert "lines already reviewed" in floors["late"]
 
 
 def test_with_two_the_lower_number_stands_and_the_other_is_closed_once_copied():
