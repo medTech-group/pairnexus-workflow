@@ -266,3 +266,18 @@ def test_the_safety_hold_s_open_line_is_released_by_a_round_and_stop_says_what_i
     assert "after an edit, its held tickets stay held until a later round on the spec's current body has no finding of the six kinds" in r
     b = _bullet(_spec_path(), "A spec under its safety rules")
     assert "**Stop**" in b and "stay held until a later round" in b
+
+
+# --- round 3's fixes -------------------------------------------------------------------
+
+
+def test_publish_with_what_is_open_replaces_the_safety_hold_s_open_line():
+    # Round 3, finding 6: once the owner chooses **Publish with what is open**, the hold's
+    # "Open:" line gives way to one line per open finding on every ticket: a ticket is
+    # released when the last one closes, and at once when none is open.
+    b = _bullet(_spec_path(), "A spec under its safety rules")
+    assert "replace that line on every ticket with one \"Open:\" line for each open finding" in b
+    assert "with none open, each gets `ready-for-agent` in place of `needs-info` at once" in b
+    c = _bullet(_spec_path(), "Closing an open finding")
+    # Released both ways, said in one place: a clean round, or the owner's choice.
+    assert "or by the owner's choice of **Publish with what is open**" in c
