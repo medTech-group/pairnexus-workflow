@@ -644,7 +644,14 @@ def test_a_directory_made_earlier_in_the_command(proj, tmp_path, monkeypatch, ca
         assert hook(monkeypatch, capsys, proj, command) == ("allow", ""), command
 
 
-@pytest.mark.parametrize("word", ["x" * 200_000, "x" * 200_000 + "/.git", ".git/" + "x" * 200_000])
+# Short ids (#958): pytest puts a test's id in PYTEST_CURRENT_TEST, and an id holding
+# the 200,000-character word is past Linux's 128 KiB limit for one environment
+# string, so every `git` the fixture starts would fail with "Argument list too long".
+@pytest.mark.parametrize(
+    "word",
+    ["x" * 200_000, "x" * 200_000 + "/.git", ".git/" + "x" * 200_000],
+    ids=["long", "long-then-.git", ".git-then-long"],
+)
 def test_a_long_word_doesnt_slow_the_guard(proj, monkeypatch, capsys, word):
     """The `.git` search costs the word's length, not its square, so a long
     word (minified JSON, base64) never runs the hook past its timeout."""
