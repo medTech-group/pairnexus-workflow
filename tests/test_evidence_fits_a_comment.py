@@ -62,7 +62,14 @@ def test_a_failing_shard_with_a_200000_character_line_fits_one_comment():
     assert "characters cut" in md
     cut = [line for line in md.splitlines() if "characters cut" in line]
     assert cut and all(len(line) < 1_000 for line in cut)
+    # The details block stays, its cause lines cut: nothing was left out.
+    assert "Left out" not in md and "Likely cause:" in md
     assert md.rstrip().endswith(evidence.AGENT_MARKER)
+
+
+def test_a_likely_cause_line_is_cut_at_300_characters_saying_how_many():
+    assert evidence.causes("Error: " + "x" * 993) == ["Error: " + "x" * 293 + " … (700 characters cut)"]
+    assert evidence.causes("Error: " + "x" * 293) == ["Error: " + "x" * 293]
 
 
 def test_the_cut_counts_the_characters_it_cut():
