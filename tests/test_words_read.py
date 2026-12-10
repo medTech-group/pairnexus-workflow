@@ -23,6 +23,7 @@ files (its profile and its rule documents) aren't the kit's words, and are
 left out.
 """
 
+import re
 import shutil
 from pathlib import Path
 
@@ -41,7 +42,8 @@ FLOW = "docs/flow.md"
 # - a spec: `start` step 4's "Spec": the interview loads `grilling` and
 #   `domain-modeling` (all `grill-with-docs` does), then `to-spec` and
 #   `to-tickets` are read, `planning-checker` makes the checks and
-#   `review-panel` §8 the planning review;
+#   `review-panel` §8 the planning review, which starts the Correctness
+#   reviewer;
 # - building a ticket: `build-ticket`, which builds with `tdd` and reviews with
 #   `review-panel`, which loads `code-review` and starts the Correctness
 #   reviewer, the explorer and the fixer;
@@ -60,6 +62,7 @@ PATHS = {
         "skills/start/SKILL.md",
         "agents/planning-checker.md",
         "skills/review-panel/SKILL.md",
+        "agents/correctness-reviewer.md",
         ".claude/skills/grilling/SKILL.md",
         ".claude/skills/domain-modeling/SKILL.md",
         ".claude/skills/to-spec/SKILL.md",
@@ -91,7 +94,7 @@ PATHS = {
 # its count); raise one only with the reason in the pull request's body.
 CEILINGS = {
     "a quick ticket": 24_904,
-    "a spec": 39_616,
+    "a spec": 40_499,
     "building a ticket": 35_707,
     "a run": 51_377,
 }
@@ -242,6 +245,16 @@ def test_a_missing_file_fails_both_checks(tmp_path, path):
 def test_words_are_counted_as_split_counts_them(tmp_path):
     (tmp_path / "a.md").write_text("One  line,\n\ttwo `words` here.\n", encoding="utf-8")
     assert count(tmp_path, ["a.md"]) == 5
+
+
+def test_the_spec_path_has_the_agents_the_planning_review_starts():
+    text = (ROOT / "skills/review-panel/SKILL.md").read_text(encoding="utf-8")
+    start = text.index("\n## 8. The planning review")
+    review = text[start:text.index("\n## ", start + 1)]
+    agents = re.findall(r"`([a-z-]+)` agent\b", review)
+    assert agents
+    for agent in agents:
+        assert f"agents/{agent}.md" in PATHS["a spec"], agent
 
 
 # Its docs.
