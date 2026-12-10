@@ -233,6 +233,25 @@ def test_start_s_open_findings_lists_a_last_round_s_lost_findings():
     assert "one finding that touches no criterion" in listing
 
 
+def test_start_closes_a_last_round_s_lost_findings_with_a_round():
+    """No edit can fix findings nobody can read: a round on the spec's current body
+    with no finding of the six kinds closes that entry. Any other open finding is
+    still closed only by an edit that fixes it."""
+    text = _flatten(_read(START))
+    closing = _between(text, "- **Closing an open finding**", " - **An edit's round holds tickets too.**")
+    lost = closing.split("The finding for a last round's lost findings", 1)
+    assert len(lost) == 2, "says how the entry for a last round's lost findings closes"
+    lost = lost[1]
+    # What it gives in place of a kind and quoted lines.
+    assert "in place of a kind and quoted lines" in lost
+    assert "its findings were lost" in lost
+    # The case let through: a round, offered, with no finding of the six kinds.
+    assert "a session that finds it offers an edit's round on the spec's current body" in lost
+    assert "a round with no finding of the six kinds closes it" in lost
+    # The case still refused: any other finding closes only by an edit that fixes it.
+    assert "An open finding is closed by an edit to the spec that fixes it" in closing
+
+
 # --- the changelog -------------------------------------------------------------
 
 
