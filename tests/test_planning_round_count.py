@@ -188,6 +188,24 @@ def test_the_one_round_on_lost_findings_keeps_a_safety_rule_s_rounds():
     assert "no round after it" in start
 
 
+def test_the_one_round_on_lost_findings_holds_tickets_when_it_first_names_a_rule():
+    """Closing the entry takes its "Open:" line out of each ticket: when that round,
+    or the read after it, first names a rule, every ticket not claimed or built must
+    carry the safety rules' hold first, or it becomes ready before the round that
+    reads against the rule (§8, **Rounds**). In §8 and in the guided start alike."""
+    lost = _between(_count(), "as one finding that touches no criterion", "For a pull request, its body")
+    start = _start_lost()
+    for text in (lost, start):
+        closes = text[text.index("Its record, clean or not, closes") :]
+        # The case let through: a round and its read that name no rule close it.
+        assert "once the one read after it is recorded" in closes
+        # The case still refused: tickets freed before the safety rules' rounds.
+        assert "when either first names a rule" in closes
+        assert "each ticket not claimed or built" in closes
+    assert "first gets \"Open: spec #<spec>'s planning review under its safety rules\"" in start
+    assert "**A spec under its safety rules**" in lost
+
+
 def test_the_one_round_on_lost_findings_lists_its_findings_before_its_record():
     """A record posted before its findings are listed (a lost container between the
     two) would close the entry with nothing listed, releasing every ticket: what
