@@ -132,6 +132,16 @@ def test_a_last_round_s_lost_findings_hold_every_ticket():
     assert "an edit's round with no finding of the six kinds closes" in count
 
 
+def test_the_lines_carry_the_safety_rules_a_draft_touches():
+    """A rule named in an earlier session's round is kept by its lines: a later
+    session that rewrites the draft takes it back, so the draft stays under its
+    safety rules (**Rounds**) and gets no limit taken as reached."""
+    count = _count()
+    assert 'Once the draft has a "Safety rules this touches:" line, each line carries it' in count
+    assert "a later session that reads one writes it into the body" in count
+    assert "the draft is under its safety rules" in count
+
+
 def test_records_say_an_earlier_session_s_records_are_lost_and_its_lines_stand_for_them():
     count = _count()
     assert "lost with its `/tmp`" in count
@@ -158,6 +168,11 @@ def test_start_s_spec_step_runs_no_round_before_its_started_line():
     review = _start_review()
     assert "`started`" in review
     assert "no round runs until its `started` line is posted" in review
+
+
+def test_start_s_spec_step_s_lines_carry_the_safety_rules():
+    review = _start_review()
+    assert 'each line carrying the draft\'s "Safety rules this touches:" line' in review
 
 
 def test_start_s_spec_step_runs_no_round_when_the_count_can_t_be_found():
