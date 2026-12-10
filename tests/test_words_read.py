@@ -30,8 +30,7 @@ from pathlib import Path
 import pytest
 
 from changelog_notes import entry, since_0110
-
-ROOT = Path(__file__).resolve().parents[1]
+from conftest import KIT
 
 FLOW = "docs/flow.md"
 
@@ -164,7 +163,7 @@ def _copy(tmp_path: Path) -> Path:
     kit = tmp_path / "kit"
     for f in {f for files in PATHS.values() for f in files}:
         (kit / f).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / f, kit / f)
+        shutil.copyfile(KIT / f, kit / f)
     return kit
 
 
@@ -176,17 +175,17 @@ def test_every_path_has_a_ceiling():
 
 
 def test_every_file_on_a_path_exists():
-    absent = {path: missing(ROOT, files) for path, files in PATHS.items()}
+    absent = {path: missing(KIT, files) for path, files in PATHS.items()}
     assert not any(absent.values()), absent
 
 
 def test_no_path_is_above_its_ceiling():
-    problems = over_ceiling(ROOT)
+    problems = over_ceiling(KIT)
     assert not problems, "\n".join(problems)
 
 
 def test_no_ceiling_is_more_than_2_percent_above_its_count():
-    problems = too_loose(ROOT)
+    problems = too_loose(KIT)
     assert not problems, "\n".join(problems)
 
 
@@ -248,7 +247,7 @@ def test_words_are_counted_as_split_counts_them(tmp_path):
 
 
 def test_the_spec_path_has_the_agents_the_planning_review_starts():
-    text = (ROOT / "skills/review-panel/SKILL.md").read_text(encoding="utf-8")
+    text = (KIT / "skills/review-panel/SKILL.md").read_text(encoding="utf-8")
     start = text.index("\n## 8. The planning review")
     review = text[start:text.index("\n## ", start + 1)]
     agents = re.findall(r"`([a-z-]+)` agent\b", review)
@@ -261,7 +260,7 @@ def test_the_spec_path_has_the_agents_the_planning_review_starts():
 
 
 def test_contributing_names_the_test_in_its_writing_rules():
-    text = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    text = (KIT / "CONTRIBUTING.md").read_text(encoding="utf-8")
     start = text.index("**Writing.**")
     writing = text[start:text.index("\n## ", start)]
     assert "tests/test_words_read.py" in writing
@@ -281,7 +280,7 @@ def test_changelog_note_under_unreleased():
 
 def test_the_changelog_note_is_found_after_a_release_moves_it():
     # A release puts its version heading under "## Unreleased" and the notes under it.
-    log = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    log = (KIT / "CHANGELOG.md").read_text(encoding="utf-8")
     log = log.replace("## Unreleased\n", "## Unreleased\n\n## 0.9.9\n", 1)
     note = _note(log)
     assert "(#902)." in note
