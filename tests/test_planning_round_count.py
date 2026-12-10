@@ -46,6 +46,16 @@ def test_the_line_goes_where_that_document_s_question_rounds_go():
     assert "`answers.md`" in count
 
 
+def test_a_pull_request_s_lines_name_no_branch():
+    """A later session may carry the commits on to a branch of its own: its lines
+    are found by the issue, never by a branch, and an earlier pull request's
+    lines on that issue aren't its own."""
+    count = _count()
+    assert "<branch>" not in count
+    assert "whatever branch it will open from" in count
+    assert "lines posted before an earlier planning pull request from that issue opened aren't its own" in count
+
+
 def test_a_later_session_goes_on_from_the_last_line_never_from_1():
     count = _count()
     assert "picks up an unpublished draft or a pull request not yet opened" in count
