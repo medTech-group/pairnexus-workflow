@@ -133,6 +133,20 @@ def test_its_findings_of_the_six_kinds_are_open_findings_closed_by_an_edit():
     assert f"a finding of the six kinds from its {NAME}" in b and "holds tickets as any open finding does" in b
 
 
+def test_its_comment_is_posted_last_after_its_findings_hold_tickets():
+    """Round 1, findings 8 and 12: the comment is what ends the debt, so a
+    session that stops between posting it and holding tickets would let the
+    next release the hold with the findings in no "Open findings" comment."""
+    o = _read_para()
+    added = 'it is added to the spec\'s "Open findings" comment (posting the comment if there is none)'
+    last = (
+        f'The {NAME} comment is posted last, once each such finding is in "Open findings" and the published '
+        "tickets it holds are held, so a session that stops before then still owes the read"
+    )
+    assert added in o and last in o
+    assert o.index(added) < o.index(last)
+
+
 # --- the flow and the changelog ------------------------------------------------------
 
 
