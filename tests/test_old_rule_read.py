@@ -99,6 +99,15 @@ def test_section_8_says_when_a_spec_owes_it():
         assert path in o, path
 
 
+def test_planning_review_round_1_finding_13():
+    """Round 1, finding 13: planning review."""
+    o = _read_para()
+    assert (
+        f"fewer than three spec issues with an {NAME} comment and it has none, "
+        "counting only those from an account with write access"
+    ) in o
+
+
 def test_every_path_that_releases_the_hold_runs_it_first():
     for where, text in _release_paths().items():
         names = _sentences_naming_it(text)
