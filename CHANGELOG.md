@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**A round on a spec published with no record goes on from the draft's rounds** (#960). Found by #914's review. A spec published with no spec record on its issue (its count wasn't found, or the last round's copy of `spec.md` was lost) gave an edit's round "the next round number after the spec's last record", so it recorded round 1, though the round lines on the item's issue showed rounds 1 to 3. Now, with no spec record on the spec's issue, an edit's round, and the one round on lost findings, takes the next number after the highest round line on the item's issue (for a map's Destination item, the map's comments naming it), counted as `review-panel` §8, **The count across sessions**, says.
+
+- **Unchanged:** a spec with a spec record numbers the round after its last record, and an edit still gets its one round outside the limit.
+- **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_edit_round_number.py`.
+
 **The run report lists what a run added to "Known defects"** (#929). Split out of #901 by its review. In its follow-ups, the run report now lists each comment posted on "Known defects" during the run, by an account with write access and carrying the agents' marker: one line each with its defect, the pull request that found it and the issue it is on, or "Known defects: nothing added". It reads every open issue `build-ticket`'s **Finding it** counts, not only the lower number, so two filed at once by two sessions are both listed, and counts a copied comment by the time its "Copied from" line gives, so a defect found before the run isn't listed again.
 
 - **Unchanged:** how sessions find, file and comment on "Known defects", and the report's other sections.
