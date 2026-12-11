@@ -102,14 +102,14 @@ def test_start_says_it_splits_a_request_into_items_with_a_path_for_each():
 
 def test_start_says_what_the_later_messages_reminder_asks():
     # taken out of **Starting**: "new work that isn't part of the plan or ticket already agreed is split into items and the plan agreed first"
-    later = _flatten(_read(START)).split("**Later messages.**", 1)[1].split(" **", 1)[0]
+    later = _flatten(_between(_read(START), "\n**Later messages.**", "\n## "))
     assert "new work that isn't part of the plan or ticket already agreed in this session is split into items with a path for each and the plan agreed first" in later
 
 
 def test_handovers_still_point_to_start_which_offers_every_next_step():
     # taken out of **Handovers**: the list of steps ("after an interview, a spec, a breakdown, a charted map,
     # a light item and finding a bug's cause"), which `start` gives step by step
-    handovers = _opening().split("**Handovers.**", 1)[1]
+    handovers = _flatten(_between(_read(FLOW), "\n**Handovers.**", "\n## 1. "))
     assert "your recommendation first: `start` lists them for each step" in handovers
     assert "After a map decision or a build, recommend a fresh session" in handovers
     text = _flatten(_read(START))
