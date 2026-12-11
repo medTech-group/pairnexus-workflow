@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**"Known defects" no longer says a security finding the change adds is fixed whatever its mark** (#931). Split out of #901's pull request #926 by its review. `build-ticket` §3's **What never goes on it** said a finding with `security: change` is fixed in the pull request "whatever their marks", but `review-panel` §3 gives the fixer only such a finding marked blocks or a ticket to fix it: one marked a note is answered with its reason in the findings table. It now says that one marked blocks or a ticket to fix it is fixed in the pull request, and that no `security: main` or `security: change` finding is ever listed on "Known defects", whatever its mark.
+
+- **Unchanged:** what the fixer is given, and what goes on "Known defects".
+- **Tests' shared reader:** `review-panel` §3 is read by `_after_each_round` in `tests/kit_text.py`, listed in `docs/architecture/tests.md`.
+- **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_known_defects.py`.
+
 **The run report lists what a run added to "Known defects"** (#929). Split out of #901 by its review. In its follow-ups, the run report now lists each comment posted on "Known defects" during the run, by an account with write access and carrying the agents' marker: one line each with its defect, the pull request that found it and the issue it is on, or "Known defects: nothing added". It reads every open issue `build-ticket`'s **Finding it** counts, not only the lower number, so two filed at once by two sessions are both listed, and counts a copied comment by the time its "Copied from" line gives, so a defect found before the run isn't listed again.
 
 - **Unchanged:** how sessions find, file and comment on "Known defects", and the report's other sections.
