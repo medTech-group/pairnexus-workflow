@@ -85,6 +85,23 @@ def test_with_no_such_body_no_since_md_is_written_and_the_round_reads_the_whole_
     assert "saved after the edit" in otherwise
 
 
+def test_with_a_finding_open_no_since_md_is_written():
+    """A round on `since.md` reads the rest only against `previous.md`'s findings, and an
+    edit's round has none: on its change alone it would close an open finding it never
+    re-read (round 1, #915). So `since.md` needs the body matched and no finding open."""
+    edit = _edit()
+    # Let through: the body matches and no finding is open.
+    matched = edit.split("When it matches", 1)[1].split(". ", 1)[0]
+    assert "and no finding is open (**Open findings**)" in matched
+    assert "that file is the round before's `spec.md`" in matched
+    # Refused: an open finding sends the round to the whole document.
+    otherwise = edit.split("Otherwise", 1)[1].split(". ", 1)[0]
+    assert "an open finding" in otherwise
+    assert "write no `since.md`" in otherwise
+    note = _flatten(entry("#915", since_0110()))
+    assert "no finding is open" in note
+
+
 def test_the_body_s_record_is_called_a_spec_record_never_a_round_record():
     """In §8 a "round record" is a pull request's `--kind round` record, which has no
     `body=`: the record the saved body is checked against is a spec record (round 1, #915)."""
