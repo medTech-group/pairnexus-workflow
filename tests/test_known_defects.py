@@ -311,6 +311,56 @@ def test_the_run_report_names_known_defects_where_tickets_join():
     assert "fewer since the floor" in joined
 
 
+# --- the run report's "Known defects" list (#929) ----------------------------
+
+
+def _report_gathers_known() -> str:
+    """The run report's "Gather the record" item for "Known defects"."""
+    gather = _flatten(_between(_read(REPORT), "## Gather the record", "## Its sections"))
+    return _between(gather, '**"Known defects":**', "- **")
+
+
+def _report_known_list() -> str:
+    """What section 7, "Follow-ups", says of "Known defects"."""
+    follow = _flatten(_between(_read(REPORT), "**Follow-ups.**", "8. **"))
+    assert '"Known defects"' in follow
+    return follow.split('"Known defects"', 1)[1]
+
+
+def test_the_run_report_reads_every_known_defects_issue_finding_it_counts():
+    known = _report_gathers_known()
+    # Found as build-ticket finds it: by its line, filed by an account with write access.
+    assert "**Finding it**" in known and "write access" in known
+    # Two open at once (two sessions each filed one) are both read, not only the lower number.
+    assert "every open issue" in known and "not only the lower number" in known
+    assert "every page" in known
+
+
+def test_the_run_report_lists_what_the_run_added_to_known_defects():
+    listed = _report_known_list()
+    assert "during the run" in listed and "the charter's `approved.at`" in listed
+    # Only the agents' comments, from an account with write access, as build-ticket checks it.
+    assert "by an account with write access" in listed
+    assert "carrying the agents' marker" in listed
+    # One line each: its defect, the pull request that found it, and the issue it is on, linked.
+    assert "One line each" in listed
+    for part in ("its defect", "the pull request that found it", "the issue it is on", "a link"):
+        assert part in listed, part
+    assert '"Known defects: nothing added"' in listed
+
+
+def test_the_run_report_counts_a_copy_by_the_time_its_copied_from_line_gives():
+    copied = '"Copied from #<n>, posted <time>."'
+    # The words build-ticket's **Two of them** writes, so the report reads what a session writes.
+    assert copied in _flatten(_between(_known(), "\n- **Two of them:**", "\n- **What never goes on it:**"))
+    listed = _report_known_list()
+    assert copied in listed and "by the time it gives" in listed
+    # A defect found before the run and copied across during it isn't what the run added.
+    assert "found before the run isn't listed" in listed
+    # A copy whose original is still on another open one it reads (the closing half done) is one defect.
+    assert "listed once" in listed
+
+
 def test_the_flow_says_what_a_reviews_findings_become():
     step = _flatten(_lead(_read(FLOW), "What blocks.**"))
     assert "above the floor" in step
