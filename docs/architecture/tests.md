@@ -20,3 +20,6 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `_review`: in `kit_text.py`, `build-ticket` §3, Review it, up to §4, as written, as `test_known_defects.py` and `test_attended_rule.py` read it (#930).
 - `_entry`: in `kit_text.py`, the glossary's entry under a given `### ` heading, up to the next entry, as written, as `test_known_defects.py` and `test_rule_docs.py` read it (#930).
 - `_lead`: in `kit_text.py`, the text after a given bold lead: the one paragraph it opens, with its list, up to the next bold-led paragraph (#913); or, only when no paragraph opens with it, the one list item (`- **<lead>`, at any indent) with the lines indented under it, up to the next item, paragraph or heading, as `test_known_defects.py` reads `build-ticket`'s items (#930). It asserts exactly one opens with it.
+- `_spec_path`: in `kit_text.py`, `start`'s Spec path, steps 2 and 3, flattened, as `test_old_rule_read.py` reads it (#934).
+- `_bullet`: in `kit_text.py`, a flattened text's bullet opening with a given bold lead, up to the next bullet, asserting exactly one opens with it (#934).
+- `_held_back_row`: in `kit_text.py`, `start`'s one "Carrying on" row for a held-back build ticket, as written (#934).
