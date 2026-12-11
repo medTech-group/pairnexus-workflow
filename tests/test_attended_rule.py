@@ -19,6 +19,7 @@ import re
 
 from changelog_notes import since_0110
 from conftest import KIT
+from kit_text import _review
 from workflow import gate, merge
 
 BUILD = "skills/build-ticket/SKILL.md"
@@ -43,10 +44,6 @@ def _section(rel: str, start: str, end: str = "\n## ") -> str:
 def _rule() -> str:
     """`build-ticket` §3's subsection that turns the rule on, up to the next subsection."""
     return _section(BUILD, RULE_HEADING, "\n### ")
-
-
-def _review() -> str:
-    return _section(BUILD, "## 3. Review it\n", "\n## 4. ")
 
 
 def _pr_step() -> str:
@@ -76,7 +73,7 @@ def test_build_ticket_turns_the_rule_on_for_attended_work_and_for_a_run_only_wit
     assert "In a ticket session, only when its briefing has a \"Findings:\" line" in which
     assert "a briefing without one means today's rule throughout" in which
     # §3's own review steps point to it.
-    assert "Under the rule (\"The rule for build reviewers\", below), a fresh fixer makes every review's fixes" in _review()
+    assert "Under the rule (\"The rule for build reviewers\", below), a fresh fixer makes every review's fixes" in _flat(_review())
 
 
 def test_review_panel_says_where_build_ticket_turns_it_on():
@@ -98,7 +95,7 @@ def test_every_reviews_fixes_round_1s_included_go_to_a_fresh_fixer():
     assert "You build the change, start the reviewers and the fixers, file the tickets, post the records and keep short summaries" in fixer
     assert "you fix no finding yourself" in fixer
     # §3's step list says so too.
-    assert "a fresh fixer makes every review's fixes and contests, never you: your doubt goes in the findings table" in _review()
+    assert "a fresh fixer makes every review's fixes and contests, never you: your doubt goes in the findings table" in _flat(_review())
 
 
 def test_red_checks_and_failures_after_a_fixer_stay_as_the_kit_already_routes_them():
@@ -158,7 +155,7 @@ def test_under_the_rule_there_is_no_pass_cap_in_runs_or_attended_work():
     cap = _bullet(_rule(), "**No pass cap** (`review-panel` §5)")
     assert "Correctness passes until one is clean" in cap
     assert "passes_used_up" not in cap
-    assert "Under the rule (below), there is no pass cap, and a fresh fixer makes each pass's fixes." in _review()
+    assert "Under the rule (below), there is no pass cap, and a fresh fixer makes each pass's fixes." in _flat(_review())
 
 
 def test_review_panel_section_5_says_there_is_no_pass_cap_under_the_rule():
@@ -183,7 +180,7 @@ def test_the_light_and_small_reviews_keep_their_shapes_and_carry_on_until_clean(
     assert "**One round.**" in small
     assert "under the pass cap (under the rule, there is none: section 5)" in small
     # build-ticket's own small-review lines agree.
-    review = _review()
+    review = _flat(_review())
     assert "then Correctness passes under the pass cap (under the rule, none: below)" in review
     assert "under the rule, where it opens before round 1's fixer, measure again after that fixer, before the next review" in review
 

@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 from changelog_notes import since_0110
+from kit_text import _entry
 
 KIT = Path(__file__).resolve().parents[1]
 
@@ -212,10 +213,6 @@ def test_run_report_still_lists_carried_on_tickets():
 
 
 # ---------- the glossary ----------
-
-
-def _entry(heading):
-    return _section("docs/glossary.md", f"\n### {heading}\n", "\n### ")
 
 
 def test_the_glossary_has_bar_after_review_panel_in_plain_words():

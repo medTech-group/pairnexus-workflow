@@ -236,3 +236,52 @@ def test_the_tests_page_says_lead_reads_a_list_item_too():
     entry = re.search(r"^- `_lead`: in `kit_text\.py`, (.*)$", page, re.M).group(1)
     assert "list item" in entry and "indented" in entry
     assert "#930" in entry
+
+
+# --- #930 round 1: `build-ticket` §3 and a glossary entry, read once -----------
+
+# Each shared reader, with the test files that read with it and no copy of it.
+READERS = {
+    "_review": ("test_known_defects", "test_attended_rule"),
+    "_entry": ("test_known_defects", "test_rule_docs"),
+}
+
+
+def test_the_review_step_and_glossary_entry_readers_are_shared_with_no_copy():
+    """The overview's "Reuse, not copies": `build-ticket` §3 and a glossary
+    entry are each read by one helper in kit_text.py, which the files that
+    read them import rather than copy."""
+    import importlib
+
+    assert set(READERS) <= _defined("tests/kit_text.py")
+    for name, users in READERS.items():
+        for user in users:
+            assert name not in _defined(f"tests/{user}.py"), f"{name}: a copy in {user}.py"
+            assert getattr(importlib.import_module(user), name) is getattr(kit_text, name), f"{user}.{name}"
+    assert "_glossary_entry" not in _defined("tests/test_known_defects.py")
+    for user in ("test_known_defects", "test_attended_rule", "test_rule_docs"):
+        source = (KIT / f"tests/{user}.py").read_text(encoding="utf-8")
+        assert "## 3. Review it" not in source, f"{user}.py cuts build-ticket §3 itself"
+        assert '"docs/glossary.md", f"\\n### ' not in source, f"{user}.py cuts a glossary entry itself"
+
+
+def test_review_is_build_ticket_section_3_up_to_section_4():
+    build = (KIT / "skills/build-ticket/SKILL.md").read_text(encoding="utf-8")
+    section = kit_text._review()
+    assert build.split("\n## 3. Review it\n", 1)[1].startswith(section)
+    assert "\n## " not in section
+    assert '\n### "Known defects"\n' in section
+
+
+def test_entry_is_one_glossary_entry_up_to_the_next():
+    bar = kit_text._entry("Bar")
+    assert "**Why it matters to you:**" in bar
+    assert "\n### " not in bar
+    assert kit_text._entry("Known defects") != bar
+
+
+def test_the_tests_page_lists_the_review_step_and_glossary_entry_readers():
+    page = (KIT / PAGE).read_text(encoding="utf-8")
+    helpers = page.split("\n## Helpers\n", 1)[1].split("\n## ", 1)[0]
+    for name in READERS:
+        assert re.search(rf"^- `{name}`: in `kit_text\.py`, \S.*#930", helpers, re.M), name

@@ -31,6 +31,16 @@ def _planning() -> str:
     return _between(_read(PANEL), ". The planning review\n", "\n## ")
 
 
+def _review() -> str:
+    """`build-ticket` §3, Review it, up to §4, as written (#930)."""
+    return _between(_read("skills/build-ticket/SKILL.md"), "\n## 3. Review it\n", "\n## 4.")
+
+
+def _entry(heading: str) -> str:
+    """The glossary's entry under `### <heading>`, up to the next entry, as written (#930)."""
+    return _between(_read("docs/glossary.md"), f"\n### {heading}\n", "\n### ")
+
+
 def _lead(text: str, lead: str) -> str:
     """The text after the bold `lead`, from the one paragraph it opens or, when
     it opens none, the one list item.

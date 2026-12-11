@@ -16,4 +16,6 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `_flatten`: in `kit_text.py`, the text with every run of whitespace made one space, so a test reads a rule across its line breaks (#913).
 - `_between`: in `kit_text.py`, the text after a start marker up to an end marker (or to the end), asserting the start is there (#913).
 - `_planning`: in `kit_text.py`, `review-panel` §8, the planning review, up to the next heading, as written (#913).
+- `_review`: in `kit_text.py`, `build-ticket` §3, Review it, up to §4, as written, as `test_known_defects.py` and `test_attended_rule.py` read it (#930).
+- `_entry`: in `kit_text.py`, the glossary's entry under a given `### ` heading, up to the next entry, as written, as `test_known_defects.py` and `test_rule_docs.py` read it (#930).
 - `_lead`: in `kit_text.py`, the text after a given bold lead: the one paragraph it opens, with its list, up to the next bold-led paragraph (#913); or, only when no paragraph opens with it, the one list item (`- **<lead>`, at any indent) with the lines indented under it, up to the next item, paragraph or heading, as `test_known_defects.py` reads `build-ticket`'s items (#930). It asserts exactly one opens with it.
