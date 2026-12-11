@@ -8,8 +8,8 @@ the whole document, because no body to compare the edit with was safe:
 - the published body can hold text no round read: the fixes made after a last round
   that wasn't clean, read only by the one read after it (`--reviewers checker`).
 
-Now the edit's round gets `since.md` only against the body the spec's last round
-record names (its `body=`, a record whose reviewers aren't `checker` alone), saved
+Now the edit's round gets `since.md` only against the body the spec's last spec
+record from a round names (its `body=`, a record whose reviewers aren't `checker` alone), saved
 before the edit is saved and checked by its hash; with no such body at hand, no
 `since.md` is written and the round reads the whole document.
 
@@ -55,9 +55,9 @@ def test_the_edit_s_since_md_is_built_only_against_a_body_a_round_read():
     edit = _edit()
     # The edit's round is given `since.md` now, against a body a round read.
     assert "`since.md` only against a body a round read" in edit
-    # That body is the one the spec's last round record names, by its hash.
+    # That body is the one the spec's last spec record from a round names, by its hash.
     assert "`body=`" in edit
-    assert "last round record" in edit
+    assert "the spec's last spec record from a round" in edit
     # The one read after a last round is no round: its record is left out.
     assert "reviewers aren't `checker` alone" in edit
     # Only records from an account with write access name it.
@@ -83,6 +83,15 @@ def test_with_no_such_body_no_since_md_is_written_and_the_round_reads_the_whole_
     assert "on GitHub" in otherwise
     assert "fixes made after its round" in otherwise
     assert "saved after the edit" in otherwise
+
+
+def test_the_body_s_record_is_called_a_spec_record_never_a_round_record():
+    """In §8 a "round record" is a pull request's `--kind round` record, which has no
+    `body=`: the record the saved body is checked against is a spec record (round 1, #915)."""
+    assert "last round record" not in _edit()
+    note = _flatten(entry("#915", since_0110()))
+    assert "last round record" not in note
+    assert "the spec's last spec record from a round" in note
 
 
 def test_the_inputs_still_send_an_edit_with_no_since_md_to_a_whole_read():
