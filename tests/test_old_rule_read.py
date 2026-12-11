@@ -62,7 +62,7 @@ def test_no_count_takes_it_as_a_round():
     session's pull request counts its rounds, is never read as a round no line
     names, so it can't make a later session post "count not found"."""
     o = _read_para()
-    assert "It posts no round line, and no count (**The count across sessions**) takes it as a round" in o
+    assert "It posts no `started` or result line, and no count (**The count across sessions**) takes it as a round" in o
 
 
 def test_one_place_says_when_it_runs():
