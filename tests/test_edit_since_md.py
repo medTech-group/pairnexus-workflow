@@ -168,6 +168,14 @@ def test_add_to_an_existing_issue_saves_the_body_in_the_step_that_edits_it():
     assert "saving a spec's body as published before the edit is saved" in step_2
 
 
+def test_start_s_edit_places_leave_when_the_round_reads_only_its_change_to_section_8():
+    """§8 alone says when an edit's round reads only its change: an open finding, for one,
+    sends it to the whole document, so a place in start that says "on its change" when the
+    body is saved first answers differently from §8 (round 2, #915)."""
+    for where, part in _places().items():
+        assert "on its change" not in part, where
+
+
 def test_changing_course_says_an_edit_made_on_github_gets_a_whole_read():
     course = _places()["Changing course"]
     assert "an edit made on GitHub gets a round on the whole document" in course
