@@ -8,6 +8,7 @@ from changelog_notes import entry, since_0110
 from kit_text import _between, _flatten, _lead as _lead_in, _planning, _read
 
 START = "skills/start/SKILL.md"
+MERGE_CHECK = "skills/merge-check/SKILL.md"
 COUNT = "The count across sessions."
 UNCONDITIONAL = (
     "A result line also carries every safety rule that round's reviewers named, "
@@ -311,6 +312,23 @@ def test_an_opened_planning_pull_request_keeps_counting_by_its_lines():
         assert NO_REVIEW in text
     assert OPENED in count
     assert "after it opens as well" in step
+
+
+def test_merge_check_s_no_review_on_a_planning_pull_request_follows_its_lines():
+    """`merge-check`'s "Review it now" row is where `no_review` is acted on, and the
+    guided start's "A PR waiting for them" leads there: without a word on planning
+    pull requests, it ran §6's light review, numbered from 1 (rounds 4 to 6 of a
+    document whose rounds 1 to 3 had lost records)."""
+    row = _between(_flatten(_read(MERGE_CHECK)), '| `review` | **"Review it now"** |', "| `update_branch` |")
+    assert "A planning pull request (`review-panel` §8" in row
+    assert "never gets the light review, whatever this row says" in row
+    # The case let through: §8's rounds, numbered on from its issue's lines.
+    assert "numbered on from the highest `started` line among the `of the pull request` lines on its issue, never from 1" in row
+    # The case still refused: a round past the limit, or with the count not found.
+    assert "at the limit, or when the count can't be found, it gets none" in row
+    assert "the owner merges it on the lines" in row
+    note = _flatten(entry("#914", since_0110()))
+    assert "`merge-check` never gives an opened planning pull request with no review record the light review" in note
 
 
 # --- the guided start's Spec step says the same ---------------------------------
