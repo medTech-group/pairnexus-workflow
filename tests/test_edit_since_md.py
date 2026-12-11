@@ -109,6 +109,25 @@ def test_with_a_finding_open_no_since_md_is_written():
     assert "no finding is open" in note
 
 
+def test_a_last_round_that_wasn_t_clean_gets_no_since_md():
+    """A spec whose last round, under the old rule, wasn't clean has no "Open findings"
+    comment, and its body can be unchanged since. On its change alone, the edit's round
+    would re-read none of that round's findings, and its clean record would lift `workflow
+    ready`'s "has no clean review" note (round 2, #915). So `since.md` needs that round clean."""
+    edit = _edit()
+    # Let through: the matched record's round was clean.
+    matched = edit.split("When it matches", 1)[1].split(". ", 1)[0]
+    assert "that round was clean and no finding is open" in matched
+    assert "that file is the round before's `spec.md`" in matched
+    # Refused: a last round that wasn't clean sends the round to the whole document.
+    otherwise = edit.split("Otherwise", 1)[1].split(". ", 1)[0]
+    assert "a last round that wasn't clean" in otherwise
+    assert "write no `since.md`" in otherwise
+    note = _flatten(entry("#915", since_0110()))
+    assert "that round was clean and no finding is open" in note
+    assert "that round wasn't clean" in note
+
+
 def test_the_body_s_record_is_called_a_spec_record_never_a_round_record():
     """In §8 a "round record" is a pull request's `--kind round` record, which has no
     `body=`: the record the saved body is checked against is a spec record (round 1, #915)."""
