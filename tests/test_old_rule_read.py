@@ -57,6 +57,14 @@ def test_section_8_describes_the_old_rule_read():
     assert "with three, there is no fourth" in o
 
 
+def test_no_count_takes_it_as_a_round():
+    """Round 1, finding 9: its comment on the spec's issue, where a spec
+    session's pull request counts its rounds, is never read as a round no line
+    names, so it can't make a later session post "count not found"."""
+    o = _read_para()
+    assert "It posts no round line, and no count (**The count across sessions**) takes it as a round" in o
+
+
 def test_one_place_says_when_it_runs():
     o = _read_para()
     assert "once the spec is published" in o
