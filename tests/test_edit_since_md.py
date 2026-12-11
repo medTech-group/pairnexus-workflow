@@ -117,6 +117,16 @@ def test_the_inputs_still_send_an_edit_with_no_since_md_to_a_whole_read():
     assert "the round reads the whole document, as round 1 does" in inputs
 
 
+def test_the_inputs_take_an_edit_s_round_before_only_from_the_matched_body():
+    """The last round's own `spec.md` can hold fixes made after its record, which no round
+    read: for an edit, the inputs defer to **An edit after publishing** (round 1, #915)."""
+    inputs = _flatten(_lead(_planning(), "The inputs,"))
+    edit = inputs.split("For an edit after publishing (**An edit after publishing**)", 1)[1].split(";", 1)[0]
+    assert "the round before's `spec.md` is only the body saved and matched there, and with none" in edit
+    assert "write neither" in edit
+    assert "when the round before's `spec.md` is gone" not in inputs
+
+
 # --- the guided start's three edit places keep the body first -------------------
 
 
