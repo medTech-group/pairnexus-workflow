@@ -316,8 +316,8 @@ def test_the_run_report_names_known_defects_where_tickets_join():
 
 def _report_gathers_known() -> str:
     """The run report's "Gather the record" item for "Known defects"."""
-    gather = _flatten(_between(_read(REPORT), "## Gather the record", "## Its sections"))
-    return _between(gather, '**"Known defects":**', "- **")
+    gather = _between(_read(REPORT), "## Gather the record", "## Its sections")
+    return _flatten(_lead(gather, '"Known defects":**'))
 
 
 def _report_known_list() -> str:
@@ -352,7 +352,7 @@ def test_the_run_report_lists_what_the_run_added_to_known_defects():
 def test_the_run_report_counts_a_copy_by_the_time_its_copied_from_line_gives():
     copied = '"Copied from #<n>, posted <time>."'
     # The words build-ticket's **Two of them** writes, so the report reads what a session writes.
-    assert copied in _flatten(_between(_known(), "\n- **Two of them:**", "\n- **What never goes on it:**"))
+    assert copied in _flatten(_lead(_known(), "Two of them:**"))
     listed = _report_known_list()
     assert copied in listed and "by the time it gives" in listed
     # A defect found before the run and copied across during it isn't what the run added.
