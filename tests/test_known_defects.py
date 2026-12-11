@@ -10,7 +10,7 @@ import re
 from changelog_notes import entry
 from conftest import git
 from listings import jq_prints
-from kit_text import _between, _entry, _flatten, _lead, _read, _review
+from kit_text import PANEL, _between, _entry, _flatten, _lead, _read, _review
 from workflow.guard import decide
 from workflow.profile import load
 
@@ -232,6 +232,41 @@ def test_what_never_goes_on_it():
     assert "sensitive data" in never and "`profile.md`" in never
     assert "a security or safety finding's details" in never
     assert "`security: main`" in never and "`security: change`" in never
+
+
+def _fixer_gets() -> str:
+    """`review-panel` §3, **The fixer**: its `findings.md` item, the findings the fixer is given."""
+    fixer = _lead(_between(_read(PANEL), "\n## 3. After each round\n", "\n## 4."), "The fixer.**")
+    return _flatten(_between(fixer, "`findings.md`:", "`moved.md`:"))
+
+
+def test_what_never_goes_on_it_fixes_a_security_change_finding_only_as_the_fixer_is_given_it():
+    """#931: a `security: change` finding is fixed in the pull request only when
+    marked as `review-panel` §3 gives one to the fixer (blocks, or a ticket to
+    fix it), never "whatever its mark": a note is answered in the findings
+    table. Yet no `security: main` or `security: change` finding is ever listed
+    on "Known defects", whatever its mark."""
+    given = re.search(r"They are the review's findings marked (\w+), and any security problem the change adds "
+                      r"\(`security: change`\) marked (a ticket to fix it)\.", _fixer_gets())
+    assert given, "review-panel §3 names the marks the fixer is given"
+    blocks, ticket = given.groups()
+    never = _flatten(_lead(_known(), "What never goes on it:**"))
+    fixed = f"one with `security: change` marked {blocks} or {ticket} is fixed in this pull request"
+    assert fixed in never
+    assert "whatever their marks" not in never
+    # The fixed clause ends where it says so: no mark-free "whatever" follows it.
+    after = never.split(fixed, 1)[1]
+    assert not after.lstrip(" ,").startswith("whatever")
+    # Neither kind is ever listed there, whatever its mark.
+    listed = re.search(r"No finding with either is ever listed there, whatever its mark\.", after)
+    assert listed, never
+
+
+def test_the_changelog_notes_the_security_change_fix_under_unreleased():
+    note = _flatten(entry("#931"))
+    for words in ("`security: change`", "blocks", "a ticket to fix it", "note", '"Known defects"',
+                  "tests/test_known_defects.py", "`VERSION` is unchanged"):
+        assert words in note, words
 
 
 def test_the_findings_table_names_it():
