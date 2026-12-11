@@ -128,3 +128,160 @@ def test_the_tests_page_covers_the_module_and_lists_its_helpers():
     helpers = page.split("\n## Helpers\n", 1)[1].split("\n## ", 1)[0]
     for name in HELPERS:
         assert re.search(rf"^- `{name}`: in `kit_text\.py`, \S", helpers, re.M), name
+
+
+# --- #930: `_lead` also reads a list item led by a bold word -------------------
+
+
+def _refused(text: str, lead: str) -> str:
+    try:
+        kit_text._lead(text, lead)
+    except AssertionError as e:
+        return str(e)
+    raise AssertionError(f"{text!r}: {lead!r} read, not refused")
+
+
+def test_lead_reads_a_list_item_with_its_indented_lines_up_to_the_next_item():
+    text = (
+        "Intro.\n\n"
+        "- **One:** first\n"
+        "  more of it\n"
+        "  - a nested item\n"
+        "\n"
+        "  ```\n"
+        "  code\n"
+        "  ```\n"
+        "\n"
+        "  Its last paragraph.\n"
+        "- **Two:** second\n"
+    )
+    assert kit_text._lead(text, "One:") == (
+        "** first\n  more of it\n  - a nested item\n\n  ```\n  code\n  ```\n\n  Its last paragraph."
+    )
+    assert kit_text._lead(text, "Two:") == "** second"
+
+
+def test_lead_ends_a_list_item_at_the_next_paragraph_or_heading():
+    for after in ("\n\nA paragraph.\n", "\nA paragraph.\n", "\n\n### A heading\n", "\n\n**Bold.** paragraph\n"):
+        text = f"- **One:** first\n  more{after}"
+        assert kit_text._lead(text, "One:") == "** first\n  more", after
+
+
+def test_lead_reads_an_indented_list_item_up_to_the_next_at_its_depth():
+    text = (
+        "1. A step:\n"
+        "   - **What blocks.** a finding\n"
+        "     blocks only with a reproducer\n"
+        "   - **The fixer.** a fresh agent\n"
+        "2. Another step.\n"
+    )
+    assert kit_text._lead(text, "What blocks.") == "** a finding\n     blocks only with a reproducer"
+    assert kit_text._lead(text, "The fixer.") == "** a fresh agent"
+
+
+def test_lead_reads_a_paragraph_as_before_beside_list_items():
+    text = "**One.** first\n- **Item:** x\n\n**Two.** second\n- **Other:** y\n"
+    assert kit_text._lead("\n" + text, "One.") == "** first\n- **Item:** x"
+    assert kit_text._lead("\n" + text, "Two.") == "** second\n- **Other:** y\n"
+
+
+def test_lead_reads_the_one_paragraph_as_before_when_an_item_shares_its_lead():
+    """`review-panel` §10 has the paragraph `**Security.**` and the item
+    `- **Security:**`: one paragraph opens with the lead, so `_lead` reads it as
+    before and leaves the item alone. An item is read only when no paragraph
+    opens with the lead."""
+    text = "\n**Security.** the paragraph\n\n**Then.** its list\n- **Marks:** x\n- **Security:** the item\n"
+    assert kit_text._lead(text, "Security") == ".** the paragraph"
+    assert kit_text._lead(text, "Security:") == "** the item"
+    assert kit_text._lead(text + "- **Security:** another item\n", "Security") == ".** the paragraph"
+
+
+def test_lead_refuses_a_missing_lead_or_one_opening_two_items():
+    for text in (
+        "- **Other:** x\n",
+        "- **One:** a\n- **One:** b\n",
+        "- **One:** a\n\n  - **One:** b\n",
+        "\n**One:** a\n\n**One:** b\n- **One:** c\n",
+    ):
+        assert "**One:" in _refused(text, "One:"), text
+
+
+def test_lead_reads_a_lead_as_written_not_as_a_pattern():
+    text = "- **Two (2) a.b:** yes\n- **Two (2) aXb:** no\n"
+    assert kit_text._lead(text, "Two (2) a.b:") == "** yes"
+
+
+def test_the_known_defects_test_reads_its_items_with_the_shared_lead():
+    """#930: tests/test_known_defects.py reads `build-ticket`'s list items with
+    the shared `_lead`, never by cutting between two items' leads itself."""
+    import test_known_defects
+
+    defined = _defined("tests/test_known_defects.py")
+    for name in HELPERS:
+        assert name not in defined, f"{name}: a copy in test_known_defects.py"
+    assert test_known_defects._lead is kit_text._lead
+    tree = ast.parse((KIT / "tests/test_known_defects.py").read_text(encoding="utf-8"))
+    cuts = [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and getattr(node.func, "id", None) == "_between"
+        and any(isinstance(a, ast.Constant) and isinstance(a.value, str) and "- **" in a.value for a in node.args)
+    ]
+    assert not cuts, f"list items cut by hand on lines {cuts}"
+
+
+def test_the_tests_page_says_lead_reads_a_list_item_too():
+    page = (KIT / PAGE).read_text(encoding="utf-8")
+    entry = re.search(r"^- `_lead`: in `kit_text\.py`, (.*)$", page, re.M).group(1)
+    assert "list item" in entry and "indented" in entry
+    assert "#930" in entry
+
+
+# --- #930 round 1: `build-ticket` §3 and a glossary entry, read once -----------
+
+# Each shared reader, with the test files that read with it and no copy of it.
+READERS = {
+    "_review": ("test_known_defects", "test_attended_rule"),
+    "_entry": ("test_known_defects", "test_rule_docs"),
+}
+
+
+def test_the_review_step_and_glossary_entry_readers_are_shared_with_no_copy():
+    """The overview's "Reuse, not copies": `build-ticket` §3 and a glossary
+    entry are each read by one helper in kit_text.py, which the files that
+    read them import rather than copy."""
+    import importlib
+
+    assert set(READERS) <= _defined("tests/kit_text.py")
+    for name, users in READERS.items():
+        for user in users:
+            assert name not in _defined(f"tests/{user}.py"), f"{name}: a copy in {user}.py"
+            assert getattr(importlib.import_module(user), name) is getattr(kit_text, name), f"{user}.{name}"
+    assert "_glossary_entry" not in _defined("tests/test_known_defects.py")
+    for user in ("test_known_defects", "test_attended_rule", "test_rule_docs"):
+        source = (KIT / f"tests/{user}.py").read_text(encoding="utf-8")
+        assert "## 3. Review it" not in source, f"{user}.py cuts build-ticket §3 itself"
+        assert '"docs/glossary.md", f"\\n### ' not in source, f"{user}.py cuts a glossary entry itself"
+
+
+def test_review_is_build_ticket_section_3_up_to_section_4():
+    build = (KIT / "skills/build-ticket/SKILL.md").read_text(encoding="utf-8")
+    section = kit_text._review()
+    assert build.split("\n## 3. Review it\n", 1)[1].startswith(section)
+    assert "\n## " not in section
+    assert '\n### "Known defects"\n' in section
+
+
+def test_entry_is_one_glossary_entry_up_to_the_next():
+    bar = kit_text._entry("Bar")
+    assert "**Why it matters to you:**" in bar
+    assert "\n### " not in bar
+    assert kit_text._entry("Known defects") != bar
+
+
+def test_the_tests_page_lists_the_review_step_and_glossary_entry_readers():
+    page = (KIT / PAGE).read_text(encoding="utf-8")
+    helpers = page.split("\n## Helpers\n", 1)[1].split("\n## ", 1)[0]
+    for name in READERS:
+        assert re.search(rf"^- `{name}`: in `kit_text\.py`, \S.*#930", helpers, re.M), name
