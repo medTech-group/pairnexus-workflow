@@ -31,6 +31,11 @@ def _planning() -> str:
     return _between(_read(PANEL), ". The planning review\n", "\n## ")
 
 
+def _after_each_round() -> str:
+    """`review-panel` §3, After each round, up to §4, as written (#931)."""
+    return _between(_read(PANEL), "\n## 3. After each round\n", "\n## 4.")
+
+
 def _review() -> str:
     """`build-ticket` §3, Review it, up to §4, as written (#930)."""
     return _between(_read("skills/build-ticket/SKILL.md"), "\n## 3. Review it\n", "\n## 4.")

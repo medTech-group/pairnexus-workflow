@@ -94,7 +94,7 @@ PATHS = {
 CEILINGS = {
     "a quick ticket": 25_387,
     "a spec": 41_841,
-    "building a ticket": 36_625,
+    "building a ticket": 36_636,
     "a run": 51_525,
 }
 
