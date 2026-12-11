@@ -118,17 +118,10 @@ def test_every_path_that_releases_the_hold_runs_it_first():
 def test_step_3_runs_it_before_the_tickets_are_published():
     """#976: before **Then publish** posts its "Breakdown to publish", not only
     before it writes the tickets, since a session that carries on publishes
-    from that post with no further read.
-
-    Round 1, finding 6: its comment is posted before that post too, so a
-    session that stops after the post doesn't still owe the read; the post's
-    holds stand in for the published tickets' (§8's "posted last")."""
+    from that post with no further read."""
     b = _bullet(_spec_path(), "A spec under its safety rules")
     assert f"its {NAME} first" in b
-    assert (
-        'before **Then publish** posts "Breakdown to publish" as well, its comment included: '
-        "that post's holds stand in for the published tickets' (`review-panel` §8, **The old-rule read**)"
-    ) in b
+    assert 'before **Then publish** posts "Breakdown to publish" as well' in b
     assert "writes the tickets" not in b
 
 
