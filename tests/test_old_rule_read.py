@@ -116,9 +116,36 @@ def test_every_path_that_releases_the_hold_runs_it_first():
 
 
 def test_step_3_runs_it_before_the_tickets_are_published():
+    """#976: before **Then publish** posts its "Breakdown to publish", not only
+    before it writes the tickets, since a session that carries on publishes
+    from that post with no further read."""
     b = _bullet(_spec_path(), "A spec under its safety rules")
     assert f"its {NAME} first" in b
-    assert "before **Then publish**" in b or "before **Then publish** and before" in b
+    assert 'before **Then publish** posts "Breakdown to publish" as well' in b
+    assert "writes the tickets" not in b
+
+
+def test_a_stop_after_the_post_publishes_the_tickets_its_read_holds_held():
+    """#976's case: a read whose finding of the six kinds names ticket T, then
+    a stop after the "Breakdown to publish" post. The read ran before the post,
+    so the post gives T held (`needs-info`, its `## Planning review` "Open:"
+    line), and the session that carries on publishes it as posted, held."""
+    spec = _spec_path()
+    safety = _bullet(spec, "A spec under its safety rules")
+    # The read's finding holds T as any open finding does: needs-info and an "Open:" line.
+    assert f"a finding of the six kinds from its {NAME}, holds tickets as any open finding does" in safety
+    left_open = _bullet(spec, "A finding the planning review left open")
+    assert "`needs-info` in place of `ready-for-agent`" in left_open
+    assert "a `## Planning review` section" in left_open and '"Open:"' in left_open
+    # The read runs before the post, and the post gives T with that section.
+    publish = _bullet(spec, "Then publish")
+    assert 'headed "Breakdown to publish"' in publish
+    assert "It also gives each ticket held back with its `## Planning review` section" in publish
+    assert spec.index(f"running its {NAME} first") < spec.index('headed "Breakdown to publish"')
+    # The session that carries on publishes it as posted, held, with no further read.
+    carry = _bullet(spec, "A session that carries on")
+    assert "publish from it exactly as posted, in the order above, with no further read" in carry
+    assert "each `ready-for-agent` but the ones held back, which get `needs-info` and their section" in publish
 
 
 def test_closing_keeps_the_one_release_and_runs_the_read_first():
@@ -180,4 +207,10 @@ def test_the_flow_names_it_in_a_few_words_outside_sections_1_and_2():
 def test_the_changelog_has_its_note_under_unreleased():
     note = entry("#934")
     assert "Old-rule read" in note
+    assert "tests/test_old_rule_read.py" in note
+
+
+def test_the_changelog_has_976s_note_under_unreleased():
+    note = entry("#976")
+    assert "Old-rule read" in note and "Breakdown to publish" in note
     assert "tests/test_old_rule_read.py" in note

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**A safety-rule spec's "Old-rule read" runs before its "Breakdown to publish" post** (#976). Found by #934's review. `start`'s step 3, **A spec under its safety rules**, ran the read "before **Then publish** writes the tickets", but **Then publish** posts "Breakdown to publish" first, and a session that carries on publishes from that post exactly as posted, with no further read: a ticket a finding of the read names could be published `ready-for-agent`. The read now runs before the post, so the post gives each ticket its findings hold with its `## Planning review` section, and the session that carries on publishes it held. When its "Old-rule read" comment is posted against the post is split out to #979.
+
+- **Unchanged:** when the read runs (`review-panel` §8, **The old-rule read**), what it holds, and the carrying-on row and **Closing an open finding**.
+- **Words read:** a quick ticket and a spec go up by one word: `tests/test_words_read.py`'s ceilings are raised to their exact new counts.
+- **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_old_rule_read.py`.
+
 **The flow's §2 names a spec under its safety rules** (#937). Split out of #899 by its review. Flow §2 item 1 now says, after an edit's one round, that a spec with a "Safety rules this touches:" line gets rounds, an edit's too, until one has no finding of the six kinds, the owner choosing after five (or `run.review_rounds`, if higher), all its tickets waiting till then, pointing to `review-panel` §8. To keep flow §1 and §2 whole in the hook's first flow context without raising `FLOW_BUDGET`, the flow's opening is shorter where `start` already says the same: **Starting** no longer spells out how `start` splits a request into items with a path for each, or what the later messages' reminder asks (`start`'s description and its **Later messages.**), and **Handovers** no longer lists the steps that end with a choice (`start`: "At every step below, the next step is a question with options", and **After a heavy item**).
 
 - **Unchanged:** `FLOW_BUDGET` (8,900) and what §8 says; the room left at a 219-character project path is 15 characters (8 before).
