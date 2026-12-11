@@ -316,3 +316,58 @@ def test_the_tests_page_lists_the_after_each_round_reader():
     page = (KIT / PAGE).read_text(encoding="utf-8")
     helpers = page.split("\n## Helpers\n", 1)[1].split("\n## ", 1)[0]
     assert re.search(r"^- `_after_each_round`: in `kit_text\.py`, \S.*#931", helpers, re.M)
+
+
+# --- #934 round 1: start's Spec path, its bullets and its held-back row, read once ---
+
+SPEC_READERS = ("_spec_path", "_bullet", "_held_back_row")
+
+
+def test_the_spec_path_readers_are_shared_and_the_old_rule_read_test_has_no_copy():
+    """The overview's "Reuse, not copies": `start`'s Spec path, a bullet in it
+    and its carrying-on row for a held-back ticket are each read by one helper
+    in kit_text.py, which tests/test_old_rule_read.py imports rather than
+    copying. The older copies elsewhere are left to the architecture pass."""
+    import test_old_rule_read
+
+    assert set(SPEC_READERS) <= _defined("tests/kit_text.py")
+    defined = _defined("tests/test_old_rule_read.py")
+    for name in SPEC_READERS:
+        assert name not in defined, f"{name}: a copy in test_old_rule_read.py"
+        assert getattr(test_old_rule_read, name) is getattr(kit_text, name), name
+    source = (KIT / "tests/test_old_rule_read.py").read_text(encoding="utf-8")
+    assert '"| A build ticket held back"' not in source, "test_old_rule_read.py finds the row itself"
+
+
+def test_spec_path_is_start_s_spec_steps_2_and_3_flattened():
+    path = kit_text._spec_path()
+    assert "\n" not in path and "  " not in path
+    assert "**A spec under its safety rules**" in path and "**Closing an open finding**" in path
+    assert "**Commit what the session wrote,**" not in path
+
+
+def test_bullet_gives_a_flattened_bullet_up_to_the_next_and_asserts_one():
+    text = "Intro. - **One.** first part - **Two.** second"
+    assert kit_text._bullet(text, "One.") == "** first part"
+    assert kit_text._bullet(text, "Two.") == "** second"
+    for bad in ("no bullet", "- **One.** a - **One.** b"):
+        try:
+            kit_text._bullet(bad, "One.")
+        except AssertionError as e:
+            assert "**One." in str(e)
+        else:
+            raise AssertionError(f"{bad!r}: not exactly one")
+
+
+def test_held_back_row_is_start_s_one_carrying_on_row_for_a_held_back_ticket():
+    row = kit_text._held_back_row()
+    assert row.startswith("| A build ticket held back")
+    assert "\n" not in row
+    assert "Settling a held-back ticket" in row
+
+
+def test_the_tests_page_lists_the_spec_path_readers():
+    page = (KIT / PAGE).read_text(encoding="utf-8")
+    helpers = page.split("\n## Helpers\n", 1)[1].split("\n## ", 1)[0]
+    for name in SPEC_READERS:
+        assert re.search(rf"^- `{name}`: in `kit_text\.py`, \S.*#934", helpers, re.M), name

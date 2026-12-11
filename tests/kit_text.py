@@ -11,6 +11,7 @@ import re
 from conftest import KIT
 
 PANEL = "skills/review-panel/SKILL.md"
+START = "skills/start/SKILL.md"
 
 
 def _read(rel: str) -> str:
@@ -39,6 +40,25 @@ def _after_each_round() -> str:
 def _review() -> str:
     """`build-ticket` §3, Review it, up to §4, as written (#930)."""
     return _between(_read("skills/build-ticket/SKILL.md"), "\n## 3. Review it\n", "\n## 4.")
+
+
+def _spec_path() -> str:
+    """`start`'s Spec path, steps 2 and 3, flattened (#934)."""
+    return _flatten(_between(_read(START), "2. **The spec.**", "\n4. **Commit what the session wrote,**"))
+
+
+def _bullet(text: str, lead: str) -> str:
+    """A flattened text's bullet opening with the bold `lead`, up to the next
+    bullet, asserting exactly one opens with it (#934)."""
+    start = f"- **{lead}"
+    assert text.count(start) == 1, f"one bullet opens with **{lead}"
+    return text.split(start, 1)[1].split(" - **", 1)[0]
+
+
+def _held_back_row() -> str:
+    """`start`'s one "Carrying on" row for a held-back build ticket, as written (#934)."""
+    (row,) = [l for l in _read(START).splitlines() if l.startswith("| A build ticket held back")]
+    return row
 
 
 def _entry(heading: str) -> str:

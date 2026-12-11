@@ -8,9 +8,8 @@ read by heading and bold lead as `tests/test_safety_rule_specs.py` reads them.""
 import re
 
 from changelog_notes import entry
-from kit_text import _between, _flatten, _lead as _lead_in, _planning, _read
+from kit_text import _between, _bullet, _flatten, _held_back_row, _lead as _lead_in, _planning, _read, _spec_path
 
-START = "skills/start/SKILL.md"
 FLOW = "docs/flow.md"
 NAME = '"Old-rule read"'
 POINTER = "(`review-panel` §8, **The old-rule read**)"
@@ -21,20 +20,8 @@ def _read_para() -> str:
     return _flatten(_lead_in(_planning(), "The old-rule read."))
 
 
-def _spec_path() -> str:
-    """`start`'s Spec path, steps 2 and 3, flattened."""
-    return _flatten(_between(_read(START), "2. **The spec.**", "\n4. **Commit what the session wrote,**"))
-
-
-def _bullet(text: str, lead: str) -> str:
-    start = f"- **{lead}"
-    assert text.count(start) == 1, f"one bullet opens with **{lead}"
-    return text.split(start, 1)[1].split(" - **", 1)[0]
-
-
 def _carry_on_row() -> str:
-    (row,) = [l for l in _read(START).splitlines() if l.startswith("| A build ticket held back")]
-    return _flatten(row)
+    return _flatten(_held_back_row())
 
 
 def _release_paths() -> dict[str, str]:
