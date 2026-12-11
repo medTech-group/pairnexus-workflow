@@ -85,6 +85,13 @@ def test_with_no_such_body_no_since_md_is_written_and_the_round_reads_the_whole_
     assert "saved after the edit" in otherwise
 
 
+def test_the_whole_read_is_said_only_of_an_edit_with_no_since_md():
+    """A whole read stated on its own would contradict the round on `since.md` (round 1, #915)."""
+    edit = _edit()
+    assert "write no `since.md`: its round then reads the whole document, as round 1 does" in edit
+    assert "Its round reads the whole document" not in edit
+
+
 def test_with_a_finding_open_no_since_md_is_written():
     """A round on `since.md` reads the rest only against `previous.md`'s findings, and an
     edit's round has none: on its change alone it would close an open finding it never
