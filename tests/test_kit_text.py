@@ -285,3 +285,34 @@ def test_the_tests_page_lists_the_review_step_and_glossary_entry_readers():
     helpers = page.split("\n## Helpers\n", 1)[1].split("\n## ", 1)[0]
     for name in READERS:
         assert re.search(rf"^- `{name}`: in `kit_text\.py`, \S.*#930", helpers, re.M), name
+
+
+# --- #931 round 1: `review-panel` §3, read once --------------------------------
+
+
+def test_the_after_each_round_reader_is_shared_with_no_copy():
+    """The overview's "Reuse, not copies": `review-panel` §3 is read by one
+    helper in kit_text.py, which tests/test_known_defects.py imports rather
+    than cutting the section itself. The older copies elsewhere are left to
+    the architecture pass."""
+    import test_known_defects
+
+    assert "_after_each_round" in _defined("tests/kit_text.py")
+    assert "_after_each_round" not in _defined("tests/test_known_defects.py")
+    assert test_known_defects._after_each_round is kit_text._after_each_round
+    source = (KIT / "tests/test_known_defects.py").read_text(encoding="utf-8")
+    assert "## 3. After each round" not in source, "test_known_defects.py cuts review-panel §3 itself"
+
+
+def test_after_each_round_is_review_panel_section_3_up_to_section_4():
+    panel = (KIT / kit_text.PANEL).read_text(encoding="utf-8")
+    section = kit_text._after_each_round()
+    assert panel.split("\n## 3. After each round\n", 1)[1].startswith(section)
+    assert "\n## " not in section
+    assert "**The fixer.**" in section
+
+
+def test_the_tests_page_lists_the_after_each_round_reader():
+    page = (KIT / PAGE).read_text(encoding="utf-8")
+    helpers = page.split("\n## Helpers\n", 1)[1].split("\n## ", 1)[0]
+    assert re.search(r"^- `_after_each_round`: in `kit_text\.py`, \S.*#931", helpers, re.M)

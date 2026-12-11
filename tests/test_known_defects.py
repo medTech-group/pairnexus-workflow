@@ -10,7 +10,7 @@ import re
 from changelog_notes import entry
 from conftest import git
 from listings import jq_prints
-from kit_text import PANEL, _between, _entry, _flatten, _lead, _read, _review
+from kit_text import _after_each_round, _between, _entry, _flatten, _lead, _read, _review
 from workflow.guard import decide
 from workflow.profile import load
 
@@ -236,7 +236,7 @@ def test_what_never_goes_on_it():
 
 def _fixer_gets() -> str:
     """`review-panel` §3, **The fixer**: its `findings.md` item, the findings the fixer is given."""
-    fixer = _lead(_between(_read(PANEL), "\n## 3. After each round\n", "\n## 4."), "The fixer.**")
+    fixer = _lead(_after_each_round(), "The fixer.**")
     return _flatten(_between(fixer, "`findings.md`:", "`moved.md`:"))
 
 
