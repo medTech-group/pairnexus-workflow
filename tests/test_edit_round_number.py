@@ -1,8 +1,8 @@
 """#960: a round on a spec published with no spec record takes its number from the
-round lines `review-panel` §8 **The count across sessions** keeps on GitHub, not 1.
+`started` lines `review-panel` §8 **The count across sessions** keeps on GitHub, not 1.
 
 Example: `run.review_rounds` is 3. Session A runs draft rounds 1 to 3 and posts
-their round lines on the item's issue; its `/tmp` is lost. Session B publishes
+their `started` lines on the item's issue; its `/tmp` is lost. Session B publishes
 the spec with no record. Session C edits the spec: its one round's record says
 round 4, not round 1. Read as a text contract on §8 **An edit after
 publishing**, by bold lead with `tests/kit_text.py`'s helpers."""
@@ -22,15 +22,20 @@ def test_an_edit_s_round_still_follows_the_spec_s_last_record():
     assert "the next round number after the spec's last record" in _edit()
 
 
-def test_with_no_record_the_number_comes_from_the_highest_round_line():
+def test_with_no_record_the_number_comes_from_the_highest_started_line():
     edit = _edit()
     # When the spec's issue has no spec record, the record can't give the number.
     assert "no spec record on the spec's issue" in edit
-    # The round lines do: the highest one, where the draft's lines went.
-    assert "the highest round line on the item's issue" in edit
+    # The `started` lines do: the highest one, where the draft's lines went.
+    assert "the highest `started` line on the item's issue" in edit
     assert "for a map's Destination item, the map's comments naming it" in edit
     # Counted as §8's count across sessions counts: write access, no gaps.
     assert f"counted as {COUNT} says" in edit
+
+
+def test_section_8_names_the_lines_by_one_name():
+    """§8 calls the line a round is counted from its `started` line, never a "round line"."""
+    assert "round line" not in _flatten(_planning())
 
 
 def test_the_round_on_lost_findings_is_numbered_the_same_way():
@@ -40,6 +45,6 @@ def test_the_round_on_lost_findings_is_numbered_the_same_way():
 
 def test_changelog_note_under_unreleased():
     note = _flatten(entry("#960", since_0110()))
-    assert "highest round line" in note
+    assert "highest `started` line" in note
     assert "`VERSION` is unchanged" in note
     assert "tests/test_edit_round_number.py" in note
