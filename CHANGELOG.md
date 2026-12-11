@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**A round on a spec published with no record goes on from the draft's rounds** (#960). Found by #914's review. A spec published with no spec record on its issue (its count wasn't found, or the last round's copy of `spec.md` was lost) gave an edit's round "the next round number after the spec's last record", so it recorded round 1, though the `started` lines on the item's issue showed rounds 1 to 3. Now, with no spec record on the spec's issue, an edit's round, and the one round on lost findings, takes the next number after the highest round a `started` line or other post on the item's issue names (for a map's Destination item, the map's comments naming it), counted as `review-panel` §8, **The count across sessions**, says.
+
+- **Unchanged:** a spec with a spec record numbers the round after its last record, and an edit still gets its one round outside the limit.
+- **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_edit_round_number.py`.
+
 **"Known defects" no longer says a security finding the change adds is fixed whatever its mark** (#931). Split out of #901's pull request #926 by its review. `build-ticket` §3's **What never goes on it** said a finding with `security: change` is fixed in the pull request "whatever their marks", but `review-panel` §3 gives the fixer only such a finding marked blocks or a ticket to fix it: one marked a note is answered with its reason in the findings table. It now says that one marked blocks or a ticket to fix it is fixed in the pull request, and that no `security: main` or `security: change` finding is ever listed on "Known defects", whatever its mark.
 
 - **Unchanged:** what the fixer is given, and what goes on "Known defects".
