@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**A round on a spec published with no record goes on from the draft's rounds** (#960). Found by #914's review. A spec published with no spec record on its issue (its count wasn't found, or the last round's copy of `spec.md` was lost) gave an edit's round "the next round number after the spec's last record", so it recorded round 1, though the `started` lines on the item's issue showed rounds 1 to 3. Now, with no spec record on the spec's issue, an edit's round, and the one round on lost findings, takes the next number after the highest `started` line on the item's issue (for a map's Destination item, the map's comments naming it), counted as `review-panel` §8, **The count across sessions**, says.
+**A round on a spec published with no record goes on from the draft's rounds** (#960). Found by #914's review. A spec published with no spec record on its issue (its count wasn't found, or the last round's copy of `spec.md` was lost) gave an edit's round "the next round number after the spec's last record", so it recorded round 1, though the `started` lines on the item's issue showed rounds 1 to 3. Now, with no spec record on the spec's issue, an edit's round, and the one round on lost findings, takes the next number after the highest round a `started` line or other post on the item's issue names (for a map's Destination item, the map's comments naming it), counted as `review-panel` §8, **The count across sessions**, says.
 
 - **Unchanged:** a spec with a spec record numbers the round after its last record, and an edit still gets its one round outside the limit.
 - **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_edit_round_number.py`.
