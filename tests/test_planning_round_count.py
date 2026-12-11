@@ -327,8 +327,12 @@ def test_merge_check_s_no_review_on_a_planning_pull_request_follows_its_lines():
     # The case still refused: a round past the limit, or with the count not found.
     assert "at the limit, or when the count can't be found, it gets none" in row
     assert "the owner merges it on the lines" in row
+    # Step 3 gives each reason's `fix` as it is, and `no_review`'s says "Review it now":
+    # at the limit, the row says what is said in its place.
+    assert "offer no review, and in place of `no_review`'s fix, say the owner merges it on the lines" in row
     note = _flatten(entry("#914", since_0110()))
     assert "`merge-check` never gives an opened planning pull request with no review record the light review" in note
+    assert "with none at the limit or when the count can't be found: the owner then merges it on the lines" in note
 
 
 # --- the guided start's Spec step says the same ---------------------------------
