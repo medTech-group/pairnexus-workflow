@@ -184,9 +184,10 @@ def test_an_edit_after_publishing_gets_one_round():
     assert "named in a comment on the spec's issue" in edit
     # Still unreviewed until that round is recorded.
     assert "reads as unreviewed until that round is recorded" in edit
-    # Its round reads the whole document: it is given no `since.md`.
+    # Its round reads the whole document unless a body a round read is at hand (#915:
+    # then it gets `since.md` against that body, `tests/test_edit_since_md.py`).
     assert "Its round reads the whole document" in edit
-    assert "`since.md`" not in edit
+    assert "`since.md` only against a body a round read" in edit
     since = _since_input()
     assert "For an edit after publishing (**An edit after publishing**)" in since
     assert "the round reads the whole document, as round 1 does" in since

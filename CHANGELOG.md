@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**An edit's planning round reads only the edit, against a body a round read** (#915). Split out of #897 by its review. #897 gave an edit after publishing one round, reading the whole document, since no safe body to compare the edit with was at hand. Now, before the edit is saved, the session saves the spec's body as GitHub returns it and checks its hash against the `body=` of the spec's last round record (its latest spec record from an account with write access whose reviewers aren't `checker` alone). When they match, the round gets `since.md` against that body, and reads the edit and what it cites. When they don't (the owner edited the spec on GitHub, fixes were made after the last round, the body was saved after the edit, or there is no such record), no `since.md` is written and the round reads the whole document, as round 1 does. The guided start's three edit places (**Edit the spec first**, **Add to an existing issue** and a spec edited when changing course) say to save the body before the edit is saved (`review-panel` §8, **An edit after publishing**).
+
+- **Unchanged:** the edit's one round, its number, its record and what it holds; no second round follows it.
+- **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_edit_since_md.py`, `tests/test_planning_rounds.py`.
+
 **A round on a spec published with no record goes on from the draft's rounds** (#960). Found by #914's review. A spec published with no spec record on its issue (its count wasn't found, or the last round's copy of `spec.md` was lost) gave an edit's round "the next round number after the spec's last record", so it recorded round 1, though the `started` lines on the item's issue showed rounds 1 to 3. Now, with no spec record on the spec's issue, an edit's round, and the one round on lost findings, takes the next number after the highest round a `started` line or other post on the item's issue names (for a map's Destination item, the map's comments naming it), counted as `review-panel` §8, **The count across sessions**, says.
 
 - **Unchanged:** a spec with a spec record numbers the round after its last record, and an edit still gets its one round outside the limit.
