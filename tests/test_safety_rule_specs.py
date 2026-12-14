@@ -443,12 +443,26 @@ def test_938_a_rule_first_named_in_the_choice_s_own_round_keeps_the_hold():
     # choice's round. The question is never asked after such a round: the next round runs,
     # so a published spec never carries a choice after one.
     never = "never after a round that first names a rule"
-    assert f"asked again after each further round that isn't clean, but {never}: the next round runs." in r
+    assert f"It is {never.replace('never after', 'never asked after')}: the next round runs." in r
     two = _bullet(_spec_path(), "Safety rules this touches.")
     assert f"the owner chooses after five (or `run.review_rounds`, when higher), {never}:" in two
     # The case it lets through: after five rounds that weren't clean, the question is asked.
     assert "after five rounds (or `run.review_rounds`, when that is higher) that weren't clean, the session asks the owner one question" in r
     assert "**Another round**, **Publish with what is open** or **Stop**, one question on its own, its answer posted" in two
+
+
+def test_938_the_question_is_never_asked_after_a_round_that_first_names_a_rule_the_first_ask_included():
+    # Pass 2, finding 2: "asked again after each further round that isn't clean, but never
+    # after a round that first names a rule" limits only the repeat asks, so the first ask,
+    # after a fifth round that first names a rule, still happened. The exception is a
+    # sentence of its own, covering every ask.
+    r = _lead("Rounds:")
+    # The case it still refuses: any ask, the first included, after such a round.
+    assert "It is never asked after a round that first names a rule: the next round runs." in r
+    assert "but never after a round that first names a rule" not in r
+    # The case it lets through: after five rounds that weren't clean, and after each further one.
+    assert "after five rounds (or `run.review_rounds`, when that is higher) that weren't clean, the session asks the owner one question" in r
+    assert "asked again after each further round that isn't clean." in r
 
 
 def test_938_open_findings_waits_on_the_owner_s_choice_only_while_it_counts():
