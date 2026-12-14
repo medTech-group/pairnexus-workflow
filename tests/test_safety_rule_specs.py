@@ -307,7 +307,7 @@ def test_938_closing_and_settling_release_a_ticket_only_with_no_open_line_in_eit
 def test_938_the_owner_s_choice_is_posted_and_read_before_another_round_is_offered():
     r = _lead("Rounds:")
     assert (
-        "Each answer is posted at once with the agents' marker, as `Planning round <n>: the owner chose <choice>`, `<n>` the round "
+        "Each answer is posted with the agents' marker, as `Planning round <n>: the owner chose <choice>`, `<n>` the round "
         "it follows, where that round's result line goes (after an edit, on the spec's issue;"
     ) in r
     assert "with write access, and any round numbered after it, before offering another round" in r
@@ -325,8 +325,8 @@ def test_938_the_owner_s_choice_is_posted_and_read_before_another_round_is_offer
 def test_938_planning():
     WRITER = "with the agents' marker by an account with write access"
     r = _lead("Rounds:")
-    assert "Each answer is posted at once with the agents' marker, as `Planning round <n>" in r
-    assert "a session that carries on reads it, counting only one with that marker from an account with write access," in r
+    assert "Each answer is posted with the agents' marker, as `Planning round <n>" in r
+    assert "A session that carries on reads it, counting only one with that marker from an account with write access," in r
     b = _bullet(_spec_path(), "A spec under its safety rules")
     assert f"(its line posted {WRITER}, with no round numbered after it: §8, **Rounds**)" in b
     c = _bullet(_spec_path(), "Closing an open finding")
@@ -343,6 +343,18 @@ def test_938_a_draft_s_publish_with_what_is_open_goes_on_the_spec_s_issue_too():
     ) in r
     c = _bullet(_spec_path(), "Closing an open finding")
     assert "A session that finds it reads the spec's issue first" in c
+
+
+def test_938_publish_with_what_is_open_is_posted_once_the_last_round_s_findings_are_listed():
+    # A session that finds the choice posted finishes the release from "Open findings", so
+    # the choice goes up only once the last round's open findings are there.
+    r = _lead("Rounds:")
+    assert "Each answer is posted at once" not in r
+    assert (
+        "It is posted at once, but **Publish with what is open** only once that round's open findings, "
+        "with the one read's, are in the spec's \"Open findings\" comment (after an edit, with the edited "
+        "body saved). A session that carries on reads it"
+    ) in r
 
 
 def test_938_each_path_has_one_release_and_none_points_back():
