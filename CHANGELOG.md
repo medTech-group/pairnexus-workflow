@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**A safety-rule spec's "Old-rule read" comment goes up before its "Breakdown to publish" post** (#979). Split out of #976 by its review. #976 ran the read before `start`'s **Then publish** posts "Breakdown to publish", but left open when the read's own "Old-rule read" comment goes up against that post: `review-panel` §8, **The old-rule read**, said only that it is posted last, once the published tickets its findings hold are held, and at publishing they are published after the post. A session that stopped after the post and before the comment left the spec owing a read that no path at publishing runs. Now `start`'s step 3, **A spec under its safety rules**, says the comment is posted before that post, never after it, and §8 says the same where it says when the comment is posted: at publishing, once each of the read's findings of the six kinds is in "Open findings", before the post. A stop after the comment leaves each finding to hold its tickets in the post the next session makes; a stop after the post leaves no read owed, and the session that carries on publishes the tickets held, as posted.
+
+- **Unchanged:** when the read runs, what it holds, and the carrying-on row and **Closing an open finding**, where the comment is still posted last, once the published tickets its findings hold are held.
+- **Words read:** a quick ticket goes up by 13 words, a spec by 76 and building a ticket by 63: `tests/test_words_read.py`'s ceilings are raised to their exact new counts.
+- **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_old_rule_read.py`.
+
 **A safety-rule spec's "Old-rule read" runs before its "Breakdown to publish" post** (#976). Found by #934's review. `start`'s step 3, **A spec under its safety rules**, ran the read "before **Then publish** writes the tickets", but **Then publish** posts "Breakdown to publish" first, and a session that carries on publishes from that post exactly as posted, with no further read: a ticket a finding of the read names could be published `ready-for-agent`. The read now runs before the post, so the post gives each ticket its findings hold with its `## Planning review` section, and the session that carries on publishes it held. When its "Old-rule read" comment is posted against the post is split out to #979.
 
 - **Unchanged:** when the read runs (`review-panel` §8, **The old-rule read**), what it holds, and the carrying-on row and **Closing an open finding**.

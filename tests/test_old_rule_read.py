@@ -123,6 +123,87 @@ def test_step_3_runs_it_before_the_tickets_are_published():
     assert f"its {NAME} first" in b
     assert 'before **Then publish** posts "Breakdown to publish" as well' in b
     assert "writes the tickets" not in b
+    # #979: and its comment goes up before that post, in those words.
+    assert COMMENT_FIRST_START in _flatten(b)
+
+
+# --- #979: when the read's comment goes up against the "Breakdown to publish" post ---
+
+COMMENT_FIRST_START = (
+    f'with the read\'s {NAME} comment posted before that post, never after it {POINTER}'
+)
+COMMENT_FIRST_8 = (
+    f"At publishing (`start`'s step 3), it is posted instead before **Then publish** posts "
+    '"Breakdown to publish", once each such finding is in "Open findings"'
+)
+
+
+def test_step_3_says_outright_the_comment_goes_up_before_the_post():
+    """#979: the comment's place against the post, said in so many words, not
+    read from where the bullets sit."""
+    b = _flatten(_bullet(_spec_path(), "A spec under its safety rules"))
+    assert (
+        f'running its {NAME} first where the spec owes one, and before **Then publish** posts '
+        f'"Breakdown to publish" as well, {COMMENT_FIRST_START};'
+    ) in b
+    # Round 1's wording of #976, found ambiguous, is gone.
+    assert "stand in for the published tickets" not in b
+    assert "its comment included" not in b
+
+
+def test_section_8_says_the_same_where_it_says_when_the_comment_is_posted():
+    o = _read_para()
+    last = f'The {NAME} comment is posted last, once each such finding is in "Open findings"'
+    assert last in o and COMMENT_FIRST_8 in o
+    # Right after the sentence that says when it is posted, so the two are read together.
+    after = o[o.index(last):]
+    (posted_last, at_publishing) = re.split(r"(?<=\.)\s+", after)[:2]
+    assert posted_last.startswith(last)
+    assert at_publishing.startswith(COMMENT_FIRST_8)
+    # Neither says the comment goes up after the post.
+    for text in (o, _flatten(_bullet(_spec_path(), "A spec under its safety rules"))):
+        assert 'after **Then publish** posts' not in text
+        assert 'after the "Breakdown to publish"' not in text
+
+
+def test_979_a_stop_after_the_post_owes_no_read_and_publishes_t_held():
+    """#979's first case: the read's finding of the six kinds names ticket T,
+    then a stop after the "Breakdown to publish" post. The comment went up
+    before the post, so the spec no longer owes the read, and the session that
+    carries on publishes T held, as posted, with no further read."""
+    o = _read_para()
+    # The comment is already there, so the spec owes no read.
+    assert f"A spec owes it while the project has fewer than three spec issues with an {NAME} comment and it has none" in o
+    assert (
+        "a stop after the post leaves no read owed, the session that carries on publishing them held, as posted"
+    ) in o
+    # The post holds T: the finding is in "Open findings" before it, and holds its tickets there.
+    spec = _spec_path()
+    assert f"a finding of the six kinds from its {NAME}, holds tickets as any open finding does" in _bullet(
+        spec, "A spec under its safety rules"
+    )
+    assert "It also gives each ticket held back with its `## Planning review` section" in _bullet(spec, "Then publish")
+    assert "publish from it exactly as posted, in the order above, with no further read" in _bullet(
+        spec, "A session that carries on"
+    )
+
+
+def test_979_a_stop_between_the_comment_and_the_post_holds_t_in_the_next_post():
+    """#979's second case: a stop after the "Old-rule read" comment and before
+    the post. The next session drafts the breakdown again, and the read's
+    finding, in "Open findings", holds T in the post it makes."""
+    o = _read_para()
+    assert (
+        "a stop after the comment leaves each finding to hold its tickets in the post the next session makes"
+    ) in o
+    spec = _spec_path()
+    # With no "Breakdown to publish" post, the next session drafts the breakdown again.
+    carry = _bullet(spec, "A session that carries on")
+    assert 'With a "Breakdown to publish" post and no "Breakdown published" comment after it' in carry
+    assert "show it and ask **Agree these**" in carry
+    # A finding in "Open findings" holds the tickets it names at publishing.
+    left_open = _bullet(spec, "A finding the planning review left open")
+    assert "(the spec's \"Open findings\" comment, step 2) holds only the build tickets it names" in left_open
 
 
 def test_a_stop_after_the_post_publishes_the_tickets_its_read_holds_held():
@@ -212,5 +293,11 @@ def test_the_changelog_has_its_note_under_unreleased():
 
 def test_the_changelog_has_976s_note_under_unreleased():
     note = entry("#976")
+    assert "Old-rule read" in note and "Breakdown to publish" in note
+    assert "tests/test_old_rule_read.py" in note
+
+
+def test_the_changelog_has_979s_note_under_unreleased():
+    note = entry("#979")
     assert "Old-rule read" in note and "Breakdown to publish" in note
     assert "tests/test_old_rule_read.py" in note
