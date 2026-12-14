@@ -69,14 +69,38 @@ def test_one_place_says_when_it_runs():
     o = _read_para()
     assert "once the spec is published" in o
     assert "after a round on its current body has no finding of the six kinds" in o
-    # #938: the owner's **Publish with what is open** releases the hold too, so the read runs first.
-    assert "or the owner has chosen **Publish with what is open**, and before its safety hold is released" in o
+    # #938: the owner's **Publish with what is open** releases the hold too, so the read runs first;
+    # #984: only when that choice counts, which `start` step 3 says.
+    assert (
+        'or the owner\'s **Publish with what is open** counts (`start`, "Spec", step 3), '
+        "and before its safety hold is released"
+    ) in o
     # Every other place points there, and none says the timing again.
     for where, text in _release_paths().items():
         assert POINTER in text, where
         for s in _sentences_naming_it(text):
             assert "once the spec is published" not in s, where
             assert "after the round with no finding" not in s, where
+
+
+def test_it_gives_no_other_condition_for_the_owners_choice():
+    """#984: when the owner's **Publish with what is open** counts is written once,
+    in `start` step 3, **A spec under its safety rules**. §8 points there, as
+    **Rounds** and **Open findings** do, and never runs the read on a choice that
+    doesn't count, nor says when one counts in words of its own."""
+    o = _read_para()
+    choice = "**Publish with what is open**"
+    assert o.count(choice) == 1
+    s = next(s for s in re.split(r"(?<=[.;])\s+", o) if choice in s)
+    assert s.startswith("It runs once the spec is published")
+    assert f'the owner\'s {choice} counts (`start`, "Spec", step 3)' in s
+    assert "has chosen" not in s
+    # step 3's condition, in none of its words.
+    for words in ("agents' marker", "write access", "numbered", "first named", "posted", "follows"):
+        assert words not in s, words
+    # step 3 says it, where §8 points.
+    step_3 = _bullet(_spec_path(), "A spec under its safety rules")
+    assert "That choice counts only when posted with the agents' marker by an account with write access" in step_3
 
 
 def test_one_name_for_the_body_it_read():
@@ -302,3 +326,10 @@ def test_the_changelog_has_979s_note_under_unreleased():
     note = entry("#979")
     assert "Old-rule read" in note and "Breakdown to publish" in note
     assert "tests/test_old_rule_read.py" in note
+
+
+def test_the_changelog_has_984s_note_under_unreleased():
+    note = entry("#984")
+    assert "Old-rule read" in note and "Publish with what is open" in note
+    assert "tests/test_old_rule_read.py" in note
+    assert "tests/test_words_read.py" in note
