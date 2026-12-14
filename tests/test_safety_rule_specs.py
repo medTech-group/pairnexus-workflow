@@ -284,9 +284,11 @@ def test_938_after_publish_with_what_is_open_each_open_finding_holds_every_ticke
     b = _bullet(_spec_path(), "A spec under its safety rules")
     assert (
         "When that round is recorded (with the one read's record, where there is one), or once the owner "
-        "has chosen **Publish with what is open** (its line posted with the agents' marker by an account with "
-        "write access, with no round numbered after it: "
-        "§8, **Rounds**), take that line out of each ticket"
+        "has chosen **Publish with what is open**, take that line out of each ticket"
+    ) in b
+    assert (
+        "That choice counts only when posted with the agents' marker by an account with write access, "
+        "with no round numbered after it (§8, **Rounds**)."
     ) in b
     assert (
         'After that choice, each ticket gets in its place an "Open:" line for each open finding, whatever '
@@ -328,7 +330,7 @@ def test_938_planning():
     assert "Each answer is posted with the agents' marker, as `Planning round <n>" in r
     assert "A session that carries on reads it, counting only one with that marker from an account with write access," in r
     b = _bullet(_spec_path(), "A spec under its safety rules")
-    assert f"(its line posted {WRITER}, with no round numbered after it: §8, **Rounds**)" in b
+    assert f"That choice counts only when posted {WRITER}, with no round numbered after it (§8, **Rounds**)." in b
     c = _bullet(_spec_path(), "Closing an open finding")
     assert f"with that choice posted {WRITER}, and no round numbered after it, it finishes that release" in c
 
@@ -380,14 +382,16 @@ def test_938_each_path_has_one_release_and_none_points_back():
 
 
 def test_938_the_owner_s_choice_gets_sentences_of_its_own():
-    # CONTRIBUTING.md "Writing": short sentences. Round 1 found one of 108 words in step 3.
+    # CONTRIBUTING.md "Writing": short sentences. Round 1 found one of 108 words in step 3,
+    # and an 80-word sentence in §8 too long; round 2, the release sentence back at 91.
     b = _bullet(_spec_path(), "A spec under its safety rules")
     o = _lead("Open findings.")
-    assert '(`review-panel` §8, **The old-rule read**). After that choice, each ticket gets' in b
+    assert "(`review-panel` §8, **The old-rule read**). That choice counts only when posted" in b
+    assert "(§8, **Rounds**). After that choice, each ticket gets" in b
     assert "counting as one. After the owner's **Publish with what is open**, they wait until" in o
     for text in (b, o):
         for s in re.split(r"(?<=[.])\s+(?=[A-Z*\"`])", text):
-            assert len(s.split()) <= 100, s
+            assert len(s.split()) <= 75, s
 
 
 def test_938_the_changelog_has_its_note_under_unreleased():
