@@ -438,6 +438,17 @@ def test_938_a_rule_first_named_in_the_choice_s_own_round_keeps_the_hold():
     ) in r
     # The condition is written once, in step 3.
     assert "first named in or after" not in r
+    # Pass 1: a draft's result lines, which carry the rules each round named, stay on the
+    # item's issue, so a session reading the spec's issue can't tell a rule first named in the
+    # choice's round. The question is never asked after such a round: the next round runs,
+    # so a published spec never carries a choice after one.
+    never = "never after a round that first names a rule"
+    assert f"asked again after each further round that isn't clean, but {never}: the next round runs." in r
+    two = _bullet(_spec_path(), "Safety rules this touches.")
+    assert f"the owner chooses after five (or `run.review_rounds`, when higher), {never}:" in two
+    # The case it lets through: after five rounds that weren't clean, the question is asked.
+    assert "after five rounds (or `run.review_rounds`, when that is higher) that weren't clean, the session asks the owner one question" in r
+    assert "**Another round**, **Publish with what is open** or **Stop**, one question on its own, its answer posted" in two
 
 
 def test_938_open_findings_waits_on_the_owner_s_choice_only_while_it_counts():
