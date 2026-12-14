@@ -87,7 +87,7 @@ def test_start_says_how_a_finding_is_closed():
     assert "closed by an edit to the spec that fixes it, once the edit's one round confirms it" in b
     assert "When the question is the owner's, their answer comes first" in b and "the edit follows it" in b
     assert 'take its "Open:" line out' in b
-    assert 'no "Open:" line left gets `ready-for-agent` in place of `needs-info`' in b
+    assert 'no "Open:" line left in either section (`## Breakdown check` or `## Planning review`) gets `ready-for-agent` in place of `needs-info`' in b
     assert 'Edit the "Open findings" comment to match' in b
     # Offered where "Settling a held-back ticket" is offered today.
     (row,) = [l for l in _read(START).splitlines() if l.startswith("| A build ticket held back")]
