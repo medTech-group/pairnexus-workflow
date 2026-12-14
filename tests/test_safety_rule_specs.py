@@ -308,7 +308,7 @@ def test_938_the_owner_s_choice_is_posted_and_read_before_another_round_is_offer
     r = _lead("Rounds:")
     assert (
         "Each answer is posted at once with the agents' marker, as `Planning round <n>: the owner chose <choice>`, `<n>` the round "
-        "it follows, where that round's result line goes (after an edit, on the spec's issue)"
+        "it follows, where that round's result line goes (after an edit, on the spec's issue;"
     ) in r
     assert "with write access, and any round numbered after it, before offering another round" in r
     two = _bullet(_spec_path(), "Safety rules this touches.")
@@ -331,6 +331,18 @@ def test_938_planning():
     assert f"(its line posted {WRITER}, with no round numbered after it: §8, **Rounds**)" in b
     c = _bullet(_spec_path(), "Closing an open finding")
     assert f"with that choice posted {WRITER}, and no round numbered after it, it finishes that release" in c
+
+
+def test_938_a_draft_s_publish_with_what_is_open_goes_on_the_spec_s_issue_too():
+    # A draft's result lines go on the item's issue, but the session that carries on
+    # after publishing reads the spec's issue (Closing, the carrying-on row).
+    r = _lead("Rounds:")
+    assert (
+        "where that round's result line goes (after an edit, on the spec's issue; a draft's "
+        "**Publish with what is open** on the spec's issue too, once it's published)"
+    ) in r
+    c = _bullet(_spec_path(), "Closing an open finding")
+    assert "A session that finds it reads the spec's issue first" in c
 
 
 def test_938_each_path_has_one_release_and_none_points_back():
