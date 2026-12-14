@@ -117,12 +117,22 @@ def test_a_session_that_can_t_find_the_count_runs_no_round_past_the_limit():
     assert "the count wasn't found" in cant
 
 
-def test_a_spec_under_its_safety_rules_asks_the_owner_when_its_count_is_lost():
-    """Such a spec has no limit to reach (**Rounds**): with its count lost, the owner's
-    question after five rounds comes before any further round, never a round unasked."""
+def test_a_spec_under_its_safety_rules_with_its_count_lost_goes_on_as_rounds_says_after_five():
+    """Such a spec has no limit to reach (**Rounds**): with its count lost, it goes on as
+    after five rounds. #938, pass 2, finding 1: it asked the owner before any further
+    round, even after a round that first names a rule, where **Rounds** runs the next
+    round so a published spec never carries a choice after one. It now points to
+    **Rounds**, which says when the question is asked."""
     cant = _count().split("When it can't find the count", 1)[1]
-    assert "**A spec under its safety rules**" in cant or "a spec under its safety rules" in cant
-    assert "**Another round**" in cant and "**Publish with what is open**" in cant and "**Stop**" in cant
+    assert "**A spec under its safety rules**" in cant
+    assert "it posts no such line, and goes on as **Rounds** says after five rounds" in cant
+    # The case it still refuses: an ask after a round that first names a rule.
+    assert "before any further round asks the owner" not in cant
+    rounds = _lead("Rounds:")
+    assert "It is never asked after a round that first names a rule: the next round runs." in rounds
+    # The case it lets through: the question after a round that isn't clean.
+    assert "that weren't clean, the session asks the owner one question" in rounds
+    assert "asked again after each further round that isn't clean." in rounds
 
 
 def test_the_one_round_under_the_new_rule_posts_its_line_and_none_follows():
@@ -378,6 +388,14 @@ def test_start_s_spec_step_runs_no_round_when_the_count_can_t_be_found():
     assert "can't find the count" in review
     assert "runs no round" in review
     assert "as after a last round" in review
+
+
+def test_start_s_spec_step_points_a_safety_rule_spec_with_its_count_lost_to_section_8():
+    """#938, pass 2, finding 1: "(a spec under its safety rules asks the owner first)"
+    asked even after a round that first names a rule. It points to §8 instead."""
+    review = _start_review()
+    assert "(a spec under its safety rules excepted: §8, **The count across sessions**)" in review
+    assert "asks the owner first" not in review
 
 
 def test_start_s_spec_step_counts_its_pull_request_s_rounds():

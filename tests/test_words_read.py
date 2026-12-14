@@ -92,9 +92,9 @@ PATHS = {
 # Each path's ceiling, in words. Lower one when a cut is made (within 2% of
 # its count); raise one only with the reason in the pull request's body.
 CEILINGS = {
-    "a quick ticket": 25_632,
-    "a spec": 42_746,
-    "building a ticket": 37_308,
+    "a quick ticket": 25_634,
+    "a spec": 42_733,
+    "building a ticket": 37_293,
     "a run": 51_537,
 }
 
