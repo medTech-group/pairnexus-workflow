@@ -454,6 +454,15 @@ def test_the_changelog_notes_it_under_unreleased():
     assert "tests/test_planning_round_count.py" in note
 
 
+def test_the_changelog_sends_a_safety_rule_spec_with_its_count_lost_to_rounds():
+    """#938, pass 3, finding 1: the note said a spec under its safety rules with its
+    count not found "asks the owner first", even after a round that first names a
+    rule. It says what §8 says now."""
+    note = _flatten(entry("#914", since_0110()))
+    assert "a spec under its safety rules goes on as **Rounds** says after five rounds" in note
+    assert "asks the owner first" not in note
+
+
 def test_the_changelog_says_when_the_one_round_on_lost_findings_closes_it():
     """The note said the round's record closes the finding, clean or not: tickets
     released before the one read after it, or before the safety rules' hold when
