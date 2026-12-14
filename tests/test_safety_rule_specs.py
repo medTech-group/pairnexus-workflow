@@ -134,7 +134,8 @@ def test_section_8_says_all_its_tickets_wait():
     o = _lead("Open findings.")
     assert "every build ticket of a spec under its safety rules waits" in o
     assert "until a round on its current body has no finding of the six kinds" in o
-    assert "After the owner's **Publish with what is open**, they wait until each open finding is closed" in o
+    assert "After the owner's **Publish with what is open**, while it counts" in o
+    assert "they wait until each open finding is closed" in o
 
 
 def test_start_holds_all_its_tickets_and_says_how_they_are_released():
@@ -376,8 +377,8 @@ def test_938_each_path_has_one_release_and_none_points_back():
     assert c.count("as **A spec under its safety rules** says") == 2  # the edit's rounds, the hold's line
     # §8 gives both waits and points to start for the releases.
     assert (
-        "After the owner's **Publish with what is open**, they wait until each open finding is closed, as "
-        "any open finding is (`start`, \"Spec\", step 3, **A spec under its safety rules**)"
+        "After the owner's **Publish with what is open**, while it counts (`start`, \"Spec\", step 3, "
+        "**A spec under its safety rules**), they wait until each open finding is closed, as any open finding is"
     ) in o
     # **Stop** keeps its own release.
     assert "**Stop**" in b and "stay held until a later round" in b
@@ -390,7 +391,7 @@ def test_938_the_owner_s_choice_gets_sentences_of_its_own():
     o = _lead("Open findings.")
     assert "(`review-panel` §8, **The old-rule read**). That choice counts only when posted" in b
     assert "(§8, **Rounds**). After that choice, each ticket gets" in b
-    assert "counting as one. After the owner's **Publish with what is open**, they wait until" in o
+    assert "counting as one. After the owner's **Publish with what is open**, while it counts" in o
     for text in (b, o):
         for s in re.split(r"(?<=[.])\s+(?=[A-Z*\"`])", text):
             assert len(s.split()) <= 75, s
@@ -437,6 +438,22 @@ def test_938_a_rule_first_named_in_the_choice_s_own_round_keeps_the_hold():
     ) in r
     # The condition is written once, in step 3.
     assert "first named in or after" not in r
+
+
+def test_938_open_findings_waits_on_the_owner_s_choice_only_while_it_counts():
+    # Round 3, finding 7: after the owner's **Publish with what is open**, a rule the breakdown
+    # check first names keeps the hold (step 3), so §8 **Open findings** gives the open
+    # findings' wait only while the choice counts, pointing to step 3 for when it does.
+    o = _lead("Open findings.")
+    # The case it lets through: a choice that counts, each open finding then holding.
+    assert (
+        "After the owner's **Publish with what is open**, while it counts (`start`, \"Spec\", step 3, "
+        "**A spec under its safety rules**), they wait until each open finding is closed, as any open finding is."
+    ) in o
+    # The case it still refuses: a choice that doesn't count leaves the safety hold's wait.
+    assert "After the owner's **Publish with what is open**, they wait until" not in o
+    assert "until a round on its current body has no finding of the six kinds" in o
+    assert "with no round numbered" not in o and "first named in or after" not in o
 
 
 def test_938_the_changelog_has_its_note_under_unreleased():
