@@ -69,7 +69,8 @@ def test_one_place_says_when_it_runs():
     o = _read_para()
     assert "once the spec is published" in o
     assert "after a round on its current body has no finding of the six kinds" in o
-    assert "before its safety hold is released" in o
+    # #938: the owner's **Publish with what is open** releases the hold too, so the read runs first.
+    assert "or the owner has chosen **Publish with what is open**, and before its safety hold is released" in o
     # Every other place points there, and none says the timing again.
     for where, text in _release_paths().items():
         assert POINTER in text, where
@@ -229,12 +230,12 @@ def test_a_stop_after_the_post_publishes_the_tickets_its_read_holds_held():
     assert "each `ready-for-agent` but the ones held back, which get `needs-info` and their section" in publish
 
 
-def test_closing_keeps_the_one_release_and_runs_the_read_first():
+def test_closing_keeps_the_hold_s_releases_and_runs_the_read_first():
     c = _bullet(_spec_path(), "Closing an open finding")
-    # #899's release, word for word, then the read first.
+    # The hold's two releases (#938: a round, or the owner's choice), then the read first.
     assert (
         "It is released only as **A spec under its safety rules** says, by the next round on the spec's "
-        "current body that has no finding of the six kinds, after **Publish with what is open** as well"
+        "current body that has no finding of the six kinds or the owner's **Publish with what is open**"
     ) in c
     assert f"its {NAME} first where it owes one {POINTER}" in c
 
