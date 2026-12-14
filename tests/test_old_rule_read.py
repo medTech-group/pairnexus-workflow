@@ -145,7 +145,7 @@ def test_step_3_says_outright_the_comment_goes_up_before_the_post():
     b = _flatten(_bullet(_spec_path(), "A spec under its safety rules"))
     assert (
         f'running its {NAME} first where the spec owes one, and before **Then publish** posts '
-        f'"Breakdown to publish" as well, {COMMENT_FIRST_START};'
+        f'"Breakdown to publish" as well, {COMMENT_FIRST_START}.'
     ) in b
     # Round 1's wording of #976, found ambiguous, is gone.
     assert "stand in for the published tickets" not in b

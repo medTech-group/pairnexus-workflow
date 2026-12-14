@@ -134,7 +134,7 @@ def test_section_8_says_all_its_tickets_wait():
     o = _lead("Open findings.")
     assert "every build ticket of a spec under its safety rules waits" in o
     assert "until a round on its current body has no finding of the six kinds" in o
-    assert "or, once the owner has chosen **Publish with what is open**, until each open finding is closed" in o
+    assert "After the owner's **Publish with what is open**, they wait until each open finding is closed" in o
 
 
 def test_start_holds_all_its_tickets_and_says_how_they_are_released():
@@ -288,7 +288,7 @@ def test_938_after_publish_with_what_is_open_each_open_finding_holds_every_ticke
         "§8, **Rounds**), take that line out of each ticket"
     ) in b
     assert (
-        'after that choice, each ticket gets in its place an "Open:" line for each open finding, whatever '
+        'After that choice, each ticket gets in its place an "Open:" line for each open finding, whatever '
         "it touches, closed only as **Closing an open finding** says"
     ) in b
     # A ticket is released only with no "Open:" line left, the breakdown check's included.
@@ -336,11 +336,22 @@ def test_938_each_path_has_one_release_and_none_points_back():
     assert c.count("as **A spec under its safety rules** says") == 2  # the edit's rounds, the hold's line
     # §8 gives both waits and points to start for the releases.
     assert (
-        "or, once the owner has chosen **Publish with what is open**, until each open finding is closed, as "
+        "After the owner's **Publish with what is open**, they wait until each open finding is closed, as "
         "any open finding is (`start`, \"Spec\", step 3, **A spec under its safety rules**)"
     ) in o
     # **Stop** keeps its own release.
     assert "**Stop**" in b and "stay held until a later round" in b
+
+
+def test_938_the_owner_s_choice_gets_sentences_of_its_own():
+    # CONTRIBUTING.md "Writing": short sentences. Round 1 found one of 108 words in step 3.
+    b = _bullet(_spec_path(), "A spec under its safety rules")
+    o = _lead("Open findings.")
+    assert '(`review-panel` §8, **The old-rule read**). After that choice, each ticket gets' in b
+    assert "counting as one. After the owner's **Publish with what is open**, they wait until" in o
+    for text in (b, o):
+        for s in re.split(r"(?<=[.])\s+(?=[A-Z*\"`])", text):
+            assert len(s.split()) <= 100, s
 
 
 def test_938_the_changelog_has_its_note_under_unreleased():
