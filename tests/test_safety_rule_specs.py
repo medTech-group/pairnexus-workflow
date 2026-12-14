@@ -272,7 +272,7 @@ def test_after_publish_with_what_is_open_the_hold_gives_way_to_the_open_findings
     o = _lead("Open findings.")
     assert "they wait the same way" not in o
     assert "and that round releases them" not in o
-    assert "All its tickets wait (**Open findings**), after a **Publish with what is open** on an earlier round as well" in _lead("Rounds:")
+    assert "All its tickets wait (**Open findings**), whatever the owner chose (`start`, \"Spec\", step 3)" in _lead("Rounds:")
 
 
 # --- #938: the owner's choice after five rounds -------------------------------------
@@ -288,7 +288,7 @@ def test_938_after_publish_with_what_is_open_each_open_finding_holds_every_ticke
     ) in b
     assert (
         "That choice counts only when posted with the agents' marker by an account with write access, "
-        "with no round numbered, and no rule first named, after the round it follows (§8, **Rounds**)."
+        "with no round numbered after the round it follows, and no rule first named in or after it (§8, **Rounds**)."
     ) in b
     assert (
         'After that choice, each ticket gets in its place an "Open:" line for each open finding, whatever '
@@ -402,7 +402,7 @@ def test_938_a_rule_first_named_after_the_choice_s_round_keeps_the_hold():
     # choice releases the hold only when no rule was first named after the round it follows.
     b = _bullet(_spec_path(), "A spec under its safety rules")
     # The case it lets through: a choice with no later round and no later rule counts.
-    assert "with no round numbered, and no rule first named, after the round it follows (§8, **Rounds**)" in b
+    assert "with no round numbered after the round it follows, and no rule first named in or after it (§8, **Rounds**)" in b
     assert "or once the owner has chosen **Publish with what is open**, take that line out of each ticket" in b
     # The case it still refuses: a rule named after that round keeps the line until its round.
     c = _bullet(_spec_path(), "Closing an open finding")
@@ -410,9 +410,33 @@ def test_938_a_rule_first_named_after_the_choice_s_round_keeps_the_hold():
     r = _lead("Rounds:")
     assert (
         "before any ticket is ready: a round of the draft before it's published, or, once it's published, an "
-        "edit's rounds (**An edit after publishing**). All its tickets wait (**Open findings**), after a "
-        "**Publish with what is open** on an earlier round as well."
+        "edit's rounds (**An edit after publishing**). All its tickets wait (**Open findings**), whatever the "
+        "owner chose (`start`, \"Spec\", step 3)."
     ) in r
+
+
+def test_938_a_rule_first_named_in_the_choice_s_own_round_keeps_the_hold():
+    # Round 3, findings 4 and 6: a rule first named in the round the owner's **Publish with
+    # what is open** follows has had no round read the whole document against it, so the
+    # choice doesn't count. Step 3 gives when it counts, once; §8 **Rounds** points there.
+    b = _bullet(_spec_path(), "A spec under its safety rules")
+    # The case it still refuses: a rule first named in that round, or after it.
+    assert (
+        "That choice counts only when posted with the agents' marker by an account with write access, "
+        "with no round numbered after the round it follows, and no rule first named in or after it (§8, **Rounds**)."
+    ) in b
+    assert "no rule first named, after the round it follows" not in b
+    # The case it lets through: a choice with neither still releases the hold's line.
+    assert "or once the owner has chosen **Publish with what is open**, take that line out of each ticket" in b
+    r = _lead("Rounds:")
+    assert "on an earlier round as well" not in r
+    assert (
+        "before any ticket is ready: a round of the draft before it's published, or, once it's published, an "
+        "edit's rounds (**An edit after publishing**). All its tickets wait (**Open findings**), whatever the "
+        "owner chose (`start`, \"Spec\", step 3)."
+    ) in r
+    # The condition is written once, in step 3.
+    assert "first named in or after" not in r
 
 
 def test_938_the_changelog_has_its_note_under_unreleased():
