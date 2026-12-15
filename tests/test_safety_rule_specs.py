@@ -122,9 +122,10 @@ def test_the_owner_chooses_after_five_rounds_or_the_profile_s_limit_when_higher(
 
 
 def test_a_question_that_touches_the_named_rule_goes_with_its_round():
+    # #964: such a spec's whole batch comes with each round that raises one, a question touching a named rule among it.
     f = _lead("Fixes:")
-    assert "A question a round raises that touches a rule on its" in f
-    assert "goes to the owner with that round, in one batch, since the next round needs the answers" in f
+    assert "A spec under its safety rules gets its batch with each round that raises one, before the next round" in f
+    assert "since the next round needs the answers" in f
 
 
 # --- its tickets ---------------------------------------------------------------------

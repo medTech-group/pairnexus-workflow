@@ -13,8 +13,6 @@ import re
 
 from changelog_notes import entry, released
 from kit_text import (
-    START,
-    _between,
     _entry,
     _flatten,
     _flow_questions,
@@ -23,12 +21,8 @@ from kit_text import (
     _planning,
     _read,
     _sentence,
+    _start_questions,
 )
-
-
-def _start_questions() -> str:
-    """`start`'s "Decision questions": from its bold lead to the next heading."""
-    return _between(_read(START), "\n**Decision questions**", "\n## ")
 
 
 def _both_briefs() -> str:

@@ -108,6 +108,12 @@ def _sentence(text: str, words: str) -> str:
     return found[0]
 
 
+def _start_questions() -> str:
+    """`start`'s "Decision questions": from its bold lead to the next heading, as
+    written (#963; shared by #964)."""
+    return _between(_read(START), "\n**Decision questions**", "\n## ")
+
+
 def _flow_questions() -> str:
     """The flow's "Decision questions", up to the next heading, as written (#963)."""
     return _between(_read(FLOW), "\n## Decision questions\n", "\n## ")
