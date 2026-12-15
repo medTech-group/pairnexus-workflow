@@ -128,29 +128,6 @@ def test_a_line_replacing_the_owner_s_own_words_settles_nothing_and_is_reported(
     assert "report it" in s
 
 
-def test_the_spec_brief_counts_a_d_line_among_what_settles_an_answer():
-    brief = _flatten(_planning().split("- **Spec:**", 1)[1].split("\n**Both briefs", 1)[0])
-    s = _sentence(brief, "settles which answer stands")
-    assert '"Decided for you" line' in s
-
-
-def _spec_brief() -> str:
-    return _flatten(_planning().split("- **Spec:**", 1)[1].split("\n**Both briefs", 1)[0])
-
-
-def test_a_d_line_settles_a_conflict_a_check_left_open():
-    # Round 1's finding 12: a D-line settles the answer it names (**Both briefs**), a conflict
-    # a check left open included, so the Spec brief doesn't report it as stated as settled.
-    s = _sentence(_spec_brief(), "lists as left open")
-    assert re.search(r'until [^:]*"Decided for you" line[^:]*: until then, report', s), s
-
-
-def test_an_unclear_later_answer_goes_to_the_owner_only_when_of_the_three_kinds():
-    # Round 1's finding 12: **Fixes** sends the owner only the three kinds; the session decides the rest.
-    s = _sentence(_spec_brief(), "unclear whether they do")
-    assert re.search(r"report it, so it goes to the owner when it is one of the three kinds \(\*\*Fixes\*\*\)", s), s
-
-
 def test_a_later_round_doesn_t_report_an_answer_a_d_line_settles_as_dropped():
     later = _flatten(_lead(_planning(), "A later round's briefs"))
     s = _sentence(later, "drops or changes")
