@@ -255,3 +255,12 @@ def test_changelog_note_for_the_spec_brief_tests_under_unreleased():
     assert "Spec brief" in note and "`_lead`" in note
     assert "tests/test_decided_for_you.py" in note
     assert "`VERSION` is unchanged" in note
+
+
+def test_the_spec_brief_note_says_only_what_test_kit_text_checks():
+    # Round 1's finding 3: the guard in tests/test_kit_text.py checks that the Spec brief is
+    # read with `_lead` and that `_planning()` is never split by hand; it doesn't check every
+    # cut of §8 (the inputs' bullets above are split by hand), so the note claims no more.
+    s = _sentence(entry("#991"), "`tests/test_kit_text.py` checks")
+    assert "`_lead`" in s and "`_planning()`" in s, s
+    assert "nowhere" not in s, s
