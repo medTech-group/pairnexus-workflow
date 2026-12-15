@@ -167,7 +167,7 @@ def test_the_planning_review_names_its_inputs():
     p = _planning()
     for words in (
         "the diff as `diff.patch`, or the spec's draft as `spec.md`",
-        "the whole body exactly as it will be published, any footer or marker included",
+        "the whole body exactly as it will be published, its `## Decided for you` section and any footer or marker included",
         "the owner's answers as posted",
         "the ADRs and glossary",
         "the decision ticket and its map, or the item's issue",
