@@ -224,3 +224,12 @@ def test_changelog_note_under_unreleased():
     assert "Words read" in note
     for path in ("a quick ticket", "a spec", "building a ticket", "a run"):
         assert path in note, path
+
+
+def test_the_glossary_bullet_lists_every_entry_the_change_shortened():
+    # Round 2's finding 3: each entry this change shortened is named among those "shorter".
+    (bullet,) = [l for l in entry("#963").splitlines() if l.startswith("- **Glossary:**")]
+    shorter = re.search(r", and (\*\*Profile\*\*.*) are shorter", bullet)
+    assert shorter, bullet
+    for name in ("Profile", "Solo mode", "Protect `main`", "Commit", "Cloud session", "Ticket"):
+        assert f"**{name}**" in shorter.group(1), name
