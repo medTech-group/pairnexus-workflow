@@ -24,7 +24,7 @@ The [branch](#branch) holding your project's finished version; some projects ren
 
 ### Commit
 
-One saved step of a change on a [branch](#branch), with a note of what it does.
+One saved step of a change on a [branch](#branch), noting what it does.
 
 **Why it matters to you:** each step can be undone on its own.
 
@@ -60,7 +60,7 @@ Undoing a [merged](#merge) change with a new [pull request](#pull-request-pr): a
 
 ### Preview link
 
-A [pull request](#pull-request-pr)'s link to a working copy of the change, to try before you [merge](#merge).
+A [pull request](#pull-request-pr)'s link to a working copy of the change, to try before you [merge](#merge). "Add try-it links" turns them on.
 
 **Why it matters to you:** you see the change itself, not only its code.
 
@@ -68,7 +68,7 @@ A [pull request](#pull-request-pr)'s link to a working copy of the change, to tr
 
 Claude Code on Anthropic's computers, from the Claude app or claude.ai/code.
 
-**Why it matters to you:** nothing to install on your computer.
+**Why it matters to you:** nothing to install.
 
 ## The kit's words
 
@@ -88,7 +88,7 @@ How a session begins: Claude asks "What are we working on?" with choices; type `
 
 One small piece of work as a GitHub issue: what to build and how to tell it's done.
 
-**Why it matters to you:** each ticket is built in its own session and [pull request](#pull-request-pr).
+**Why it matters to you:** each is built in its own session and [pull request](#pull-request-pr).
 
 ### Spec
 
