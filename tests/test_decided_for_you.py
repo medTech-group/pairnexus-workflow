@@ -119,6 +119,29 @@ def test_a_line_replacing_the_owner_s_own_words_settles_nothing_and_is_reported(
     assert "report it" in s
 
 
+def _spec_brief() -> str:
+    """§8's **Spec:** brief, read with the shared readers (#991)."""
+    return _flatten(_lead(_planning(), "Spec:"))
+
+
+def test_the_spec_brief_counts_a_d_line_among_what_settles_an_answer():
+    s = _sentence(_spec_brief(), "settles which answer stands")
+    assert '"Decided for you" line' in s
+
+
+def test_a_d_line_settles_a_conflict_a_check_left_open():
+    # #963 round 1's finding 12: a D-line settles the answer it names (**Both briefs**), a conflict
+    # a check left open included, so the Spec brief doesn't report it as stated as settled.
+    s = _sentence(_spec_brief(), "lists as left open")
+    assert re.search(r'until [^:]*"Decided for you" line[^:]*: until then, report', s), s
+
+
+def test_an_unclear_later_answer_goes_to_the_owner_only_when_of_the_three_kinds():
+    # #963 round 1's finding 12: **Fixes** sends the owner only the three kinds; the session decides the rest.
+    s = _sentence(_spec_brief(), "unclear whether they do")
+    assert re.search(r"report it, so it goes to the owner when it is one of the three kinds \(\*\*Fixes\*\*\)", s), s
+
+
 def test_a_later_round_doesn_t_report_an_answer_a_d_line_settles_as_dropped():
     later = _flatten(_lead(_planning(), "A later round's briefs"))
     s = _sentence(later, "drops or changes")
@@ -224,3 +247,11 @@ def test_the_glossary_bullet_lists_every_entry_the_change_shortened():
     assert shorter, bullet
     for name in ("Profile", "Solo mode", "Protect `main`", "Commit", "Cloud session", "Ticket"):
         assert f"**{name}**" in shorter.group(1), name
+
+
+def test_changelog_note_for_the_spec_brief_tests_under_unreleased():
+    # #991: the tests split out of #963's pull request, with their note.
+    note = entry("#991")
+    assert "Spec brief" in note and "`_lead`" in note
+    assert "tests/test_decided_for_you.py" in note
+    assert "`VERSION` is unchanged" in note
