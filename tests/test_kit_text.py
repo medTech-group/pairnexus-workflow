@@ -486,7 +486,7 @@ def test_flow_step_is_one_numbered_step_of_a_flow_section_flattened():
 
 def test_flow_step_ends_a_section_s_last_step_at_its_own_last_paragraph():
     # #990's round 2: the reader ran past §4's last step into the section's next paragraph.
-    flow = (KIT / "docs/flow.md").read_text(encoding="utf-8")
+    flow = kit_text._read(kit_text.FLOW)
     (own,) = [l for l in flow.splitlines() if l.startswith("   **A pull request of research notes**")]
     step = kit_text._flow_step(4, 4)
     assert step.startswith("**The reviews are clean**")
@@ -528,8 +528,7 @@ def test_the_decided_for_you_test_reads_flow_steps_with_the_shared_reader():
 
 def test_the_tests_page_says_where_flow_step_ends_and_what_it_asserts():
     # #990's round 3: the page's line said "up to the next step" and named no assertion.
-    page = (KIT / PAGE).read_text(encoding="utf-8")
-    helpers = page.split("\n## Helpers\n", 1)[1].split("\n## ", 1)[0]
+    helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
     (line,) = [l for l in helpers.splitlines() if l.startswith(FLOW_STEP_LINE)]
     assert "#992" in line
     for words in (
@@ -541,3 +540,18 @@ def test_the_tests_page_says_where_flow_step_ends_and_what_it_asserts():
         "`flow §<section> has no step <n>`",
     ):
         assert words in line, words
+
+
+def test_the_flow_step_tests_read_and_cut_with_the_shared_helpers():
+    """The overview's "Reuse, not copies": #992's tests read a file with
+    `_read` and cut a part with `_between`, never by hand."""
+    tree = ast.parse(kit_text._read("tests/test_kit_text.py"))
+    named = (
+        "test_the_tests_page_says_where_flow_step_ends_and_what_it_asserts",
+        "test_flow_step_ends_a_section_s_last_step_at_its_own_last_paragraph",
+    )
+    found = {node.name: ast.unparse(node) for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in named}
+    assert sorted(found) == sorted(named)
+    for name, source in found.items():
+        assert "read_text(" not in source, f"{name} reads a file by hand"
+        assert not re.search(r"\.split\(", source), f"{name} cuts a part by hand"
