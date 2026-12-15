@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.1.25
+
+**ADR 0003's first stage: the follow-ups to 0.1.24.** A draft's planning rounds are counted on GitHub, so the round limit (three by default) holds when a later session picks the draft up, and an edit after publishing can get its one round on its change alone, read against a body a round read. On a project's first three specs under a safety rule, the "Old-rule read" runs once, after publishing and before the spec's safety hold is released (when that is at publishing, before its breakdown is posted). Once the owner's "Publish with what is open" counts, a safety-rule spec's tickets are released as each open finding closes. The "Known defects" issue says which kind of defect each entry is, `build-ticket` says which security findings are fixed in the pull request rather than listed there, and the run report lists what a run added to the issue. Evidence reports always fit one GitHub comment.
+
+- **For projects updating to 0.1.25:**
+  - **A draft planned before you update:** its rounds left no round lines on GitHub, so a later session that sees a round ran but finds no count runs no further round on it, and publishes it with what is open named (a draft under its safety rules goes to your choice instead: another round, publish or stop).
+  - **A "Known defects" issue filed before:** it keeps its body. Edit it by hand to name both kinds of defect if you like.
+  - Nothing else to do.
+
 **A safety-rule spec's "Old-rule read" runs on the owner's "Publish with what is open" only when that choice counts** (#984). Found by #938's review. `review-panel` §8, **The old-rule read**, ran the read once "the owner has chosen **Publish with what is open**", though #938 gave that choice a condition in `start`'s step 3, **A spec under its safety rules**: it counts only when posted with the agents' marker by an account with write access, with no round numbered after the round it follows, and no rule first named in or after it. Read alone, §8 ran the read on a choice that doesn't count (the breakdown check first naming a rule after the owner chose, say), on a body the rounds still to come will change, and the later release then ran none. Now §8 runs it when the owner's **Publish with what is open** counts, pointing to `start`'s step 3 for when it does, as **Rounds** and **Open findings** do, and says the condition nowhere itself.
 
 - **Unchanged:** when that choice counts, and every other place the read runs.
