@@ -13,15 +13,17 @@ import re
 
 from changelog_notes import entry, released
 from kit_text import (
-    _entry,
+    _entry_what,
     _flatten,
     _flow_questions,
+    _flow_questions_intro,
     _flow_step,
     _lead,
     _planning,
     _read,
     _sentence,
     _start_questions,
+    _start_questions_intro,
 )
 
 
@@ -64,7 +66,7 @@ def test_start_s_decision_questions_define_the_three_kinds():
 
 def test_the_questions_fixes_sends_are_only_the_three_kinds():
     # Both intros list the questions a planning review's Fixes sends: now only the three kinds.
-    for intro in (_flow_questions().split("\n\n", 1)[0], _start_questions().split("\n- ", 1)[0]):
+    for intro in (_flow_questions_intro(), _start_questions_intro()):
         s = _sentence(intro, "**Fixes**")
         assert "three kinds" in s, s
 
@@ -225,7 +227,7 @@ def test_sensitive_data_is_left_out_of_the_open_findings_comment_and_marked():
 
 
 def test_the_glossary_says_what_decided_for_you_is():
-    what = _flatten(_entry("Decided for you").split("**Why it matters to you:**", 1)[0])
+    what = _flatten(_entry_what("Decided for you"))
     # Round 1's finding 13: a quick ticket keeps its own, so the entry names a ticket beside a spec.
     assert "[spec](#spec) or [ticket](#ticket)" in what, what
     assert len(_read("docs/glossary.md")) < 6500

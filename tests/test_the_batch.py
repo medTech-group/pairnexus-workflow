@@ -16,15 +16,17 @@ import re
 from changelog_notes import entry
 from kit_text import (
     _bullet,
-    _entry,
+    _entry_what,
     _flatten,
     _flow_questions,
+    _flow_questions_intro,
     _lead,
     _planning,
     _read,
     _sentence,
     _spec_path,
     _start_questions,
+    _start_questions_intro,
 )
 
 
@@ -134,7 +136,7 @@ def test_start_s_handover_names_the_findings_waiting_for_the_batch():
 
 def test_start_s_decision_questions_name_the_batch():
     q = _start_questions()
-    assert "the batch" in _sentence(q.split("\n- ", 1)[0], "**Fixes**")
+    assert "the batch" in _sentence(_start_questions_intro(), "**Fixes**")
     s = _sentence(_lead(q, "Each round"), "current rounds")
     assert s.startswith("The batch"), s
 
@@ -147,7 +149,7 @@ def test_next_s_decision_questions_name_the_batch():
 
 
 def test_the_flow_s_decision_questions_name_the_batch():
-    assert "the batch" in _sentence(_flow_questions().split("\n\n", 1)[0], "**Fixes**")
+    assert "the batch" in _sentence(_flow_questions_intro(), "**Fixes**")
     assert "batch" in _flatten(_lead(_flow_questions(), "Each read's fixes"))
     s = _sentence(_flatten(_lead(_flow_questions(), "What's left")), "batch")
     assert "open finding" in s and "**Open findings**" in s, s
@@ -157,7 +159,7 @@ def test_the_flow_s_decision_questions_name_the_batch():
 
 
 def test_the_glossary_says_what_the_batch_is():
-    what = _flatten(_entry("The batch").split("**Why it matters to you:**", 1)[0])
+    what = _flatten(_entry_what("The batch"))
     assert "[spec](#spec)" in what and "together" in what and "once" in what, what
     assert len(_read("docs/glossary.md")) < 6500
 

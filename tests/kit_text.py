@@ -114,9 +114,33 @@ def _start_questions() -> str:
     return _between(_read(START), "\n**Decision questions**", "\n## ")
 
 
+def _start_questions_intro() -> str:
+    """`start`'s "Decision questions" after its bold lead, up to its first list
+    item (`\\n- `), as written (#964)."""
+    return _start_questions().split("\n- ", 1)[0]
+
+
 def _flow_questions() -> str:
     """The flow's "Decision questions", up to the next heading, as written (#963)."""
     return _between(_read(FLOW), "\n## Decision questions\n", "\n## ")
+
+
+def _flow_questions_intro() -> str:
+    """The flow's "Decision questions", its first paragraph, up to the first
+    blank line, as written, without the blank line before it (#964)."""
+    return _flow_questions().lstrip("\n").split("\n\n", 1)[0]
+
+
+WHY = "**Why it matters to you:**"
+
+
+def _entry_what(heading: str) -> str:
+    """The glossary entry under `### <heading>`, its explanation before its
+    "**Why it matters to you:**" line, as written, asserting the line is there
+    (#964)."""
+    entry = _entry(heading)
+    assert WHY in entry, f"{heading}: no {WHY!r} line"
+    return entry.split(WHY, 1)[0]
 
 
 def _flow_step(section: int, n: int) -> str:

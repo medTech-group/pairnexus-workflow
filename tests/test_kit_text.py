@@ -380,12 +380,12 @@ def test_the_tests_page_lists_the_spec_path_readers():
 
 def test_the_decided_for_you_test_reads_its_entry_and_bullets_with_the_shared_helpers():
     """The overview's "Reuse, not copies": tests/test_decided_for_you.py reads
-    the glossary's entry with `_entry` and the "**The three kinds" bullet with
-    `_lead`, rather than cutting either by hand."""
+    the glossary's entry with `_entry_what` (#964; `_entry` before it) and the
+    "**The three kinds" bullet with `_lead`, rather than cutting either by hand."""
     import test_decided_for_you
 
     defined = _defined("tests/test_decided_for_you.py")
-    for name in ("_entry", "_lead"):
+    for name in ("_entry_what", "_lead"):
         assert name not in defined, f"{name}: a copy in test_decided_for_you.py"
         assert getattr(test_decided_for_you, name) is getattr(kit_text, name), name
     assert "_kinds" not in defined, "test_decided_for_you.py cuts the three kinds' bullet itself"
@@ -588,3 +588,66 @@ def test_changelog_note_for_the_shared_reads_under_unreleased():
     assert "`KIT`" in note
     assert "`VERSION` is unchanged" in note
     assert kit_text._read("VERSION").strip() == released()
+
+
+# --- #964 round 1: the intros and an entry's explanation, read once -----------
+
+INTRO_READERS = ("_start_questions", "_start_questions_intro", "_flow_questions_intro", "_entry_what")
+
+
+def test_the_intro_and_entry_readers_are_shared_and_neither_test_cuts_by_hand():
+    """The overview's "Reuse, not copies": the intros of `start`'s and the
+    flow's "Decision questions" and a glossary entry's explanation are each
+    read by one helper in kit_text.py, which tests/test_the_batch.py and
+    tests/test_decided_for_you.py import rather than cutting by hand
+    (`.split(`)."""
+    import test_decided_for_you
+    import test_the_batch
+
+    assert set(INTRO_READERS) <= _defined("tests/kit_text.py")
+    for module in (test_the_batch, test_decided_for_you):
+        rel = f"tests/{module.__name__}.py"
+        for name in INTRO_READERS:
+            assert name not in _defined(rel), f"{name}: a copy in {rel}"
+            assert getattr(module, name) is getattr(kit_text, name), f"{rel}: {name}"
+    assert not re.search(r"\.split\(", kit_text._read("tests/test_the_batch.py")), "test_the_batch.py cuts a part by hand"
+    tree = ast.parse(kit_text._read("tests/test_decided_for_you.py"))
+    names = ("test_the_questions_fixes_sends_are_only_the_three_kinds", "test_the_glossary_says_what_decided_for_you_is")
+    found = {node.name: ast.unparse(node) for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names}
+    assert sorted(found) == sorted(names)
+    for name, source in found.items():
+        assert not re.search(r"\.split\(", source), f"{name} cuts a part by hand"
+
+
+def test_start_questions_intro_is_start_s_decision_questions_up_to_its_first_item():
+    intro = kit_text._start_questions_intro()
+    assert intro.startswith(" are the ones whose answer is posted as theirs.")
+    assert kit_text._start_questions().startswith(intro + "\n- **")
+    assert "\n- " not in intro
+
+
+def test_flow_questions_intro_is_the_flow_s_decision_questions_first_paragraph():
+    intro = kit_text._flow_questions_intro()
+    assert intro.startswith("The questions whose answer is posted as the owner's")
+    assert kit_text._flow_questions().lstrip("\n").startswith(intro + "\n\n")
+    assert "\n\n" not in intro and not intro.startswith("\n")
+
+
+def test_entry_what_is_an_entry_s_explanation_before_its_why_line(monkeypatch):
+    what = kit_text._entry_what("Decided for you")
+    assert kit_text._entry("Decided for you").startswith(what + "**Why it matters to you:**")
+    assert "Why it matters" not in what and "What Claude settled" in what
+    # An entry with no why line is refused, never read whole.
+    monkeypatch.setattr(kit_text, "_read", lambda rel: "# Glossary\n\n### Shop\n\nWhere you buy.\n\n### Basket\n")
+    with pytest.raises(AssertionError, match=r"^Shop: no '\*\*Why it matters to you:\*\*' line$"):
+        kit_text._entry_what("Shop")
+
+
+def test_the_tests_page_lists_the_intro_and_entry_readers():
+    helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
+    for name in INTRO_READERS:
+        assert re.search(rf"^- `{name}`: in `kit_text\.py`, \S.*#964", helpers, re.M), name
+    lines = {m[1]: m[0] for m in re.finditer(r"^- `(\w+)`:.*$", helpers, re.M)}
+    assert "up to its first list item" in lines["_start_questions_intro"]
+    assert "first paragraph" in lines["_flow_questions_intro"]
+    assert "before its" in lines["_entry_what"] and "Why it matters to you:" in lines["_entry_what"]
