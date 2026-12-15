@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**The "Decided for you" tests read the flow's §1 step 5 and §2 step 1 with a shared step reader** (#992). Split out of #963's pull request by its review, which took the reader out after it blocked twice: it ran past its section for a section's last step, and its line in `docs/architecture/tests.md` said "up to the next step" and named no assertion. `tests/kit_text.py`'s `_flow_step` gives one numbered step of one of the flow's numbered sections, flattened: up to the next step, or to the step's own last paragraph (its indented ones kept), and it fails with `flow §<section> has no step <n>` (or `flow has no §<section>`) when the step isn't there. `tests/test_decided_for_you.py` reads §1 step 5 and §2 step 1 with it again, checking that both say a fix's question outside the three kinds is a "Decided for you" line. `docs/architecture/tests.md` lists the reader with exactly that behaviour.
+
+- **For projects updating:** nothing to do. The kit's own tests only: nothing that ships changes, and `VERSION` is unchanged. Tests: `tests/test_kit_text.py`, `tests/test_decided_for_you.py`.
+
 **The "Decided for you" tests read `review-panel` §8's Spec brief with the shared readers** (#991). Split out of #963's pull request by its review, which took these tests out because they cut the **Spec:** brief out of §8 by hand. `tests/test_decided_for_you.py` now reads the brief with `tests/kit_text.py`'s `_lead`, `_planning`, `_flatten` and `_sentence`, and checks again that a "Decided for you" line is among what settles which answer stands, that it settles a conflict a check's comment left open, and that an unclear later answer goes to the owner only when it is one of the three kinds. `tests/test_kit_text.py` checks that the test file reads the Spec brief with `_lead` and never splits `_planning()` by hand.
 
 - **For projects updating:** nothing to do. The kit's own tests only: nothing that ships changes, and `VERSION` is unchanged. Tests: `tests/test_decided_for_you.py`, `tests/test_kit_text.py`.

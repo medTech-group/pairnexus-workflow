@@ -11,13 +11,15 @@ checks what it requires rather than its exact wording."""
 
 import re
 
-from changelog_notes import entry
+from changelog_notes import entry, released
+from conftest import KIT
 from kit_text import (
     START,
     _between,
     _entry,
     _flatten,
     _flow_questions,
+    _flow_step,
     _lead,
     _planning,
     _read,
@@ -74,7 +76,7 @@ def test_the_questions_fixes_sends_are_only_the_three_kinds():
         assert "three kinds" in s, s
 
 
-# --- §8 Fixes ---------------------------------------------------------------------
+# --- §8 Fixes, and the flow's §1 step 5 and §2 step 1 ------------------------------
 
 
 def test_section_8_fixes_decides_a_question_that_isn_t_one_of_the_three_kinds():
@@ -86,6 +88,15 @@ def test_section_8_fixes_decides_a_question_that_isn_t_one_of_the_three_kinds():
     # The session may add to the questions, and never takes from them (End check fix 7).
     s = _sentence(fixes, "add to")
     assert re.search(r"may add to [^.;]*never tak", s), s
+
+
+def test_flow_1_step_5_and_2_step_1_say_the_same():
+    # #992: read with the shared `_flow_step`, which ends a step at its own text.
+    s = _sentence(_flow_step(1, 5), "A fix that would change what a decision means")
+    assert "only when" in s and "three kinds" in s, s
+    assert 'any other is a "Decided for you" line' in s, s
+    s = _sentence(_flow_step(2, 1), "planning review as §1 step 5 does")
+    assert "outside the three kinds" in s and "`## Decided for you`" in s, s
 
 
 # --- the reviewers' briefs ------------------------------------------------------------
@@ -255,6 +266,16 @@ def test_changelog_note_for_the_spec_brief_tests_under_unreleased():
     assert "Spec brief" in note and "`_lead`" in note
     assert "tests/test_decided_for_you.py" in note
     assert "`VERSION` is unchanged" in note
+
+
+def test_changelog_note_for_the_flow_step_reader_under_unreleased():
+    # #992: the reader and its test split out of #963's pull request, with their note.
+    note = entry("#992")
+    assert "`_flow_step`" in note and "`docs/architecture/tests.md`" in note
+    assert "`flow §<section> has no step <n>`" in note
+    assert "tests/test_decided_for_you.py" in note and "tests/test_kit_text.py" in note
+    assert "`VERSION` is unchanged" in note
+    assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
 
 
 def test_the_spec_brief_note_says_only_what_test_kit_text_checks():
