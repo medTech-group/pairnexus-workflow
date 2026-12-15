@@ -12,7 +12,6 @@ checks what it requires rather than its exact wording."""
 import re
 
 from changelog_notes import entry, released
-from conftest import KIT
 from kit_text import (
     START,
     _between,
@@ -275,7 +274,7 @@ def test_changelog_note_for_the_flow_step_reader_under_unreleased():
     assert "`flow §<section> has no step <n>`" in note
     assert "tests/test_decided_for_you.py" in note and "tests/test_kit_text.py" in note
     assert "`VERSION` is unchanged" in note
-    assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
+    assert _read("VERSION").strip() == released()
 
 
 def test_the_spec_brief_note_says_only_what_test_kit_text_checks():

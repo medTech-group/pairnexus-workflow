@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**#992's last two tests that read a file by hand now read it with the shared `_read`** (#995). Found by round 2 of #994, for #992: round 1's fix and its guard covered only two other tests. `tests/test_kit_text.py`'s test that the "Decided for you" tests read flow steps with the shared reader, and `tests/test_decided_for_you.py`'s test of #992's changelog note, now read their file with `tests/kit_text.py`'s `_read`, and `tests/test_decided_for_you.py` no longer imports `KIT`. The guard in `tests/test_kit_text.py` now checks every test #992 added, in both files, so one that reads a file by hand (`read_text(`) or cuts a part by hand (`.split(`) fails it.
+
+- **For projects updating:** nothing to do. The kit's own tests only: nothing that ships changes, and `VERSION` is unchanged. Tests: `tests/test_kit_text.py`, `tests/test_decided_for_you.py`.
+
 **The "Decided for you" tests read the flow's §1 step 5 and §2 step 1 with a shared step reader** (#992). Split out of #963's pull request by its review, which took the reader out after it blocked twice: it ran past its section for a section's last step, and its line in `docs/architecture/tests.md` said "up to the next step" and named no assertion. `tests/kit_text.py`'s `_flow_step` gives one numbered step of one of the flow's numbered sections, flattened: up to the next step, or to the step's own last paragraph (its indented ones kept), and it fails with `flow §<section> has no step <n>` (or `flow has no §<section>`) when the step isn't there. `tests/test_decided_for_you.py` reads §1 step 5 and §2 step 1 with it again, checking that both say a fix's question outside the three kinds is a "Decided for you" line. `docs/architecture/tests.md` lists the reader with exactly that behaviour.
 
 - **For projects updating:** nothing to do. The kit's own tests only: nothing that ships changes, and `VERSION` is unchanged. Tests: `tests/test_kit_text.py`, `tests/test_decided_for_you.py`.
