@@ -231,7 +231,8 @@ def test_sensitive_data_is_left_out_of_the_open_findings_comment_and_marked():
 
 def test_the_glossary_says_what_decided_for_you_is():
     what = _flatten(_entry("Decided for you").split("**Why it matters to you:**", 1)[0])
-    assert "[spec](#spec)" in what
+    # Round 1's finding 13: a quick ticket keeps its own, so the entry names a ticket beside a spec.
+    assert "[spec](#spec) or [ticket](#ticket)" in what, what
     assert len(_read("docs/glossary.md")) < 6500
 
 

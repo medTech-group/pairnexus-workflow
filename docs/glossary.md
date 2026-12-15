@@ -98,7 +98,7 @@ A bigger feature written down with its decisions and tests, then split into [tic
 
 ### Decided for you
 
-What Claude settled for you while planning, each with its reasons, listed last in a [spec](#spec).
+What Claude settled while planning, each with its reasons, in a [spec](#spec) or [ticket](#ticket).
 
 **Why it matters to you:** you're asked only what is yours; object to any line.
 
