@@ -448,3 +448,15 @@ def test_the_decided_for_you_test_reads_the_changelog_s_glossary_bullet_with_lea
     source = (KIT / "tests/test_decided_for_you.py").read_text(encoding="utf-8")
     assert 'startswith("- **' not in source, "test_decided_for_you.py cuts a bold-led bullet itself"
     assert '_lead(entry("#963"), "Glossary:")' in source
+
+
+# --- #991: the Spec brief, read with the shared helpers -----------------------
+
+
+def test_the_decided_for_you_test_reads_the_spec_brief_with_lead():
+    """The overview's "Reuse, not copies": tests/test_decided_for_you.py reads
+    `review-panel` §8's **Spec:** brief with `_lead`, rather than cutting it
+    out of `_planning()` by hand."""
+    source = (KIT / "tests/test_decided_for_you.py").read_text(encoding="utf-8")
+    assert "_lead(_planning(), \"Spec:\")" in source
+    assert not re.search(r"_planning\(\)\s*\.\s*split\(", source), "test_decided_for_you.py cuts §8 by hand"
