@@ -48,7 +48,7 @@ Bringing a [pull request](#pull-request-pr)'s changes into [`main`](#main): ask 
 
 ### Merge queue
 
-GitHub [merging](#merge) [pull requests](#pull-request-pr) in turn, each tested with [`main`](#main) and those ahead. "Use a merge queue" turns it on.
+GitHub [merging](#merge) [pull requests](#pull-request-pr) in turn, each tested with [`main`](#main) and those ahead.
 
 **Why it matters to you:** a green pull request never goes stale while `main` moves.
 
@@ -60,7 +60,7 @@ Undoing a [merged](#merge) change with a new [pull request](#pull-request-pr): a
 
 ### Preview link
 
-A [pull request](#pull-request-pr)'s link to a working copy of the change, to try before you [merge](#merge). "Add try-it links" turns them on.
+A [pull request](#pull-request-pr)'s link to a working copy of the change, to try before you [merge](#merge).
 
 **Why it matters to you:** you see the change itself, not only its code.
 
@@ -95,6 +95,12 @@ One small piece of work as a GitHub issue: what to build and how to tell it's do
 A bigger feature written down with its decisions and tests, then split into [tickets](#ticket).
 
 **Why it matters to you:** you agree what gets built before code is written.
+
+### Decided for you
+
+What Claude settled for you while planning, each with its reasons, listed last in a [spec](#spec).
+
+**Why it matters to you:** you're asked only what is yours; object to any line.
 
 ### Map
 
@@ -142,17 +148,17 @@ How your code is laid out, in `docs/architecture/`: an overview of shared rules,
 
 A project before GitHub protects [`main`](#main): the kit refuses Claude's changes straight to `main`.
 
-**Why it matters to you:** Claude's changes reach `main` only when you [merge](#merge), on GitHub's free plan too.
+**Why it matters to you:** Claude's changes reach `main` only when you [merge](#merge).
 
 ### Protect `main`
 
-GitHub's own rules (a ruleset), ending [solo mode](#solo-mode): every change to [`main`](#main) goes through a [pull request](#pull-request-pr), and "Require these checks" stops a [merge](#merge) while [checks](#checks-ci) fail.
+GitHub's rules (a ruleset), ending [solo mode](#solo-mode): every change to [`main`](#main) goes through a [pull request](#pull-request-pr); "Require these checks" stops a [merge](#merge) while [checks](#checks-ci) fail.
 
 **Why it matters to you:** GitHub itself then stops mistakes reaching `main`.
 
 ### Unattended run
 
-Claude building ready [tickets](#ticket) while you're away, each in its own [cloud session](#cloud-session). "Set up unattended runs" prepares it.
+Claude building ready [tickets](#ticket) while you're away, each in its own [cloud session](#cloud-session).
 
 **Why it matters to you:** work moves on; you come back to a report.
 
@@ -164,12 +170,12 @@ The session running an [unattended run](#unattended-run): it hands out [tickets]
 
 ### Profile
 
-Your project's kit settings in `.claude/workflow/profile.toml`: which is [`main`](#main), test commands and more.
+Your project's kit settings in `.claude/workflow/profile.toml`, such as its test commands.
 
 **Why it matters to you:** Claude reads it instead of guessing.
 
 ### Check the set-up
 
-Ask Claude to "check the set-up" for what's missing, each with its fix, like [Protect `main`](#protect-main).
+Ask Claude to "check the set-up" for what's missing, each with its fix.
 
 **Why it matters to you:** you see what's set up and what's left.
