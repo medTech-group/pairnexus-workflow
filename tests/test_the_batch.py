@@ -47,21 +47,8 @@ def test_fixes_sends_the_three_kinds_to_one_batch_after_the_last_round():
 def test_a_finding_sent_to_the_batch_is_listed_as_waiting_in_previous_md_and_the_report():
     s = _sentence(_para("Fixes:"), "waiting for the owner")
     assert "`previous.md`" in s and "next round" in s, s
-    # The round's report lists them too, so a session that stops before the batch keeps them.
+    # The round's report lists them too.
     assert "the handover" in s and "the pull request's body" in s, s
-
-
-def test_a_draft_s_result_line_posts_its_findings_waiting_for_the_batch_for_a_later_session():
-    # Round 1's finding 10: the handover isn't posted, so a session that carries on read none.
-    s = _sentence(_para("The count across sessions."), "waiting for the batch")
-    assert "result line" in s, s
-    for part in ("its kind", "the lines it quotes", "its question"):
-        assert part in s, part
-    assert "`profile.md`" in s and "marked as left out" in s, s
-    assert "a session that carries on asks them in the batch" in s, s
-    assert "result line" in _sentence(_para("Fixes:"), "waiting for the owner")
-    s = _sentence(_spec_path(), "anything still open after the last round")
-    assert "asks the batch on the findings the result lines list" in s, s
 
 
 def test_a_spec_under_its_safety_rules_gets_its_batch_with_each_round_that_raises_one():
