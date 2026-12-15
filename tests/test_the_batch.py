@@ -124,6 +124,13 @@ def test_a_batch_question_left_open_or_unanswered_is_an_open_finding():
     assert "holds all the spec's tickets" in s, s
 
 
+def test_records_send_a_batch_question_left_open_to_open_findings_not_further_notes():
+    # Round 1's finding 12: Further Notes holds no ticket; an open finding does.
+    s = _sentence(_para("Records:"), "re-read")
+    assert "Further Notes" in s, s
+    assert re.search(r"batch question left open going to \*\*Open findings\*\* instead", s), s
+
+
 def test_start_s_step_3_holds_tickets_for_a_batch_question_left_open():
     b = _bullet(_spec_path(), "A finding the planning review left open")
     s = _sentence(b, "batch question")
