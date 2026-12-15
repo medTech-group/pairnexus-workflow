@@ -12,34 +12,23 @@ checks what it requires rather than its exact wording."""
 import re
 
 from changelog_notes import entry
-from kit_text import START, _between, _entry, _flatten, _lead, _planning, _read
-
-FLOW = "docs/flow.md"
-
-
-def _sentences(text: str) -> list[str]:
-    return [s for s in re.split(r"(?<=[.;])\s+(?=[A-Z*\"(`])", _flatten(text)) if s]
-
-
-def _sentence(text: str, words: str) -> str:
-    """The one sentence of `text` that has `words`."""
-    found = [s for s in _sentences(text) if words in s]
-    assert len(found) == 1, f"one sentence has {words!r}: {found}"
-    return found[0]
-
-
-def _flow_questions() -> str:
-    return _between(_read(FLOW), "\n## Decision questions\n", "\n## ")
+from kit_text import (
+    START,
+    _between,
+    _entry,
+    _flatten,
+    _flow_questions,
+    _flow_step,
+    _lead,
+    _planning,
+    _read,
+    _sentence,
+)
 
 
 def _start_questions() -> str:
     """`start`'s "Decision questions": from its bold lead to the next heading."""
     return _between(_read(START), "\n**Decision questions**", "\n## ")
-
-
-def _flow_step(section: int, n: int) -> str:
-    s = _between(_read(FLOW), f"\n## {section}. ", "\n**")
-    return _flatten(s.split(f"\n{n}. ", 1)[1].split(f"\n{n + 1}. ", 1)[0])
 
 
 def _both_briefs() -> str:

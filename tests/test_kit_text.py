@@ -389,3 +389,59 @@ def test_the_decided_for_you_test_reads_its_entry_and_bullets_with_the_shared_he
     assert "_kinds" not in defined, "test_decided_for_you.py cuts the three kinds' bullet itself"
     source = (KIT / "tests/test_decided_for_you.py").read_text(encoding="utf-8")
     assert "### Decided for you" not in source, "test_decided_for_you.py cuts the glossary's entry itself"
+
+
+# --- #963 round 1: a sentence, the flow's "Decision questions" and a flow step, read once ---
+
+DECISION_READERS = ("_sentence", "_flow_questions", "_flow_step")
+
+
+def test_the_decision_readers_are_shared_and_the_decided_for_you_test_has_no_copy():
+    """The overview's "Reuse, not copies": a sentence, the flow's "Decision
+    questions" and a numbered step of the flow are each read by one helper in
+    kit_text.py, which tests/test_decided_for_you.py imports rather than
+    copying. The older copies elsewhere are left to the architecture pass."""
+    import test_decided_for_you
+
+    assert set(DECISION_READERS) <= _defined("tests/kit_text.py")
+    defined = _defined("tests/test_decided_for_you.py")
+    for name in DECISION_READERS:
+        assert name not in defined, f"{name}: a copy in test_decided_for_you.py"
+        assert getattr(test_decided_for_you, name) is getattr(kit_text, name), name
+    assert "_sentences" not in defined, "test_decided_for_you.py splits sentences itself"
+
+
+def test_sentence_gives_the_one_flattened_sentence_with_the_words_and_asserts_one():
+    text = "One rule.\nIt  holds; Another\nrule holds. (A note.)"
+    assert kit_text._sentence(text, "It") == "It holds;"
+    assert kit_text._sentence(text, "Another") == "Another rule holds."
+    for words in ("absent", "holds"):
+        try:
+            kit_text._sentence(text, words)
+        except AssertionError as e:
+            assert repr(words) in str(e)
+        else:
+            raise AssertionError(f"{words!r}: not exactly one sentence")
+
+
+def test_flow_questions_is_the_flow_s_decision_questions_up_to_the_next_heading():
+    flow = (KIT / "docs/flow.md").read_text(encoding="utf-8")
+    section = kit_text._flow_questions()
+    assert flow.split("\n## Decision questions\n", 1)[1].startswith(section)
+    assert "\n## " not in section
+    assert "- **The three kinds.**" in section
+
+
+def test_flow_step_is_one_numbered_step_of_a_flow_section_flattened():
+    step = kit_text._flow_step(1, 5)
+    assert step.startswith("**Review it**")
+    assert "\n" not in step
+    assert "**Only then**" not in step
+    assert kit_text._flow_step(2, 1).startswith("Settle the idea")
+
+
+def test_the_tests_page_lists_the_decision_readers():
+    page = (KIT / PAGE).read_text(encoding="utf-8")
+    helpers = page.split("\n## Helpers\n", 1)[1].split("\n## ", 1)[0]
+    for name in DECISION_READERS:
+        assert re.search(rf"^- `{name}`: in `kit_text\.py`, \S.*#963", helpers, re.M), name
