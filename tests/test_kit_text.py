@@ -7,6 +7,7 @@ import ast
 import re
 
 import kit_text
+import pytest
 import test_planning_rounds
 import test_planning_six_kinds
 from conftest import KIT
@@ -460,3 +461,97 @@ def test_the_decided_for_you_test_reads_the_spec_brief_with_lead():
     source = (KIT / "tests/test_decided_for_you.py").read_text(encoding="utf-8")
     assert "_lead(_planning(), \"Spec:\")" in source
     assert not re.search(r"_planning\(\)\s*\.\s*split\(", source), "test_decided_for_you.py cuts §8 by hand"
+
+
+# --- #992: one numbered step of the flow, read once ---------------------------
+
+FLOW_STEP_LINE = "- `_flow_step`: in `kit_text.py`,"
+
+
+def _flow_with(monkeypatch, text: str) -> None:
+    """`kit_text._flow_step` reads `text` as the flow."""
+    monkeypatch.setattr(kit_text, "_read", lambda rel: text if rel == kit_text.FLOW else pytest.fail(rel))
+
+
+def test_flow_step_is_one_numbered_step_of_a_flow_section_flattened():
+    step = kit_text._flow_step(1, 5)
+    assert step.startswith("**Review it**")
+    assert "\n" not in step and "  " not in step
+    assert "**Only then**" not in step  # it ends at the next step
+    two = kit_text._flow_step(2, 1)
+    assert two.startswith("Settle the idea")
+    assert "**Post the owner's answers**" in two and "Label the spec `spec` too" in two  # its indented paragraphs
+    assert "Follow `to-tickets`" not in two
+
+
+def test_flow_step_ends_a_section_s_last_step_at_its_own_last_paragraph():
+    # #990's round 2: the reader ran past §4's last step into the section's next paragraph.
+    flow = kit_text._read(kit_text.FLOW)
+    (own,) = [l for l in flow.splitlines() if l.startswith("   **A pull request of research notes**")]
+    step = kit_text._flow_step(4, 4)
+    assert step.startswith("**The reviews are clean**")
+    assert step.endswith(kit_text._flatten(own))
+    assert "This section is the merge rule's one source" not in step
+    assert "**The never-list.**" not in step
+
+
+def test_flow_step_fails_with_a_clear_message_when_the_step_isn_t_there():
+    with pytest.raises(AssertionError, match=r"^flow §5 has no step 1$"):
+        kit_text._flow_step(5, 1)
+    with pytest.raises(AssertionError, match=r"^flow has no §9$"):
+        kit_text._flow_step(9, 1)
+
+
+def test_flow_step_reads_the_step_by_its_own_number_at_a_line_s_start(monkeypatch):
+    _flow_with(monkeypatch, "# Flow\n\n## 1. One\n\n1. First\n   1. an inner one\n11. Eleventh\n2. Second\n\n## 2. Two\n\n1. Other\n")
+    assert kit_text._flow_step(1, 1) == "First 1. an inner one 11. Eleventh"
+    assert kit_text._flow_step(1, 11) == "Eleventh 2. Second"
+    assert kit_text._flow_step(2, 1) == "Other"  # the flow's last section, with no heading after it
+
+
+def test_flow_step_ends_at_an_unindented_paragraph_after_a_blank_line_holding_spaces(monkeypatch):
+    _flow_with(monkeypatch, "# Flow\n\n## 3. Three\n\n1. First\n\n   Its own paragraph.\n  \nThe section's paragraph.\n")
+    assert kit_text._flow_step(3, 1) == "First Its own paragraph."
+
+
+def test_the_decided_for_you_test_reads_flow_steps_with_the_shared_reader():
+    """The overview's "Reuse, not copies": tests/test_decided_for_you.py reads
+    the flow's §1 step 5 and §2 step 1 with `_flow_step`, keeping no copy."""
+    import test_decided_for_you
+
+    assert "_flow_step" in _defined("tests/kit_text.py")
+    assert "_flow_step" not in _defined("tests/test_decided_for_you.py")
+    assert test_decided_for_you._flow_step is kit_text._flow_step
+    source = (KIT / "tests/test_decided_for_you.py").read_text(encoding="utf-8")
+    assert "_flow_step(1, 5)" in source and "_flow_step(2, 1)" in source
+
+
+def test_the_tests_page_says_where_flow_step_ends_and_what_it_asserts():
+    # #990's round 3: the page's line said "up to the next step" and named no assertion.
+    helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
+    (line,) = [l for l in helpers.splitlines() if l.startswith(FLOW_STEP_LINE)]
+    assert "#992" in line
+    for words in (
+        "the next step's number at a line's start",
+        "the first unindented paragraph after a blank line",
+        "a section's last step ends at its own last paragraph",
+        "flattened",
+        "`flow has no §<section>`",
+        "`flow §<section> has no step <n>`",
+    ):
+        assert words in line, words
+
+
+def test_the_flow_step_tests_read_and_cut_with_the_shared_helpers():
+    """The overview's "Reuse, not copies": #992's tests read a file with
+    `_read` and cut a part with `_between`, never by hand."""
+    tree = ast.parse(kit_text._read("tests/test_kit_text.py"))
+    named = (
+        "test_the_tests_page_says_where_flow_step_ends_and_what_it_asserts",
+        "test_flow_step_ends_a_section_s_last_step_at_its_own_last_paragraph",
+    )
+    found = {node.name: ast.unparse(node) for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in named}
+    assert sorted(found) == sorted(named)
+    for name, source in found.items():
+        assert "read_text(" not in source, f"{name} reads a file by hand"
+        assert not re.search(r"\.split\(", source), f"{name} cuts a part by hand"
