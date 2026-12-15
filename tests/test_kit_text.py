@@ -10,6 +10,7 @@ import kit_text
 import pytest
 import test_planning_rounds
 import test_planning_six_kinds
+from changelog_notes import entry, released
 from conftest import KIT
 
 HELPERS = ("_read", "_flatten", "_between", "_planning", "_lead")
@@ -522,7 +523,7 @@ def test_the_decided_for_you_test_reads_flow_steps_with_the_shared_reader():
     assert "_flow_step" in _defined("tests/kit_text.py")
     assert "_flow_step" not in _defined("tests/test_decided_for_you.py")
     assert test_decided_for_you._flow_step is kit_text._flow_step
-    source = (KIT / "tests/test_decided_for_you.py").read_text(encoding="utf-8")
+    source = kit_text._read("tests/test_decided_for_you.py")
     assert "_flow_step(1, 5)" in source and "_flow_step(2, 1)" in source
 
 
@@ -543,15 +544,47 @@ def test_the_tests_page_says_where_flow_step_ends_and_what_it_asserts():
 
 
 def test_the_flow_step_tests_read_and_cut_with_the_shared_helpers():
-    """The overview's "Reuse, not copies": #992's tests read a file with
-    `_read` and cut a part with `_between`, never by hand."""
-    tree = ast.parse(kit_text._read("tests/test_kit_text.py"))
-    named = (
-        "test_the_tests_page_says_where_flow_step_ends_and_what_it_asserts",
-        "test_flow_step_ends_a_section_s_last_step_at_its_own_last_paragraph",
-    )
-    found = {node.name: ast.unparse(node) for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in named}
-    assert sorted(found) == sorted(named)
-    for name, source in found.items():
-        assert "read_text(" not in source, f"{name} reads a file by hand"
-        assert not re.search(r"\.split\(", source), f"{name} cuts a part by hand"
+    """The overview's "Reuse, not copies": no other test #992 added, in
+    tests/test_kit_text.py or tests/test_decided_for_you.py, reads a file by
+    hand (`read_text(`) or cuts a part by hand (`.split(`) (#995)."""
+    named = {
+        "tests/test_kit_text.py": (
+            "test_flow_step_is_one_numbered_step_of_a_flow_section_flattened",
+            "test_flow_step_ends_a_section_s_last_step_at_its_own_last_paragraph",
+            "test_flow_step_fails_with_a_clear_message_when_the_step_isn_t_there",
+            "test_flow_step_reads_the_step_by_its_own_number_at_a_line_s_start",
+            "test_flow_step_ends_at_an_unindented_paragraph_after_a_blank_line_holding_spaces",
+            "test_the_decided_for_you_test_reads_flow_steps_with_the_shared_reader",
+            "test_the_tests_page_says_where_flow_step_ends_and_what_it_asserts",
+        ),
+        "tests/test_decided_for_you.py": (
+            "test_flow_1_step_5_and_2_step_1_say_the_same",
+            "test_changelog_note_for_the_flow_step_reader_under_unreleased",
+        ),
+    }
+    for rel, names in named.items():
+        tree = ast.parse(kit_text._read(rel))
+        found = {node.name: ast.unparse(node) for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names}
+        assert sorted(found) == sorted(names), rel
+        for name, source in found.items():
+            assert "read_text(" not in source, f"{name} reads a file by hand"
+            assert not re.search(r"\.split\(", source), f"{name} cuts a part by hand"
+
+
+def test_the_decided_for_you_test_takes_no_kit_path_of_its_own():
+    """#995: tests/test_decided_for_you.py reads every file with `_read`, so it
+    imports no `KIT` and names it nowhere in its code."""
+    tree = ast.parse(kit_text._read("tests/test_decided_for_you.py"))
+    imported = {alias.asname or alias.name for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom)) for alias in node.names}
+    assert "KIT" not in imported
+    assert not [node for node in ast.walk(tree) if isinstance(node, ast.Name) and node.id == "KIT"]
+
+
+def test_changelog_note_for_the_shared_reads_under_unreleased():
+    # #995: #992's last two hand reads, found by round 2 of #994, with their note.
+    note = entry("#995")
+    assert "`_read`" in note and "#994" in note
+    assert "tests/test_decided_for_you.py" in note and "tests/test_kit_text.py" in note
+    assert "`KIT`" in note
+    assert "`VERSION` is unchanged" in note
+    assert kit_text._read("VERSION").strip() == released()
