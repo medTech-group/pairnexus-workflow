@@ -440,6 +440,24 @@ def test_flow_step_is_one_numbered_step_of_a_flow_section_flattened():
     assert kit_text._flow_step(2, 1).startswith("Settle the idea")
 
 
+
+def test_flow_step_ends_at_the_step_s_last_paragraph_not_the_section_s_next_bold_lead():
+    # Round 2's finding 7: §4's last step is cut where its own text ends, never at §5's first bold lead.
+    step = kit_text._flow_step(4, 4)
+    assert step.startswith("**The reviews are clean**")
+    assert "**A pull request of research notes**" in step  # its own indented paragraph
+    assert "This section is the merge rule's one source" not in step
+    assert "Unattended runs" not in step and "**The never-list.**" not in step
+
+
+def test_flow_step_asserts_the_step_is_there():
+    try:
+        kit_text._flow_step(5, 1)
+    except AssertionError as e:
+        assert "5" in str(e) and "1" in str(e)
+    else:
+        raise AssertionError("no step 1 in flow §5, no text")
+
 def test_the_tests_page_lists_the_decision_readers():
     page = (KIT / PAGE).read_text(encoding="utf-8")
     helpers = page.split("\n## Helpers\n", 1)[1].split("\n## ", 1)[0]

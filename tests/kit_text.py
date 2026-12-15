@@ -114,7 +114,10 @@ def _flow_questions() -> str:
 
 
 def _flow_step(section: int, n: int) -> str:
-    """Step `n` of the flow's numbered section `section`, up to the next step,
-    flattened (#963)."""
-    s = _between(_read(FLOW), f"\n## {section}. ", "\n**")
-    return _flatten(s.split(f"\n{n}. ", 1)[1].split(f"\n{n + 1}. ", 1)[0])
+    """Step `n` of the flow's numbered section `section`, up to the next step
+    or the first paragraph that isn't part of it (a blank line, then an
+    unindented line), flattened, asserting the step is there (#963)."""
+    s = _between(_read(FLOW), f"\n## {section}. ", "\n## ")
+    assert f"\n{n}. " in s, f"flow §{section} has step {n}"
+    step = s.split(f"\n{n}. ", 1)[1]
+    return _flatten(re.split(rf"\n{n + 1}\. |\n\n(?=\S)", step, maxsplit=1)[0])
