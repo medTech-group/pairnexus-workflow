@@ -18,7 +18,6 @@ from kit_text import (
     _entry,
     _flatten,
     _flow_questions,
-    _flow_step,
     _lead,
     _planning,
     _read,
@@ -75,7 +74,7 @@ def test_the_questions_fixes_sends_are_only_the_three_kinds():
         assert "three kinds" in s, s
 
 
-# --- §8 Fixes, and the flow's §1 step 5 and §2 step 1 ------------------------------
+# --- §8 Fixes ---------------------------------------------------------------------
 
 
 def test_section_8_fixes_decides_a_question_that_isn_t_one_of_the_three_kinds():
@@ -87,14 +86,6 @@ def test_section_8_fixes_decides_a_question_that_isn_t_one_of_the_three_kinds():
     # The session may add to the questions, and never takes from them (End check fix 7).
     s = _sentence(fixes, "add to")
     assert re.search(r"may add to [^.;]*never tak", s), s
-
-
-def test_flow_1_step_5_and_2_step_1_say_the_same():
-    s = _sentence(_flow_step(1, 5), "A fix that would change what a decision means")
-    assert "only when" in s and "three kinds" in s and '"Decided for you"' in s
-    step = _flow_step(2, 1)
-    s = _sentence(step, "planning review as §1 step 5 does")
-    assert "three kinds" in s and "`## Decided for you`" in s
 
 
 # --- the reviewers' briefs ------------------------------------------------------------

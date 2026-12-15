@@ -111,13 +111,3 @@ def _sentence(text: str, words: str) -> str:
 def _flow_questions() -> str:
     """The flow's "Decision questions", up to the next heading, as written (#963)."""
     return _between(_read(FLOW), "\n## Decision questions\n", "\n## ")
-
-
-def _flow_step(section: int, n: int) -> str:
-    """Step `n` of the flow's numbered section `section`, up to the next step
-    or the first paragraph that isn't part of it (a blank line, then an
-    unindented line), flattened, asserting the step is there (#963)."""
-    s = _between(_read(FLOW), f"\n## {section}. ", "\n## ")
-    assert f"\n{n}. " in s, f"flow §{section} has step {n}"
-    step = s.split(f"\n{n}. ", 1)[1]
-    return _flatten(re.split(rf"\n{n + 1}\. |\n\n(?=\S)", step, maxsplit=1)[0])

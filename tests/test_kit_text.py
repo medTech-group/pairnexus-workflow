@@ -391,15 +391,14 @@ def test_the_decided_for_you_test_reads_its_entry_and_bullets_with_the_shared_he
     assert "### Decided for you" not in source, "test_decided_for_you.py cuts the glossary's entry itself"
 
 
-# --- #963 round 1: a sentence, the flow's "Decision questions" and a flow step, read once ---
+# --- #963 round 1: a sentence and the flow's "Decision questions", read once ---
 
-DECISION_READERS = ("_sentence", "_flow_questions", "_flow_step")
+DECISION_READERS = ("_sentence", "_flow_questions")
 
 
 def test_the_decision_readers_are_shared_and_the_decided_for_you_test_has_no_copy():
-    """The overview's "Reuse, not copies": a sentence, the flow's "Decision
-    questions" and a numbered step of the flow are each read by one helper in
-    kit_text.py, which tests/test_decided_for_you.py imports rather than
+    """The overview's "Reuse, not copies": a sentence and the flow's "Decision
+    questions" are each read by one helper in kit_text.py, which tests/test_decided_for_you.py imports rather than
     copying. The older copies elsewhere are left to the architecture pass."""
     import test_decided_for_you
 
@@ -431,32 +430,6 @@ def test_flow_questions_is_the_flow_s_decision_questions_up_to_the_next_heading(
     assert "\n## " not in section
     assert "- **The three kinds.**" in section
 
-
-def test_flow_step_is_one_numbered_step_of_a_flow_section_flattened():
-    step = kit_text._flow_step(1, 5)
-    assert step.startswith("**Review it**")
-    assert "\n" not in step
-    assert "**Only then**" not in step
-    assert kit_text._flow_step(2, 1).startswith("Settle the idea")
-
-
-
-def test_flow_step_ends_at_the_step_s_last_paragraph_not_the_section_s_next_bold_lead():
-    # Round 2's finding 7: §4's last step is cut where its own text ends, never at §5's first bold lead.
-    step = kit_text._flow_step(4, 4)
-    assert step.startswith("**The reviews are clean**")
-    assert "**A pull request of research notes**" in step  # its own indented paragraph
-    assert "This section is the merge rule's one source" not in step
-    assert "Unattended runs" not in step and "**The never-list.**" not in step
-
-
-def test_flow_step_asserts_the_step_is_there():
-    try:
-        kit_text._flow_step(5, 1)
-    except AssertionError as e:
-        assert "5" in str(e) and "1" in str(e)
-    else:
-        raise AssertionError("no step 1 in flow §5, no text")
 
 def test_the_tests_page_lists_the_decision_readers():
     page = (KIT / PAGE).read_text(encoding="utf-8")
