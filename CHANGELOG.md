@@ -6,7 +6,7 @@
 
 - **Glossary:** `docs/glossary.md` gains "Decided for you". To stay under its 6,500 characters, it no longer names the upgrade that turns on a merge queue or unattended runs, or that **Check the set-up** suggests **Protect `main`**, and **Profile**, **Solo mode**, **Commit**, **Cloud session**'s why and **Ticket**'s why are shorter.
 - **Unchanged:** the six kinds, what blocks, the check before each question round, the re-reads, and every question asked before a draft exists.
-- **Words read:** a quick ticket goes up by 227 words, a spec by 587, building a ticket by 492 and a run by 132: `tests/test_words_read.py`'s ceilings are raised to their exact new counts, since this ticket adds the rule that item 5's later tickets build on; item 5's last ticket (#971) brings the sum of its tickets' changes to 0 or below on every path (spec #956, answer 16).
+- **Words read:** a quick ticket goes up by 227 words, a spec by 605, building a ticket by 510 and a run by 132: `tests/test_words_read.py`'s ceilings are raised to their exact new counts, since this ticket adds the rule that item 5's later tickets build on; item 5's last ticket (#971) brings the sum of its tickets' changes to 0 or below on every path (spec #956, answer 16).
 - **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_decided_for_you.py`, `tests/test_glossary.py`.
 
 ## 0.1.25

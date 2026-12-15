@@ -249,7 +249,7 @@ def test_the_planning_review_posts_both_record_kinds():
     # #442: only where no confirmed line or unobjected listed fix settles it.
     assert "the owner's later words plainly change an earlier answer" in brief
     assert "the later words stand" in brief
-    assert "where it's unclear whether they do, report it, so it goes to the owner (**Fixes**)" in brief
+    assert "where it's unclear whether they do, report it, so it goes to the owner when it is one of the three kinds (**Fixes**)" in brief
     edit = p.split("**An edit after publishing**", 1)[1]
     assert "any sensitive data (`profile.md`) left out and marked as left out" in edit
     # The read-back check's directory is made before the body is saved there.
