@@ -31,6 +31,7 @@ PARTS = {
         "Experience level": "experience-level",
         "Ticket": "ticket",
         "Spec": "spec",
+        "Decided for you": "decided-for-you",
         "Map": "map",
         "Study": "study",
         "Review panel": "review-panel",
@@ -65,6 +66,7 @@ MENTIONS = {
     "experience-level": r"\bexperience levels?\b",
     "ticket": r"\btickets?\b",
     "spec": r"\bspecs?\b",
+    "decided-for-you": r"\bdecided for you\b",
     "map": r"\bmaps?\b",
     "study": r"\bstud(?:y|ies)\b",
     "review-panel": r"\breview panels?\b",
@@ -123,7 +125,7 @@ def test_the_glossary_has_the_two_parts_with_each_word_under_its_part():
     assert list(parts) == list(PARTS)
     for part, words in PARTS.items():
         assert list(parts[part]) == list(words), part
-    assert sum(len(w) for w in PARTS.values()) == 28
+    assert sum(len(w) for w in PARTS.values()) == 29
 
 
 def test_each_heading_has_its_stable_anchor():

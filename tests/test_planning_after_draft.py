@@ -68,7 +68,7 @@ def test_each_recommendation_carries_its_evidence_and_yes_to_all_answers_only_th
     s = _sentence(fixes, "carries its evidence")
     assert "recommendation" in s
     # The rules are the flow's: §8 names them, and points there for every rule.
-    assert "every rule" in _sentence(fixes, '"Decision questions"')
+    assert '"Decision questions"' in _sentence(fixes, "under every rule")
     s = _sentence(fixes, '"yes to all"')
     assert "only" in s and "with a recommendation" in s
 

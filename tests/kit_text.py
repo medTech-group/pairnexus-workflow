@@ -12,6 +12,7 @@ from conftest import KIT
 
 PANEL = "skills/review-panel/SKILL.md"
 START = "skills/start/SKILL.md"
+FLOW = "docs/flow.md"
 
 
 def _read(rel: str) -> str:
@@ -95,3 +96,18 @@ def _lead(text: str, lead: str) -> str:
     while len(lines) > 1 and not lines[-1].strip():
         lines.pop()
     return "\n".join(lines)
+
+
+def _sentence(text: str, words: str) -> str:
+    """The one sentence of the flattened `text` that has `words`, asserting
+    exactly one does. A sentence ends at a "." or ";" before a capital, a bold
+    lead, a quote, a bracket or a backtick (#963)."""
+    sentences = re.split(r"(?<=[.;])\s+(?=[A-Z*\"(`])", _flatten(text))
+    found = [s for s in sentences if s and words in s]
+    assert len(found) == 1, f"one sentence has {words!r}: {found}"
+    return found[0]
+
+
+def _flow_questions() -> str:
+    """The flow's "Decision questions", up to the next heading, as written (#963)."""
+    return _between(_read(FLOW), "\n## Decision questions\n", "\n## ")

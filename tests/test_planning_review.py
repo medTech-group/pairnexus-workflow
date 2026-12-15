@@ -167,7 +167,7 @@ def test_the_planning_review_names_its_inputs():
     p = _planning()
     for words in (
         "the diff as `diff.patch`, or the spec's draft as `spec.md`",
-        "the whole body exactly as it will be published, any footer or marker included",
+        "the whole body exactly as it will be published, its `## Decided for you` section and any footer or marker included",
         "the owner's answers as posted",
         "the ADRs and glossary",
         "the decision ticket and its map, or the item's issue",
@@ -249,7 +249,7 @@ def test_the_planning_review_posts_both_record_kinds():
     # #442: only where no confirmed line or unobjected listed fix settles it.
     assert "the owner's later words plainly change an earlier answer" in brief
     assert "the later words stand" in brief
-    assert "where it's unclear whether they do, report it, so it goes to the owner (**Fixes**)" in brief
+    assert "where it's unclear whether they do, report it, so it goes to the owner when it is one of the three kinds (**Fixes**)" in brief
     edit = p.split("**An edit after publishing**", 1)[1]
     assert "any sensitive data (`profile.md`) left out and marked as left out" in edit
     # The read-back check's directory is made before the body is saved there.
