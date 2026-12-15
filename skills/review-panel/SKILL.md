@@ -322,7 +322,7 @@ Any other finding is a **note**: wording, a citation, an edge case the plan work
   WF review-record --kind spec --round <n> --body /tmp/review-<issue>-spec-r<n>/spec.md --reviewers spec,correctness --clean > /tmp/review-<issue>-spec-r<n>/record.md
   ```
 
-  (`--not-clean`, for either record, only when the round has a finding of the six kinds (**What blocks**); notes alone leave it `--clean`.)
+  (`--not-clean`, for either record, only when the round has a finding of the six kinds that counts (**What blocks**, where a finding waiting for the batch doesn't); notes alone leave it `--clean`.)
 - the one read after the last round (**One read after the last round**) gets a spec record for the published body, with the last round's number, posted after the rounds' records: `WF review-record --kind spec --round <n> --body /tmp/review-<issue>-spec-check/published.md --reviewers checker --clean > /tmp/plan-check-<issue>-after/record.md` (`--not-clean` when it found something wrong). `checker` is recorded alone, and only on a spec record. It counts as a read of that body.
 
   What `workflow ready` notes on a spec's ready tickets, from the latest spec record for its current body from an account with write access: with none, "spec #<n>: no review has read its current body" (never reviewed, or edited since), which a round or the one read on that body lifts; with one that isn't clean and was posted before ADR 0003's rule came in (the kit's second cutoff), "spec #<n> has no clean review: check it before building", which the one round under the new rule lifts (**Rounds**); with a clean one, or one that isn't clean from on or after the cutoff, no note, since its open findings hold the tickets they name.

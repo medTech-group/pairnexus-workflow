@@ -100,6 +100,13 @@ def test_a_safety_spec_s_finding_sent_to_its_batch_still_counts_so_the_next_roun
     assert "doesn't count" not in s, s
 
 
+def test_records_leave_a_round_clean_when_its_only_findings_wait_for_the_batch():
+    # Round 1's finding 11: Records' clean rule matches What blocks.
+    s = _sentence(_para("Records:"), "notes alone leave it `--clean`")
+    rule = re.search(r"\(`--not-clean`, for either record, only when .*?notes alone leave it `--clean`", s)
+    assert rule and "waiting for the batch" in rule[0] and "**What blocks**" in rule[0], s
+
+
 def test_a_later_round_doesn_t_report_a_finding_waiting_for_the_owner_again():
     s = _sentence(_para("A later round's briefs"), "waiting for the owner")
     assert "`previous.md`" in s, s
