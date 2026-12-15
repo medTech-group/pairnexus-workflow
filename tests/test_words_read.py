@@ -93,8 +93,8 @@ PATHS = {
 # its count); raise one only with the reason in the pull request's body.
 CEILINGS = {
     "a quick ticket": 25_978,
-    "a spec": 43_621,
-    "building a ticket": 37_995,
+    "a spec": 43_647,
+    "building a ticket": 38_021,
     "a run": 51_695,
 }
 

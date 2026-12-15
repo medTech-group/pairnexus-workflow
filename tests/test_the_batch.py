@@ -80,6 +80,13 @@ def test_a_round_whose_only_findings_wait_for_the_batch_is_clean():
     assert "a round with no other finding of the six kinds is clean" in s, s
 
 
+def test_a_safety_spec_s_finding_sent_to_its_batch_still_counts_so_the_next_round_reads_the_answers():
+    # Round 1's findings 5 and 9: the clean-round exemption leaves out a spec under its safety rules.
+    s = _sentence(_para("What blocks."), "the next round runs and reads the answers")
+    assert "spec under its safety rules" in s and "batch" in s and "counts" in s, s
+    assert "doesn't count" not in s, s
+
+
 def test_a_later_round_doesn_t_report_a_finding_waiting_for_the_owner_again():
     s = _sentence(_para("A later round's briefs"), "waiting for the owner")
     assert "`previous.md`" in s, s
