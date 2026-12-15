@@ -371,3 +371,21 @@ def test_the_tests_page_lists_the_spec_path_readers():
     helpers = page.split("\n## Helpers\n", 1)[1].split("\n## ", 1)[0]
     for name in SPEC_READERS:
         assert re.search(rf"^- `{name}`: in `kit_text\.py`, \S.*#934", helpers, re.M), name
+
+
+# --- #963 round 1: the "Decided for you" test reads with the shared helpers ------
+
+
+def test_the_decided_for_you_test_reads_its_entry_and_bullets_with_the_shared_helpers():
+    """The overview's "Reuse, not copies": tests/test_decided_for_you.py reads
+    the glossary's entry with `_entry` and the "**The three kinds" bullet with
+    `_lead`, rather than cutting either by hand."""
+    import test_decided_for_you
+
+    defined = _defined("tests/test_decided_for_you.py")
+    for name in ("_entry", "_lead"):
+        assert name not in defined, f"{name}: a copy in test_decided_for_you.py"
+        assert getattr(test_decided_for_you, name) is getattr(kit_text, name), name
+    assert "_kinds" not in defined, "test_decided_for_you.py cuts the three kinds' bullet itself"
+    source = (KIT / "tests/test_decided_for_you.py").read_text(encoding="utf-8")
+    assert "### Decided for you" not in source, "test_decided_for_you.py cuts the glossary's entry itself"

@@ -12,10 +12,9 @@ checks what it requires rather than its exact wording."""
 import re
 
 from changelog_notes import entry
-from kit_text import START, _between, _flatten, _lead, _planning, _read
+from kit_text import START, _between, _entry, _flatten, _lead, _planning, _read
 
 FLOW = "docs/flow.md"
-KINDS = "**The three kinds"
 
 
 def _sentences(text: str) -> list[str]:
@@ -36,12 +35,6 @@ def _flow_questions() -> str:
 def _start_questions() -> str:
     """`start`'s "Decision questions": from its bold lead to the next heading."""
     return _between(_read(START), "\n**Decision questions**", "\n## ")
-
-
-def _kinds(text: str) -> str:
-    """The one bullet that opens with **The three kinds**, flattened."""
-    assert text.count(f"- {KINDS}") == 1, "one bullet opens with **The three kinds**"
-    return _flatten(text.split(f"- {KINDS}", 1)[1].split("\n- **", 1)[0])
 
 
 def _flow_step(section: int, n: int) -> str:
@@ -70,7 +63,7 @@ def _assert_the_three_kinds(k: str):
 
 
 def test_the_flow_s_decision_questions_define_the_three_kinds():
-    k = _kinds(_flow_questions())
+    k = _flatten(_lead(_flow_questions(), "The three kinds"))
     _assert_the_three_kinds(k)
     # Once a draft exists, and the request's places named (spec #956, the first kind).
     assert "Once a draft exists" in k
@@ -81,7 +74,7 @@ def test_the_flow_s_decision_questions_define_the_three_kinds():
 
 
 def test_start_s_decision_questions_define_the_three_kinds():
-    k = _kinds(_start_questions())
+    k = _flatten(_lead(_start_questions(), "The three kinds"))
     _assert_the_three_kinds(k)
     assert 'flow, "Decision questions"' in k
 
@@ -231,11 +224,9 @@ def test_sensitive_data_is_left_out_of_the_open_findings_comment_and_marked():
 
 
 def test_the_glossary_says_what_decided_for_you_is():
-    text = _read("docs/glossary.md")
-    body = _between(text, "\n### Decided for you\n", "\n### ")
-    what = _flatten(body.split("**Why it matters to you:**", 1)[0])
+    what = _flatten(_entry("Decided for you").split("**Why it matters to you:**", 1)[0])
     assert "[spec](#spec)" in what
-    assert len(text) < 6500
+    assert len(_read("docs/glossary.md")) < 6500
 
 
 # --- the changelog --------------------------------------------------------------------------
