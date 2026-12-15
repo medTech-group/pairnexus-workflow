@@ -436,3 +436,15 @@ def test_the_tests_page_lists_the_decision_readers():
     helpers = page.split("\n## Helpers\n", 1)[1].split("\n## ", 1)[0]
     for name in DECISION_READERS:
         assert re.search(rf"^- `{name}`: in `kit_text\.py`, \S.*#963", helpers, re.M), name
+
+
+# --- #963 round 3: the changelog's Glossary bullet, read with the shared helper ---
+
+
+def test_the_decided_for_you_test_reads_the_changelog_s_glossary_bullet_with_lead():
+    """The overview's "Reuse, not copies": tests/test_decided_for_you.py reads
+    its changelog note's "**Glossary:**" bullet with `_lead`, rather than
+    picking the line that opens with it by hand."""
+    source = (KIT / "tests/test_decided_for_you.py").read_text(encoding="utf-8")
+    assert 'startswith("- **' not in source, "test_decided_for_you.py cuts a bold-led bullet itself"
+    assert '_lead(entry("#963"), "Glossary:")' in source

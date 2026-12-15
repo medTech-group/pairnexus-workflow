@@ -219,7 +219,7 @@ def test_changelog_note_under_unreleased():
 
 def test_the_glossary_bullet_lists_every_entry_the_change_shortened():
     # Round 2's finding 3: each entry this change shortened is named among those "shorter".
-    (bullet,) = [l for l in entry("#963").splitlines() if l.startswith("- **Glossary:**")]
+    bullet = _lead(entry("#963"), "Glossary:")
     shorter = re.search(r", and (\*\*Profile\*\*.*) are shorter", bullet)
     assert shorter, bullet
     for name in ("Profile", "Solo mode", "Protect `main`", "Commit", "Cloud session", "Ticket"):
