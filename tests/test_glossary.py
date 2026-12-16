@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from conftest import KIT
+from kit_text import WHY
 
 from workflow import vendor
 
@@ -32,6 +33,7 @@ PARTS = {
         "Ticket": "ticket",
         "Spec": "spec",
         "Decided for you": "decided-for-you",
+        "The batch": "the-batch",
         "Map": "map",
         "Study": "study",
         "Review panel": "review-panel",
@@ -67,6 +69,7 @@ MENTIONS = {
     "ticket": r"\btickets?\b",
     "spec": r"\bspecs?\b",
     "decided-for-you": r"\bdecided for you\b",
+    "the-batch": r"\bthe batch\b",
     "map": r"\bmaps?\b",
     "study": r"\bstud(?:y|ies)\b",
     "review-panel": r"\breview panels?\b",
@@ -81,8 +84,6 @@ MENTIONS = {
     "profile": r"\bprofiles?\b",
     "check-the-set-up": r"\bcheck the set-up\b",
 }
-
-WHY = "**Why it matters to you:**"
 
 
 def _slug(heading: str) -> str:
@@ -125,7 +126,7 @@ def test_the_glossary_has_the_two_parts_with_each_word_under_its_part():
     assert list(parts) == list(PARTS)
     for part, words in PARTS.items():
         assert list(parts[part]) == list(words), part
-    assert sum(len(w) for w in PARTS.values()) == 29
+    assert sum(len(w) for w in PARTS.values()) == 30
 
 
 def test_each_heading_has_its_stable_anchor():
