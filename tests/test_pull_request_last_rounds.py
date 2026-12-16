@@ -30,7 +30,14 @@ def test_a_pull_request_s_question_rounds_after_its_last_round_get_one_re_read()
     s = _sentence(_reread(), "get one re-read")
     assert "question rounds sent after its last round" in s, s
     assert "before it's offered" in s, s
-    assert "only what their answers changed" in s, s
+    # Round 1, findings 5 and 9 on #1009: it reads what changed since the last
+    # round's diff, not only the answers' changes: that round's fixes, and the
+    # fixes those rounds' checks made outside them, which no read has seen
+    # (`planning-checker`'s **A re-read**), given as its report and posts list them.
+    assert "only what changed in the pull request since its last round's diff" in s, s
+    assert "that round's fixes" in s and "those rounds' checks' fixes" in s, s
+    assert "what their answers changed" in s, s
+    assert "the fixes the last round's report lists" in s and "those rounds' posts" in s, s
     assert "asks nothing" in s, s
     # The owner's answer in their own words reaches the read, tagged.
     assert "`answers.md`" in s and "**the owner's own words**" in s, s
