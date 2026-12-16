@@ -74,8 +74,9 @@ def test_the_read_s_fix_covers_a_question_about_the_owner_s_own_words():
 
 def test_ask_or_fix_states_the_exception_where_the_rule_is():
     # As it names the breakdown check's re-read as its exception.
+    # The rule says it has one, and the exception follows it.
     rule = _sentence(_ask_or_fix(), "tagged as the owner's own words")
-    assert "always **ask**" not in rule, rule
+    assert "save one" in rule, rule
     exception = _sentence(_ask_or_fix(), STALE)
     assert "exception" in exception and "batch question" in exception, exception
     assert "**Before a round**" in exception, exception
@@ -88,7 +89,8 @@ def test_a_finding_about_their_words_the_current_draft_still_contains_keeps_ask(
     # Only the owner changes their words.
     rule = _sentence(_ask_or_fix(), "tagged as the owner's own words")
     assert "**ask**" in rule and "only the owner changes their words" in rule, rule
-    assert "the current draft still contains" in rule, rule
+    kept = [s for s in _sentences(_ask_or_fix()) if "still contains" in s and "can't tell" not in s]
+    assert len(kept) == 1 and _mark(kept[0]) == "ask", kept
 
 
 def test_a_question_the_checker_can_t_tell_is_stale_is_not_dropped():
