@@ -22,10 +22,12 @@ import pytest
 from changelog_notes import entry
 from kit_text import (
     _add_to_an_existing_issue,
+    _bullet,
     _edit_the_spec_first,
     _in_order,
     _planning_para,
     _sentence,
+    _spec_step_3,
     _start_questions_intro,
 )
 
@@ -142,6 +144,23 @@ def test_section_8_posts_what_an_edit_leaves_open_only_once_it_is_saved():
     assert "once the edited body is saved" in s, s
     assert s.index("once the edited body is saved") < s.index('"Open findings" comment'), s
     assert "(`review-panel` §8, **An edit after publishing**)" in _findings()
+
+
+def test_a_finding_whose_question_isn_t_the_owner_s_closes_only_once_the_edit_is_saved():
+    # Round 1 of #1013, finding 5: **Closing an open finding** and §8 closed a
+    # finding whose question isn't the owner's, and readied its tickets, once
+    # the edit's round confirmed it, before the batch, the one read and the
+    # save. Each now closes it only once the edited body is saved.
+    places = {
+        "§8 Open findings": _planning_para("Open findings."),
+        "start": _bullet(_spec_step_3(), "Closing an open finding"),
+    }
+    for where, text in places.items():
+        s = _sentence(text, "once the edit's one round")
+        assert "question isn't the owner's" in s, (where, s)
+        assert "and the edited body is saved" in s, (where, s)
+    s = _sentence(_planning_para("An edit after publishing"), "confirms fixed")
+    assert "once the edited body is saved" in s, s
 
 
 def test_the_tickets_the_change_touches_are_changed_after_the_save():
