@@ -855,7 +855,7 @@ def test_the_tests_page_lists_the_flow_bullet_reader():
 
 # --- #966 round 1: start's Add to an existing issue steps, read once ---
 
-ADD_STEP_USERS = ("test_edit_batch", "test_edit_since_md")
+ADD_STEP_USERS = ("test_edit_batch", "test_edit_since_md", "test_before_each_round")
 
 
 def test_the_add_to_an_existing_issue_steps_are_read_with_the_shared_reader():

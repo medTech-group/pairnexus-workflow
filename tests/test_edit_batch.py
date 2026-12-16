@@ -28,6 +28,7 @@ from kit_text import (
     _sentence,
     _sentences,
     _spec_step_3,
+    _start_questions_intro,
 )
 
 EDIT = "An edit after publishing"
@@ -56,9 +57,18 @@ def test_the_request_is_posted_first_tagged_with_sensitive_data_left_out():
 
 
 def test_an_edit_asks_nothing_before_its_round():
-    # Answer 8: no separate first question round.
+    # Answer 8: no separate first question round. Round 1, finding 13: no
+    # decision question, since `start`'s **Make this change** is a routing choice.
     s = _sentence(_edit(), "before its round")
-    assert "asks no question" in s, s
+    assert "asks no decision question" in s, s
+
+
+def test_the_request_posted_holds_a_change_it_reply_word_for_word():
+    # Round 1, finding 7: what the owner types at **Change it** is their request
+    # too, so the round and the batch read it.
+    s = _sentence(_edit(), "request for the change")
+    assert "**Change it**" in s and "word for word" in s, s
+    assert s.index("**Change it**") < s.index("round reads it"), s
 
 
 def test_the_order_is_request_draft_d_lines_round_batch_one_read_save():
@@ -141,25 +151,51 @@ def test_edit_the_spec_first_asks_one_batch_after_its_round():
     assert "each round checked before it's asked" not in b
 
 
-def test_add_to_an_existing_issue_posts_the_request_and_asks_one_batch():
+def test_add_to_an_existing_issue_posts_the_request_and_asks_make_this_change():
     step = _add_to_an_existing_issue_step(1)
     assert step.startswith("On a spec"), step
     s = _sentence(step, "post their request")
     assert "spec's issue" in s and "word for word" in s and "**the owner's own words**" in s, s
     assert "`profile.md`" in s and "marked as left out" in s, s
-    assert "asks nothing before its round" in s, s
-    s = _sentence(step, "one batch")
-    assert "three kinds" in s and "after its round" in s and "before it is saved" in s, s
-    assert "checked before it's asked" in s and "tagged" in s, s
-    assert "(`review-panel` §8, **An edit after publishing**)" in s, s
-    # Its old first question round is gone.
+    assert "asks no decision question before its round" in s, s
+    # Its old first question round is gone, and its batch waits for step 3.
     assert "ask the questions the change raises first" not in step
+    assert "batch" not in step, step
     # The change is shown for the yes after the request is posted.
     assert step.index("request") < step.index("**Make this change (Recommended)**")
 
 
+def test_make_this_change_is_a_routing_choice_and_a_change_it_reply_is_posted():
+    # Round 1, findings 7 and 13.
+    s = _sentence(_add_to_an_existing_issue_step(1), "**Make this change (Recommended)**")
+    assert "a routing choice" in s, s
+    assert "**Change it**" in s and "posted" in s and "word for word" in s and "tagged" in s, s
+    assert "request" in s.split("**Change it**", 1)[1], s
+    # start's decision questions name only the edit's batch, not its questions.
+    intro = _start_questions_intro()
+    assert "the questions of **Edit the spec first**" not in intro
+    s = _sentence(intro, "**Add to an existing issue**")
+    assert "the edit's batch" in s, s
+
+
+def test_add_to_an_existing_issue_steps_run_in_section_8_s_order():
+    # Round 1, finding 14: request and yes, then the round, then the batch, the
+    # one read and the save, one step after another.
+    one, two, three = (_add_to_an_existing_issue_step(n) for n in (1, 2, 3))
+    _in_order(one, "post their request", "**Make this change (Recommended)**")
+    assert two.startswith("Edit it on yes"), two
+    _in_order(two, "body as published before the edit is saved", "another planning round")
+    for later in ("batch", "one read"):
+        assert later not in two, later
+    s = _sentence(three, "one batch")
+    assert "three kinds" in s and "after its round" in s and "before it is saved" in s, s
+    assert "checked before it's asked" in s and "tagged" in s, s
+    _in_order(three, "one batch", "the one read", "change them the same way")
+    assert "(`review-panel` §8, **An edit after publishing**)" in three
+
+
 def test_add_to_an_existing_issue_saves_the_edit_after_the_one_read():
-    step = _add_to_an_existing_issue_step(2)
+    step = _add_to_an_existing_issue_step(3)
     _in_order(step, "its round", "its batch", "the one read")
 
 

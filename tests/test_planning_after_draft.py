@@ -173,7 +173,7 @@ def test_an_edit_after_publishing_posts_its_request_and_batch_on_the_spec_s_issu
 def test_an_edit_after_publishing_asks_nothing_before_its_round():
     # #966 (answer 8): no question round of its own, so nothing to re-read.
     edit = _para("An edit after publishing")
-    assert "asks no question" in _sentence(edit, "before its round")
+    assert "asks no decision question" in _sentence(edit, "before its round")
     assert "re-read" not in edit
 
 
