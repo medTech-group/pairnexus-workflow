@@ -154,6 +154,21 @@ def test_one_read_has_no_record():
     assert "review-record" not in _one_read()
 
 
+def test_the_one_read_s_comment_is_posted_even_when_it_found_nothing():
+    # Round 1, finding 8 (a): with no post, a session that carries on, which
+    # looks for one, would run the read again.
+    s = _sentence(_one_read(), "**fix** findings")
+    assert 'in one comment headed "One read"' in s, s
+    assert 'even when it found nothing ("nothing found")' in s, s
+
+
+def test_a_session_that_carries_on_looks_for_the_batch_s_post_only_where_there_is_one():
+    # Round 1, finding 8 (b): with no finding ever waiting there is no batch,
+    # and the last round's result line is what the "One read" post follows.
+    s = _sentence(_one_read(), "carries on")
+    assert "the last round's result line and the batch's post, if there is one" in s, s
+
+
 def test_the_last_question_rounds_paragraph_is_gone():
     # #1009's paragraph is replaced whole: no question round follows a pull request's last round but the batch.
     assert "**A pull request's last question rounds" not in _planning()
