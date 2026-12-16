@@ -250,6 +250,17 @@ def test_a_batch_question_left_open_holds_its_tickets_as_today():
     assert "`needs-info`" in b and "`## Breakdown check`" in b and '"Open:"' in b, b
 
 
+def test_a_breakdown_batch_question_left_open_is_told_from_the_planning_review_s():
+    # Round 1, finding 11: one left open holds its tickets under `## Breakdown
+    # check`; the planning review's is an open finding, held under `## Planning review`.
+    assert "a breakdown batch question answered **Leave them open**" in _step3_bullet("A finding left open")
+    s = _sentence(_flow_bullet("The breakdown check."), "keeps the tickets it affects")
+    assert s.startswith("A breakdown batch question left open"), s
+    s = _sentence(_step3_bullet("A finding the planning review left open"), "batch question left open")
+    assert s.startswith("A planning review's batch question"), s
+    s = _sentence(_flow_bullet("What's left"), "batch question left open")
+    assert s.startswith("A planning review's batch question"), s
+
 def test_settling_is_one_round_on_its_own_terms_each_option_showing_its_blocked_by():
     p = _step3_bullet("Settling a held-back ticket.")
     assert "re-read" not in p, p
