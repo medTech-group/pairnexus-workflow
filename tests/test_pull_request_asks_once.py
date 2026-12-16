@@ -206,6 +206,10 @@ def test_the_flow_s_reads_that_stay_name_one_read_for_a_spec_or_a_pull_request()
     s = _sentence(_flow_bullet("Not the planning review."), "The reads that stay")
     assert "the one read after the last round, a spec's or a pull request's, which asks nothing" in s, s
     assert "re-read of its last question rounds" not in s, s
+    # Round 1, findings 7 and 12: a pull request's one read has no record
+    # (§8, **A pull request's one read**), so only a spec's posts a spec record.
+    assert "only a spec's one read posts a spec record" in s, s
+    assert "only the last posts" not in s, s
 
 
 def test_the_flow_lists_a_pull_request_s_batch_question_left_open_in_its_body():

@@ -243,8 +243,9 @@ def test_the_flow_lists_the_reads_that_stay():
         assert read in s, read
     assert "asks nothing" in s, s
     assert "re-reads once" not in n and "the re-reads and" not in n
-    # Only the one read after the last round posts a spec record (§8, **Records**).
-    assert "only the last posts a spec record" in s, s
+    # Only a spec's one read posts a spec record (§8, **Records**), never a pull
+    # request's (#968, round 1, findings 7 and 12).
+    assert "only a spec's one read posts a spec record" in s, s
 
 
 # --- the study's line (End check fix 11) -------------------------------------
