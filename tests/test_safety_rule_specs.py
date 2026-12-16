@@ -219,7 +219,8 @@ def test_a_rule_first_named_where_no_round_follows_sends_the_spec_to_one_more_ro
     # finding of the six kinds, is read against by one more round before any ticket is ready.
     r = _lead("Rounds:")
     assert "A rule first named where no round follows that reads the whole document against it" in r
-    for read in ("in a round with no finding of the six kinds", "the one read after the last round",
+    # #998: a clean round as What blocks gives it, one whose only findings wait for the batch included.
+    for read in ("in a clean round (**What blocks**)", "the one read after the last round",
                  "a re-read", "the breakdown check"):
         assert read in r, read
     assert "sends the spec to one more round" in r and "before any ticket is ready" in r
