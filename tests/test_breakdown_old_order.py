@@ -78,6 +78,16 @@ def test_the_old_order_case_reads_the_last_breakdown_check_post():
     assert 'posted in or after the "Breakdown check" post' not in s, s
 
 
+def test_the_new_order_case_starts_from_the_last_breakdown_check_post():
+    # Round 2 of #1017, finding 5: with two "Breakdown check" posts, the last
+    # one new-order, the new order's case starts from the breakdown in the
+    # last, never the first's, so the owner's change at **Agree these**, read
+    # only by the second, is kept.
+    s = _sentence(_step_3_carrying_on(), 'with a "Breakdown check" post')
+    assert s.startswith("Without one"), s
+    assert 'start from the breakdown in it (with more than one, the last)' in s, s
+
+
 def test_the_case_after_the_old_order_s_names_the_post_it_lacks():
     # Round 1 of #1017, finding 7: after the old-order sentence, a bare
     # "neither" could pair with its two marks (a round's answers, a later
