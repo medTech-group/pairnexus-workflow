@@ -745,3 +745,48 @@ def test_the_current_draft_test_reads_the_checker_with_the_shared_reader():
 def test_the_tests_page_lists_the_checker_section_reader():
     page = kit_text._read("docs/architecture/tests.md")
     assert re.search(r"^- `_checker_section`: in `kit_text\.py`, \S.*#1000", page, re.M)
+
+
+# --- #1004 round 1: start's step 3, the carrying-on sentence and the id, read once ---
+
+# Each shared reader, with the test files that read with it and no copy of it.
+BATCH_READERS = {
+    "_spec_step_3": ("test_open_findings", "test_batch_dropped_finding"),
+    "_carrying_on": ("test_batch_across_sessions", "test_batch_dropped_finding"),
+    "ID": ("test_batch_across_sessions", "test_batch_dropped_finding"),
+}
+
+
+def test_the_step_3_carrying_on_and_id_readers_are_shared_with_no_copy():
+    """The overview's "Reuse, not copies" (#1004): `start`'s Spec step 3, §8's
+    carrying-on sentence and a waiting finding's id are each one name in
+    kit_text.py, which the files that read them import rather than copy."""
+    import importlib
+
+    assert set(BATCH_READERS) <= _defined("tests/kit_text.py")
+    for name, users in BATCH_READERS.items():
+        for user in users:
+            assert name not in _defined(f"tests/{user}.py"), f"{name}: a copy in {user}.py"
+            assert getattr(importlib.import_module(user), name) is getattr(kit_text, name), f"{user}.{name}"
+    src = kit_text._read("tests/test_batch_dropped_finding.py")
+    assert "3. **The tickets.**" not in src, "test_batch_dropped_finding.py cuts step 3 itself"
+
+
+def test_spec_step_3_is_start_s_spec_step_3_flattened():
+    s = kit_text._spec_step_3()
+    assert s.startswith("Read `to-tickets`' `SKILL.md`"), s[:40]
+    assert "- **A finding the planning review left open" in s
+    assert "\n" not in s and "**Commit what the session wrote,**" not in s
+    assert s.strip() in kit_text._spec_path()
+
+
+def test_carrying_on_is_the_count_s_one_sentence_on_what_a_session_that_carries_on_asks():
+    s = kit_text._carrying_on()
+    assert s == kit_text._sentence(kit_text._planning_para("The count across sessions."), "no posted question round names")
+    assert kit_text.ID == "round <n>, finding <k>"
+
+
+def test_the_tests_page_lists_the_step_3_carrying_on_and_id_readers():
+    helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
+    for name in BATCH_READERS:
+        assert re.search(rf"^- `{name}`: in `kit_text\.py`, \S.*#1004", helpers, re.M), name

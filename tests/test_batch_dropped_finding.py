@@ -24,11 +24,10 @@ tests do, each test reads its part with `tests/kit_text.py`'s shared readers."""
 import pytest
 
 from changelog_notes import entry
-from kit_text import _between, _bullet, _checker_section, _flatten, _flow_questions, _lead, _sentence
-from kit_text import _sentences, _spec_path, _start_questions
+from kit_text import ID, _bullet, _carrying_on, _checker_section, _flatten, _flow_questions, _lead, _sentence
+from kit_text import _sentences, _spec_path, _spec_step_3, _start_questions
 from kit_text import _planning_para as _para
 
-ID = "round <n>, finding <k>"
 DROPPED = "each finding it dropped, with why"
 NOT_OPEN = "one the batch's post names as dropped"
 
@@ -37,11 +36,6 @@ def _drop() -> str:
     """`review-panel` §8 **Fixes**' one sentence that drops or rewords a waiting
     finding the current draft no longer contains."""
     return _sentence(_para("Fixes:"), "no longer contains")
-
-
-def _step_3() -> str:
-    """`start`'s Spec step 3, flattened."""
-    return _between(_spec_path(), "3. **The tickets.**", "\0")
 
 
 # --- the drop: only the check, before the batch is asked, in every batch ---------------------------
@@ -122,13 +116,9 @@ def test_a_batch_left_with_no_question_is_posted_all_the_same():
 # --- every place that decides whether a batch finding is open agrees --------------------------------
 
 
-def _carry_on() -> str:
-    return _sentence(_para("The count across sessions."), "no posted question round names")
-
-
 PLACES = {
     # `review-panel` §8: #999's rule for a session that carries on.
-    "the count across sessions": (_carry_on, "left open or unanswered it is an open finding (**Open findings**)",
+    "the count across sessions": (_carrying_on, "left open or unanswered it is an open finding (**Open findings**)",
                                   f"{NOT_OPEN} was never asked and is not open"),
     # `review-panel` §8: what the "Open findings" comment lists.
     "§8 open findings": (lambda: _sentence(_para("Open findings."), "batch question left open or unanswered"),
@@ -137,7 +127,7 @@ PLACES = {
     "start step 2": (lambda: _sentence(_bullet(_spec_path(), "Open findings."), "batch question left open"),
                      "A batch question left open or unanswered is one too", f"{NOT_OPEN} is not"),
     # `start`'s Spec step 3: the tickets an open finding holds.
-    "start step 3": (lambda: _sentence(_bullet(_step_3(), "A finding the planning review left open"), "batch question left open"),
+    "start step 3": (lambda: _sentence(_bullet(_spec_step_3(), "A finding the planning review left open"), "batch question left open"),
                      "A batch question left open or unanswered is one (step 2)", f"{NOT_OPEN} is not"),
     # The flow's "What's left": a batch question goes to open findings instead.
     "the flow": (lambda: _sentence(_lead(_flow_questions(), "What's left"), "batch question left open"),
@@ -166,7 +156,7 @@ def test_the_places_that_route_a_batch_question_route_only_one_left_open():
 
 @pytest.mark.parametrize("spec", ["ordinary", "under its safety rules"])
 def test_a_session_that_carries_on_after_the_batch_never_asks_a_dropped_one_or_counts_it_open(spec):
-    s = _carry_on()
+    s = _carrying_on()
     # It asks, in its batch, only a waiting finding no posted round names, at
     # the batch's time for either kind of spec...
     when = "under its safety rules, before its next round" if spec != "ordinary" else "otherwise after its last round"
@@ -181,10 +171,10 @@ def test_a_session_that_carries_on_after_the_batch_never_asks_a_dropped_one_or_c
     # one holds none; a safety spec's, after **Publish with what is open**, get an
     # "Open:" line for each open finding, which a dropped one isn't.
     if spec == "ordinary":
-        held = _bullet(_step_3(), "A finding the planning review left open")
+        held = _bullet(_spec_step_3(), "A finding the planning review left open")
         assert "holds only the build tickets it names" in held, held
     else:
-        held = _bullet(_step_3(), "A spec under its safety rules")
+        held = _bullet(_spec_step_3(), "A spec under its safety rules")
         assert '"Open:" line for each open finding, whatever it touches' in held, held
     assert f"{NOT_OPEN} is not" in _sentence(_bullet(_spec_path(), "Open findings."), "batch question left open")
 

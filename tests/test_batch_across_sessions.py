@@ -17,20 +17,13 @@ import re
 
 from changelog_notes import entry
 from kit_text import _planning_para as _para
-from kit_text import _sentence, _sentences, _spec_path
+from kit_text import ID, _carrying_on, _sentence, _sentences, _spec_path
 
 COUNT = "The count across sessions."
-ID = "round <n>, finding <k>"
 
 
 def _count_sentence(words: str) -> str:
     return _sentence(_para(COUNT), words)
-
-
-def _carrying_on() -> str:
-    """§8 **The count across sessions**' one sentence on what a session that
-    carries on asks in its batch."""
-    return _count_sentence("no posted question round names")
 
 
 # --- where the waiting findings are kept ------------------------------------------------

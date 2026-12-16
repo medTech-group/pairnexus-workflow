@@ -22,11 +22,14 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `_entry`: in `kit_text.py`, the glossary's entry under a given `### ` heading, up to the next entry, as written, as `test_known_defects.py` and `test_rule_docs.py` read it (#930).
 - `_lead`: in `kit_text.py`, the text after a given bold lead: the one paragraph it opens, with its list, up to the next bold-led paragraph (#913); or, only when no paragraph opens with it, the one list item (`- **<lead>`, at any indent) with the lines indented under it, up to the next item, paragraph or heading, as `test_known_defects.py` reads `build-ticket`'s items (#930). It asserts exactly one opens with it.
 - `_spec_path`: in `kit_text.py`, `start`'s Spec path, steps 2 and 3, flattened, as `test_old_rule_read.py` reads it (#934).
+- `_spec_step_3`: in `kit_text.py`, `start`'s Spec path, step 3 (the tickets), flattened, as `test_open_findings.py` and `test_batch_dropped_finding.py` read it (#1004).
 - `_bullet`: in `kit_text.py`, a flattened text's bullet opening with a given bold lead, up to the next bullet, asserting exactly one opens with it (#934).
 - `_held_back_row`: in `kit_text.py`, `start`'s one "Carrying on" row for a held-back build ticket, as written (#934).
 - `_sentence`: in `kit_text.py`, the one sentence of a flattened text that has given words, asserting exactly one does, as `test_decided_for_you.py` reads a rule (#963).
 - `_sentences`: in `kit_text.py`, a flattened text's sentences, in order, split as `_sentence` splits them, as `test_batch_clean_records.py` reads every sentence restating a clean round (#998).
 - `_planning_para`: in `kit_text.py`, `review-panel` §8's part after a given bold lead, as `_lead` reads it, flattened, as `test_the_batch.py` and `test_batch_clean_records.py` read §8 (#998).
+- `_carrying_on`: in `kit_text.py`, §8 **The count across sessions**' one sentence on what a session that carries on asks in its batch, as `test_batch_across_sessions.py` and `test_batch_dropped_finding.py` read it (#1004).
+- `ID`: in `kit_text.py`, a waiting finding's id as the batch's post names it, `round <n>, finding <k>`, as `test_batch_across_sessions.py` and `test_batch_dropped_finding.py` read it (#1004).
 - `_start_questions`: in `kit_text.py`, `start`'s "Decision questions", from its bold lead up to the next heading, as written, as `test_decided_for_you.py` and `test_the_batch.py` read it (#964).
 - `_start_questions_intro`: in `kit_text.py`, `start`'s "Decision questions" after its bold lead, up to its first list item, as written, as `test_decided_for_you.py` and `test_the_batch.py` read it (#964).
 - `_flow_questions`: in `kit_text.py`, the flow's "Decision questions", up to the next heading, as written (#963).
