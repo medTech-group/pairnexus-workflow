@@ -20,6 +20,7 @@ from kit_text import (
     _planning,
     _planning_para,
     _sentence,
+    _spec_step_4,
 )
 
 ONE_READ = "A pull request's one read."
@@ -204,6 +205,15 @@ def test_map_step_4_ends_with_the_one_read_before_the_pull_request_is_offered():
 
 # --- the flow's list of the reads that stay --------------------------------------
 
+
+def test_spec_step_4_s_pull_request_asks_once_as_a_map_decision_s_does():
+    """Moved from #968's pull request #1021 (#1022): a spec session's pull
+    request asks once, in one batch posted on the spec's issue, then gets its
+    one read, as a map decision's does (`start` Map step 4)."""
+    s = _sentence(_spec_step_4(), "asks once")
+    assert "one batch" in s and "on the spec's issue" in s and "one read" in s, s
+    assert "as a map decision's does" in s and '"Map", step 4' in s, s
+    _in_order(s, "one batch", "one read")
 
 def test_the_flow_s_reads_that_stay_name_one_read_for_a_spec_or_a_pull_request():
     s = _sentence(_flow_bullet("Not the planning review."), "The reads that stay")

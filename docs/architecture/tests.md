@@ -25,6 +25,7 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `_spec_path`: in `kit_text.py`, `start`'s Spec path, steps 2 and 3, flattened, as `test_old_rule_read.py` reads it (#934).
 - `_spec_step_3`: in `kit_text.py`, `start`'s Spec path, step 3 (the tickets), flattened, as `test_open_findings.py` and `test_batch_dropped_finding.py` read it (#1004).
 - `_spec_step_3_text`: in `kit_text.py`, `start`'s Spec path, step 3, as written, which `_spec_step_3` flattens (#967).
+- `_spec_step_4`: in `kit_text.py`, `start`'s Spec path, step 4 (commit what the session wrote), flattened: from `4. **Commit what the session wrote,**` up to step 5's number at a line's start, asserting the step is there once and step 5 follows it, as `test_planning_round_count.py`, `test_planning_counts.py` and `test_pull_request_asks_once.py` read it (#1022).
 - `_breakdown_drafted`: in `kit_text.py`, step 3 before **The breakdown check,**: the breakdown as drafted, as written, as `test_breakdown_check.py` and `test_breakdown_first.py` read it (#967).
 - `_breakdown_check`: in `kit_text.py`, step 3 from **The breakdown check,** to the step's end, as written, as `test_breakdown_check.py` and `test_breakdown_first.py` read it (#967).
 - `_show_the_breakdown`: in `kit_text.py`, step 3's **Show the breakdown** paragraph and its question, after its bold lead, up to the bullet **A finding left open**, as written, as `test_breakdown_check.py` and `test_breakdown_first.py` read it (#967).
