@@ -92,11 +92,11 @@ def test_records_send_what_the_batch_changed_to_the_one_read():
 
 def test_the_one_read_after_the_last_round_covers_only_a_spec_s_draft_or_an_edit():
     # The one read after the last round reads a spec's body only: §8 sends a
-    # pull request's last question rounds to their own re-read instead (#1009).
+    # pull request's answers to its own one read instead (#1009, then #968).
     p = _planning_para("Before each question round:")
     s = _sentence(p, "never repeated")
     assert "one read after it (below) for a spec's draft or an edit" in s, s
-    assert "for a pull request as **A pull request's last question rounds** (below) says" in s, s
+    assert "or by **A pull request's one read** (below)" in s, s
     one_read = _planning_para("One read after the last round.")
     assert "pull request" not in one_read, one_read
 

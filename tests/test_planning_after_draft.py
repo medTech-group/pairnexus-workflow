@@ -267,21 +267,19 @@ def test_the_one_read_lists_what_it_finds_in_the_handover():
     assert "handover" in s and "marked open" in s
 
 
-LAST_ROUNDS = "A pull request's last question rounds."
-
-
 def _reread_dirs(raw: str) -> list[str]:
     """The bold leads of the paragraphs in `raw` that name a `-reread-` directory."""
     return [p.strip().split("**", 2)[1] for p in raw.split("\n\n") if "-reread-" in p]
 
 
-def test_section_8_has_a_re_read_directory_only_for_a_pull_request_s_last_question_rounds():
-    # #965 took out **The re-read** and its directory; #1009's re-read of a
-    # pull request's question rounds after its last round is the one left.
-    assert _reread_dirs(_planning_raw()) == [LAST_ROUNDS]
-    # Any other paragraph naming one is still refused.
+def test_section_8_has_no_re_read_directory():
+    # #965 took out **The re-read** and its directory; #968 replaced #1009's
+    # re-read of a pull request's last question rounds with its one read
+    # (**A pull request's one read**), in a directory of its own.
+    assert _reread_dirs(_planning_raw()) == []
+    # Any paragraph naming one is still refused.
     old = "**The re-read:** fill `/tmp/plan-check-<issue>-reread-<n>/`.\n\n"
-    assert _reread_dirs(old + _planning_raw()) == ["The re-read:", LAST_ROUNDS]
+    assert _reread_dirs(old + _planning_raw()) == ["The re-read:"]
 
 
 def test_the_one_read_reads_the_owner_s_request_with_the_answers():

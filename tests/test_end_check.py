@@ -282,7 +282,10 @@ def test_the_map_step_runs_the_spec_path_s_end_check_rather_than_a_copy():
     s = _sentence(_map_step(4), "end check")
     assert "Spec path's step 2" in s
     # One description, in the Spec path: the Map step doesn't restate its shape.
-    assert "**Leave them open**" not in _map_step(4)
+    # (#968: the step's batch, after the planning review, offers **Leave them
+    # open** as every batch does; the end check's own text never does.)
+    m = _map_step(4)
+    assert "**Leave them open**" not in m.split("Then the ADR and glossary written", 1)[0]
 
 
 # --- "That's enough, write it up" ----------------------------------------------------
