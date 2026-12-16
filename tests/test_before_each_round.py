@@ -10,7 +10,6 @@ import re
 
 from changelog_notes import since_0110
 from conftest import KIT
-from kit_text import _add_to_an_existing_issue_step
 
 START = KIT / "skills/start/SKILL.md"
 NEXT = KIT / "skills/next/SKILL.md"
@@ -261,8 +260,8 @@ def test_edits_after_publishing_are_checked_before_they_re_asked():
     edit = [b for b in re.split(r"\n\s*- ", _spec_step(2)) if b.startswith("**Edit the spec first**")]
     assert len(edit) == 1, "the Spec path offers **Edit the spec first** once"
     assert _points_to_the_check(edit[0])
-    # #966 round 1: on a spec, its one batch is step 3, after its round.
-    assert _points_to_the_check(_add_to_an_existing_issue_step(3))
+    add = _path("\n**Add to an existing issue:**", "\n## 5.")
+    assert _points_to_the_check(add.split("\n1. ", 1)[1].split("\n2. ", 1)[0])
 
 
 def test_a_planning_review_s_fix_questions_are_checked_before_they_re_asked():

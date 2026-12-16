@@ -5,11 +5,11 @@ The session posts the owner's request on the spec's issue, tagged, drafts the
 edit, writes what isn't one of the three kinds as "Decided for you" lines, runs
 the edit's round, then asks one batch holding the three kinds from both the
 request and the round, then the one read, then saves the edit. `start`'s
-**Add to an existing issue** and **Edit the spec first** lose their separate
-first question round.
+**Edit the spec first** loses its separate first question round
+(**Add to an existing issue**'s moved to #1013).
 
 Read as a text contract on `review-panel` §8 **An edit after publishing**,
-`start`'s two places and the flow's "Decision questions", through
+`start`'s **Edit the spec first** and the flow's "Decision questions", through
 `tests/kit_text.py`'s shared readers: each test reads one part and checks what
 it requires, not its wording, so a later rewording that keeps the rule passes
 (seam 1). The batch, its check, **Leave them open**, D-line numbering and the
@@ -18,8 +18,6 @@ one read are §8's own rules, so the edit names them rather than restating them.
 
 from changelog_notes import entry
 from kit_text import (
-    _add_to_an_existing_issue,
-    _add_to_an_existing_issue_step,
     _edit_the_spec_first,
     _flow_bullet,
     _flow_questions_intro,
@@ -140,7 +138,7 @@ def test_the_batch_s_check_reads_the_edit_s_request():
     assert "**the owner's own words**" in s, s
 
 
-# --- start's two places ----------------------------------------------------------
+# --- start's Edit the spec first -------------------------------------------------
 
 
 def test_edit_the_spec_first_asks_one_batch_after_its_round():
@@ -153,57 +151,18 @@ def test_edit_the_spec_first_asks_one_batch_after_its_round():
     # The request is posted first, tagged.
     assert b.index("request") < b.index("one batch")
     assert "each round checked before it's asked" not in b
+    # start's decision questions name its questions as the edit's batch.
+    assert "the edit's batch in **Edit the spec first**" in _start_questions_intro()
 
 
-def test_add_to_an_existing_issue_posts_the_request_and_asks_make_this_change():
-    step = _add_to_an_existing_issue_step(1)
-    assert step.startswith("On a spec"), step
-    s = _sentence(step, "post their request")
-    assert "spec's issue" in s and "word for word" in s and "**the owner's own words**" in s, s
-    assert "`profile.md`" in s and "marked as left out" in s, s
-    assert "asks no decision question before its round" in s, s
-    # Its old first question round is gone, and its batch waits for step 3.
-    assert "ask the questions the change raises first" not in step
-    assert "batch" not in step, step
-    # The change is shown for the yes after the request is posted.
-    assert step.index("request") < step.index("**Make this change (Recommended)**")
-
-
-def test_add_to_an_existing_issue_steps_run_in_section_8_s_order():
-    # Round 1, finding 14: request and yes, then the round, then the batch, the
-    # one read and the save, one step after another.
-    one, two, three = (_add_to_an_existing_issue_step(n) for n in (1, 2, 3))
-    _in_order(one, "post their request", "**Make this change (Recommended)**")
-    assert two.startswith("Edit it on yes"), two
-    _in_order(two, "body as published before the edit is saved", "another planning round")
-    for later in ("batch", "one read"):
-        assert later not in two, later
-    s = _sentence(three, "one batch")
-    assert "three kinds" in s and "after its round" in s and "before it is saved" in s, s
-    assert "checked before it's asked" in s and "tagged" in s, s
-    _in_order(three, "one batch", "the one read", "change them the same way")
-    assert "(`review-panel` §8, **An edit after publishing**)" in three
-
-
-def test_add_to_an_existing_issue_saves_the_edit_after_the_one_read():
-    # Round 1, finding 15: the save comes after all three, so "saved before its
-    # round, its batch and the one read" fails.
-    s = _sentence(_add_to_an_existing_issue_step(3), "is saved after")
-    after = s.split("is saved after", 1)[1]
-    _in_order(after, "its round", "its batch", "the one read")
-
-
-def test_start_s_two_places_give_an_edit_under_its_safety_rules_its_batch_with_each_round():
+def test_edit_the_spec_first_gives_an_edit_under_its_safety_rules_its_batch_with_each_round():
     # Round 1, finding 12: as §8 says, the request's questions among them.
-    for where, s in {
-        "Edit the spec first": _sentence(_edit_the_spec_first(), "one batch"),
-        "Add to an existing issue": _sentence(_add_to_an_existing_issue_step(3), "one batch"),
-    }.items():
-        assert "under its safety rules, with each round that raises one" in s, where
-        assert "its request's counting as its first round's" in s, where
-        assert "before the next round" in s, where
-        # The rest still get one batch, after the round, before the save.
-        assert "after its round" in s and "before it is saved" in s, where
+    s = _sentence(_edit_the_spec_first(), "one batch")
+    assert "under its safety rules, with each round that raises one" in s, s
+    assert "its request's counting as its first round's" in s, s
+    assert "before the next round" in s, s
+    # The rest still get one batch, after the round, before the save.
+    assert "after its round" in s and "before it is saved" in s, s
 
 
 # --- the flow --------------------------------------------------------------------
@@ -228,7 +187,6 @@ def test_section_8_start_and_the_flow_agree_on_when_the_edit_asks():
     places = {
         "§8": _sentence(_edit(), "one batch"),
         "Edit the spec first": _sentence(_edit_the_spec_first(), "one batch"),
-        "Add to an existing issue": _sentence(_add_to_an_existing_issue(), "one batch"),
         "flow": _sentence(_flow_questions_intro(), "posted as the owner's"),
     }
     for where, s in places.items():
@@ -241,8 +199,8 @@ def test_section_8_start_and_the_flow_agree_on_when_the_edit_asks():
     sentences = _sentences(_edit())
     ran = sentences.index(_sentence(_edit(), "run its round"))
     assert sentences[ran + 1] == places["§8"], sentences[ran + 1]
-    # Each start place and the flow say it comes before the save; §8 orders the save last.
-    for where in ("Edit the spec first", "Add to an existing issue", "flow"):
+    # start and the flow say it comes before the save; §8 orders the save last.
+    for where in ("Edit the spec first", "flow"):
         assert "before it is saved" in places[where], where
 
 
