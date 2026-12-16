@@ -29,13 +29,6 @@ def _between(text: str, start: str, end: str) -> str:
     return text.split(start, 1)[1].split(end, 1)[0]
 
 
-def _in_order(text: str, *words: str) -> None:
-    """Assert each of `words` is in `text`, each after the one before it (#966;
-    shared by #967)."""
-    at = [text.index(w) for w in words]
-    assert at == sorted(at), list(zip(words, at))
-
-
 def _planning() -> str:
     """`review-panel` §8, up to the next heading, as written."""
     return _between(_read(PANEL), ". The planning review\n", "\n## ")
@@ -119,7 +112,7 @@ def _add_to_an_existing_issue() -> str:
 
 def _in_order(text: str, *words: str) -> None:
     """Asserts each of `words` is in `text`, after the one before it, as an
-    edit's steps are ordered (#966; shared by #1013)."""
+    edit's steps are ordered (#966; shared by #1013 and #967)."""
     at = [text.index(w) for w in words]
     assert at == sorted(at), list(zip(words, at))
 

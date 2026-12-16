@@ -19,7 +19,6 @@ one read are §8's own rules, so the edit names them rather than restating them.
 from changelog_notes import entry
 from kit_text import (
     _edit_the_spec_first,
-    _in_order,
     _flow_bullet,
     _flow_questions_intro,
     _in_order,

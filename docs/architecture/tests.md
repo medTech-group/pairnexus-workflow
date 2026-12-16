@@ -15,7 +15,6 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `_read`: in `kit_text.py`, a kit file's text, by its path from the kit's root (`conftest.py`'s `KIT`), for the tests that check what the kit's skills and docs say (#913).
 - `_flatten`: in `kit_text.py`, the text with every run of whitespace made one space, so a test reads a rule across its line breaks (#913).
 - `_between`: in `kit_text.py`, the text after a start marker up to an end marker (or to the end), asserting the start is there (#913).
-- `_in_order`: in `kit_text.py`, asserts that given words are in a text, each after the one before it, as `test_edit_batch.py` and `test_breakdown_first.py` read an order (#967).
 - `_planning`: in `kit_text.py`, `review-panel` §8, the planning review, up to the next heading, as written (#913).
 - `_checker_section`: in `kit_text.py`, `planning-checker`'s `## ` section under a given heading, up to the next heading, flattened, asserting the heading is there, as `test_batch_current_draft.py` reads its inputs and reads (#1000).
 - `_checker_before_a_round`: in `kit_text.py`, `planning-checker`'s **Before a round:** read, its bullet under `## The reads`, flattened, as `test_batch_current_draft.py`, `test_batch_dropped_finding.py` and `test_stale_batch_mark.py` read it (#1005).
@@ -32,7 +31,7 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `_map_decision`: in `kit_text.py`, `start`'s Map path, step 4 (each decision), flattened, as `test_one_last_read.py` reads a map decision's re-read (#965).
 - `_edit_the_spec_first`: in `kit_text.py`, `start`'s **Edit the spec first** choice, its bullet, flattened, as `test_edit_batch.py` reads it (#966).
 - `_add_to_an_existing_issue`: in `kit_text.py`, `start`'s **Add to an existing issue**, up to the next heading, flattened, as `test_closing_open_finding.py` reads it (#1012).
-- `_in_order`: in `kit_text.py`, asserts each of given words is in a text, after the one before it, as `test_edit_batch.py` and `test_add_edit_order.py` check an edit's order (#966; shared by #1013).
+- `_in_order`: in `kit_text.py`, asserts each of given words is in a text, after the one before it, as `test_edit_batch.py`, `test_add_edit_order.py` and `test_breakdown_first.py` check an order (#966; shared by #1013 and #967).
 - `_bullet`: in `kit_text.py`, a flattened text's bullet opening with a given bold lead, up to the next bullet, asserting exactly one opens with it (#934).
 - `_held_back_row`: in `kit_text.py`, `start`'s one "Carrying on" row for a held-back build ticket, as written (#934).
 - `_sentence`: in `kit_text.py`, the one sentence of a flattened text that has given words, asserting exactly one does, as `test_decided_for_you.py` reads a rule (#963).

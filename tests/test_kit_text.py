@@ -878,12 +878,24 @@ IN_ORDER_USERS = ("test_edit_batch", "test_breakdown_first")
 def test_the_in_order_check_is_shared_with_no_copy():
     """The overview's "Reuse, not copies" (#967 round 1, finding 1): the check
     that words come in order is one name in kit_text.py, which the files that
-    use it import rather than copy."""
+    use it import rather than copy. One name, defined once: a second
+    definition in kit_text.py is a copy too (#967 correctness pass 3,
+    finding 1)."""
     import importlib
 
-    assert "_in_order" in _defined("tests/kit_text.py")
+    tree = ast.parse(kit_text._read("tests/kit_text.py"))
+    defs = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_in_order"]
+    assert len(defs) == 1, f"kit_text.py defines _in_order {len(defs)} times"
     for user in IN_ORDER_USERS:
         assert "_in_order" not in _defined(f"tests/{user}.py"), f"a copy in {user}.py"
+        imports = [
+            a
+            for n in ast.parse(kit_text._read(f"tests/{user}.py")).body
+            if isinstance(n, ast.ImportFrom)
+            for a in n.names
+            if a.name == "_in_order"
+        ]
+        assert len(imports) == 1, f"{user}.py imports _in_order {len(imports)} times"
         assert importlib.import_module(user)._in_order is kit_text._in_order, user
 
 
@@ -895,7 +907,9 @@ def test_in_order_passes_words_in_order_and_fails_them_out_of_order():
 
 def test_the_tests_page_lists_the_in_order_check():
     helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
-    assert re.search(r"^- `_in_order`: in `kit_text\.py`, \S.*#967", helpers, re.M)
+    lines = re.findall(r"^- `_in_order`: in `kit_text\.py`, \S.*$", helpers, re.M)
+    assert len(lines) == 1, lines
+    assert "#967" in lines[0], lines[0]
 
 
 # --- #967 round 1: start's step 3, its breakdown check and Show the breakdown, read once ---
