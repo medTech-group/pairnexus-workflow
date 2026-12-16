@@ -68,7 +68,7 @@ def test_the_read_s_fix_covers_a_question_about_the_owner_s_own_words():
 
 
 def test_ask_or_fix_states_the_exception_where_the_rule_is():
-    # As it names the breakdown check's re-read as its exception.
+    # As it named the breakdown check's re-read as its exception, until #967.
     # The rule says it has one, and the exception follows it.
     rule = _sentence(_ask_or_fix(), "tagged as the owner's own words")
     assert "save one" in rule, rule

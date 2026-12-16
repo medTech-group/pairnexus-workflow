@@ -220,8 +220,9 @@ def test_a_rule_first_named_where_no_round_follows_sends_the_spec_to_one_more_ro
     r = _lead("Rounds:")
     assert "A rule first named where no round follows that reads the whole document against it" in r
     # #998: a clean round as What blocks gives it, one whose only findings wait for the batch included.
+    # #967: the breakdown check has no re-read.
     for read in ("in a clean round (**What blocks**)", "the one read after the last round",
-                 "the breakdown check or its re-read"):
+                 "or the breakdown check)"):
         assert read in r, read
     assert "sends the spec to one more round" in r and "before any ticket is ready" in r
     assert "an edit's rounds (**An edit after publishing**)" in r
@@ -235,7 +236,7 @@ def test_every_read_of_the_checker_names_a_rule_and_a_naming_after_the_rounds_ge
     # Round 1, finding 14: the checker reports a rule whatever the read, so §8 and start's
     # step 2 take a naming from each of its reads, and one after the last round gets a round.
     reads = ("the check before", "the end check", "the one read after the last round",
-             "the breakdown check or its re-read")
+             "or the breakdown check)")
     p = _lead("Safety rules this touches.")
     assert "any read of `planning-checker`" in p
     two = _bullet(_spec_path(), "Safety rules this touches.")

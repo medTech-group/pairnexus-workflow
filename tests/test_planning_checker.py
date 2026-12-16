@@ -92,9 +92,9 @@ def test_it_names_the_four_reads():
     # What changed includes the fixes the session made after that read (answer 22's "Wrong if").
     assert "the fixes the session made after that read" in reread
     assert "Report only findings that involve what changed" in reread
-    # The breakdown check's round is re-read too (answer 24), with the breakdown's rules.
-    assert "the breakdown check's round" in reread
-    assert "A re-read of the breakdown check, or of a quick ticket, reads as that read does" in reread
+    # #967: the breakdown check has no re-read; a quick ticket's re-read reads as its check does.
+    assert "the breakdown check's round" not in reread
+    assert "A re-read of a quick ticket reads as that read does" in reread
     # A quick ticket's end check reads the draft against the item's issue (spec #436, "Quick tickets").
     end = _bullet("The reads", "The end check")
     assert "quick ticket" in end and "against the item's issue" in end and "Decided for you" in end
@@ -223,7 +223,7 @@ def test_a_reread_after_the_draft_follows_the_round_that_sent_its_questions():
 def test_in_the_breakdown_check_only_wording_is_a_fix():
     marks = _section("Ask or fix")
     bd = marks.split("In the breakdown check", 1)[1]
-    assert re.match(r", and its re-read, only wording is a \*\*fix\*\*", bd), bd[:80]
+    assert re.match(r", only wording is a \*\*fix\*\*", bd), bd[:80]
     assert "moves a criterion or a decision between tickets" in bd
     assert "changes a `## Blocked by`, is an **ask**" in bd
 
@@ -232,9 +232,8 @@ def test_an_ask_after_a_last_read_is_left_open_not_asked():
     # Spec #436: "A last read's findings ... are never asked: ... its ask findings are what's left."
     ask = _mark("ask")
     assert re.search(r"nothing is asked after the read \(a last re-read\), keeps it as left open", ask), ask
-    # Answer 24: the breakdown check's re-read is the exception, its asks asked before publishing.
-    assert re.search(r"breakdown check's re-read is the exception: its \*\*ask\*\* findings are asked", ask), ask
-    assert "before the tickets are published" in ask
+    # #967: the breakdown check's re-read, once the exception, is gone.
+    assert "breakdown check's re-read" not in ask
 
 
 def test_it_says_how_to_report_and_when_it_found_nothing():

@@ -870,6 +870,92 @@ def test_kit_text_cuts_a_numbered_step_in_one_reader():
     assert cutters == ["_flow_step"], cutters
 
 
+# --- #967 round 1: the in-order check, shared ---
+
+IN_ORDER_USERS = ("test_edit_batch", "test_breakdown_first")
+
+
+def test_the_in_order_check_is_shared_with_no_copy():
+    """The overview's "Reuse, not copies" (#967 round 1, finding 1): the check
+    that words come in order is one name in kit_text.py, which the files that
+    use it import rather than copy. One name, defined once: a second
+    definition in kit_text.py is a copy too (#967 correctness pass 3,
+    finding 1)."""
+    import importlib
+
+    tree = ast.parse(kit_text._read("tests/kit_text.py"))
+    defs = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_in_order"]
+    assert len(defs) == 1, f"kit_text.py defines _in_order {len(defs)} times"
+    for user in IN_ORDER_USERS:
+        assert "_in_order" not in _defined(f"tests/{user}.py"), f"a copy in {user}.py"
+        imports = [
+            a
+            for n in ast.parse(kit_text._read(f"tests/{user}.py")).body
+            if isinstance(n, ast.ImportFrom)
+            for a in n.names
+            if a.name == "_in_order"
+        ]
+        assert len(imports) == 1, f"{user}.py imports _in_order {len(imports)} times"
+        assert importlib.import_module(user)._in_order is kit_text._in_order, user
+
+
+def test_in_order_passes_words_in_order_and_fails_them_out_of_order():
+    kit_text._in_order("one two three", "one", "three")
+    with pytest.raises(AssertionError):
+        kit_text._in_order("one two three", "three", "one")
+
+
+def test_the_tests_page_lists_the_in_order_check():
+    helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
+    lines = re.findall(r"^- `_in_order`: in `kit_text\.py`, \S.*$", helpers, re.M)
+    assert len(lines) == 1, lines
+    assert "#967" in lines[0], lines[0]
+
+
+# --- #967 round 1: start's step 3, its breakdown check and Show the breakdown, read once ---
+
+BREAKDOWN_READERS = ("_breakdown_drafted", "_breakdown_check", "_show_the_breakdown")
+BREAKDOWN_USERS = ("test_breakdown_check", "test_breakdown_first")
+
+
+def test_the_breakdown_readers_are_shared_with_no_copy():
+    """The overview's "Reuse, not copies" (#967 round 1, findings 2 and 13):
+    step 3's drafted breakdown, its breakdown check and its **Show the
+    breakdown** are each one name in kit_text.py, which the files that read
+    them import rather than copy or cut by hand."""
+    import importlib
+
+    assert set(BREAKDOWN_READERS) <= _defined("tests/kit_text.py")
+    for user in BREAKDOWN_USERS:
+        defined = _defined(f"tests/{user}.py")
+        for copy in ("_check", "_showing", "_agreeing", "_before_check"):
+            assert copy not in defined, f"{copy}: a copy in {user}.py"
+        module = importlib.import_module(user)
+        for name in BREAKDOWN_READERS:
+            assert getattr(module, name) is getattr(kit_text, name), f"{user}.{name}"
+        src = kit_text._read(f"tests/{user}.py")
+        assert 'split("**Show the breakdown**"' not in src, f"{user}.py cuts it by hand"
+        assert 'split("**The breakdown check' not in src, f"{user}.py cuts it by hand"
+
+
+def test_the_breakdown_readers_cut_step_3_as_written():
+    step = kit_text._spec_step_3_text()
+    assert kit_text._spec_step_3() == kit_text._flatten(step)
+    drafted, check = kit_text._breakdown_drafted(), kit_text._breakdown_check()
+    assert drafted + check == step
+    assert "Draft the breakdown" in drafted and "**The breakdown check" not in drafted
+    assert check.startswith("**The breakdown check,**") and "**Then publish.**" in check
+    shown = kit_text._show_the_breakdown()
+    assert shown in check and "\n" in shown
+    assert "**Agree these (Recommended)**" in shown and "A finding left open" not in shown
+
+
+def test_the_tests_page_lists_the_breakdown_readers():
+    helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
+    for name in BREAKDOWN_READERS + ("_spec_step_3_text",):
+        assert re.search(rf"^- `{name}`: in `kit_text\.py`, \S.*#967", helpers, re.M), name
+
+
 # --- #1012 round 3: start's **Add to an existing issue**, read once ---
 
 
