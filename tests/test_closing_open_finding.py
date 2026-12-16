@@ -92,6 +92,18 @@ def test_the_edit_s_round_closes_only_a_finding_whose_question_isn_t_the_owner_s
         assert "unless they left it open or unanswered" in _sentence(text, CLOSED), where
 
 
+def test_an_owner_s_question_the_batch_names_as_dropped_closes_at_the_save():
+    # Round 1 of #1012, finding 8: a question the batch's check drops (the draft
+    # no longer holds what it quotes) is not open, yet it had no answer to close
+    # it, so it went on holding its tickets. The save closes it, in both places
+    # alike; one left open or unanswered still stays open.
+    assert "one the batch's post names as dropped is not" in _section_8()
+    for where, text in _places().items():
+        s = _sentence(text, CLOSED)
+        assert "dropped" in s and "batch's post" in s, (where, s)
+        assert "unless they left it open or unanswered" in s, (where, s)
+
+
 def test_an_ordinary_spec_s_finding_closes_at_the_save_after_the_one_read():
     # Case 1: one round, the batch, the one read, the save. The close names the
     # save, which comes after the one read (§8, **An edit after publishing**).
