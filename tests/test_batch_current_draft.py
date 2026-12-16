@@ -109,6 +109,19 @@ def test_fixes_drops_or_rewords_a_waiting_finding_before_the_batch_is_asked():
     assert "before the batch is asked" in s, s
 
 
+def test_only_the_check_drops_a_batch_question_and_one_that_fails_drops_none():
+    # Round 1 of #1003, findings 6 and 9: the session never takes from the
+    # questions, so a check that fails twice leaves each one asked as it stands.
+    s = _sentence(_para("Fixes:"), "no longer contains")
+    assert "only as its check says" in s, s
+    assert "when the check fails, none is dropped" in s, s
+    assert "unchecked" not in s and "as the session reads it" not in s, s
+    assert "never takes from them" in _para("Fixes:")
+    # Asked all the same, its post saying it wasn't checked.
+    failed = _sentence(_para("Before each question round"), "If the read fails")
+    assert "ask the question round all the same" in failed and "wasn't checked" in failed, failed
+
+
 def test_fixes_drop_holds_for_an_ordinary_spec_and_one_under_its_safety_rules():
     # One rule for both: the ordinary spec's one batch after the last round and
     # the safety spec's batch before its next round both go through it.
