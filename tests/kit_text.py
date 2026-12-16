@@ -95,6 +95,12 @@ def _show_the_breakdown() -> str:
     return _between(step, "**Show the breakdown**", "- **A finding left open**")
 
 
+def _step_3_carrying_on() -> str:
+    """Step 3's **A session that carries on** bullet, after its bold lead, up
+    to the next bullet, flattened (#1017)."""
+    return _bullet(_spec_step_3(), "A session that carries on")
+
+
 def _map_decision() -> str:
     """`start`'s Map path, step 4 (each decision), flattened (#965)."""
     return _flatten(_between(_read(START), "4. **Each decision,**", "\n5. **The gate**"))

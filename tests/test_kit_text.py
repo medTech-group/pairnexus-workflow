@@ -983,3 +983,42 @@ def test_add_to_an_existing_issue_is_start_s_add_path_up_to_the_next_heading_fla
 def test_the_tests_page_lists_the_add_to_an_existing_issue_reader():
     helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
     assert re.search(r"^- `_add_to_an_existing_issue`: in `kit_text\.py`, \S.*#1012", helpers, re.M)
+
+
+# --- #1017 round 1: step 3's **A session that carries on**, read once ---
+
+STEP_3_CARRYING_ON_USERS = ("test_breakdown_old_order", "test_breakdown_first")
+
+
+def test_the_step_3_carrying_on_reader_is_shared_with_no_copy():
+    """The overview's "Reuse, not copies" (#1017 round 1, finding 1): step 3's
+    **A session that carries on** bullet is read by one name in kit_text.py,
+    which the files that read it import rather than cutting it themselves.
+    The older copies elsewhere are left to the architecture pass."""
+    import importlib
+
+    assert "_step_3_carrying_on" in _defined("tests/kit_text.py")
+    for user in STEP_3_CARRYING_ON_USERS:
+        defined = _defined(f"tests/{user}.py")
+        assert "_step_3_carrying_on" not in defined, f"a copy in {user}.py"
+        assert "_carrying_on" not in defined, f"_carrying_on: a copy in {user}.py"
+        assert importlib.import_module(user)._step_3_carrying_on is kit_text._step_3_carrying_on, user
+        cuts = [
+            node.lineno
+            for node in ast.walk(ast.parse(kit_text._read(f"tests/{user}.py")))
+            if isinstance(node, ast.Call)
+            and any(isinstance(a, ast.Constant) and a.value == "A session that carries on" for a in node.args)
+        ]
+        assert not cuts, f"{user}.py cuts the bullet itself on lines {cuts}"
+
+
+def test_step_3_carrying_on_is_step_3_s_carrying_on_bullet_flattened():
+    s = kit_text._step_3_carrying_on()
+    assert s == kit_text._bullet(kit_text._spec_step_3(), "A session that carries on")
+    assert s.startswith("** reads the posts on the spec's issue first."), s[:50]
+    assert "\n" not in s and "**Settling a held-back ticket.**" not in s
+
+
+def test_the_tests_page_lists_the_step_3_carrying_on_reader():
+    helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
+    assert re.search(r"^- `_step_3_carrying_on`: in `kit_text\.py`, \S.*#1017", helpers, re.M)
