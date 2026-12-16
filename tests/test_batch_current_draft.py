@@ -157,6 +157,18 @@ def test_the_count_names_the_dropped_ones_so_a_carried_on_session_never_asks_the
     assert "never asks again one a posted question round names" in carry, carry
 
 
+def test_a_finding_the_batch_dropped_was_never_asked_and_is_not_open():
+    # Round 1 of #1003, finding 10: a later session reads a dropped one as never
+    # asked, not as unanswered, so it holds no ticket...
+    carry = _sentence(_para("The count across sessions."), "no posted question round names")
+    assert "left open or unanswered it is an open finding" in carry, carry
+    assert "one the batch's post names as dropped was never asked and is not open" in carry, carry
+    # ...and **Open findings** says the same, beside the questions that are.
+    s = _sentence(_para("Open findings."), "batch question left open or unanswered")
+    assert "is an open finding too" in s, s
+    assert "one the batch's post names as dropped is not" in s, s
+
+
 def test_a_later_round_still_never_reports_a_waiting_finding_and_says_the_check_reads_it():
     s = _sentence(_para("A later round"), "waiting for the owner")
     assert "never report it again" in s, s
