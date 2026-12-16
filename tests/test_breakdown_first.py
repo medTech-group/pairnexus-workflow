@@ -28,6 +28,7 @@ from kit_text import (
     START,
     _breakdown_check,
     _breakdown_drafted,
+    _between,
     _bullet,
     _checker_section,
     _flatten,
@@ -351,3 +352,15 @@ def test_the_changelog_has_a_note():
     e = entry("#967")
     assert "tests/test_breakdown_first.py" in e
     assert "Words read" in e
+
+
+def test_the_changelog_s_words_read_bullet_names_start_only_on_the_paths_that_read_it():
+    # Round 1, finding 14: a run's path doesn't read `start`, so its rise is the flow's.
+    from test_words_read import PATHS
+
+    reads_start = [p for p, files in PATHS.items() if "skills/start/SKILL.md" in files]
+    assert reads_start == ["a quick ticket", "a spec"], reads_start
+    s = _sentence(_between(entry("#967"), "- **Words read:**", "\n- "), "new text in `start`")
+    assert "on a quick ticket's and a spec's paths" in s, s
+    assert "a run's" not in s.split("new text in `start`", 1)[1].split("in the flow", 1)[0], s
+    assert "all of a run's rise" in s, s
