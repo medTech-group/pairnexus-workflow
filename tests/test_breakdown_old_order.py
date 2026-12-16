@@ -7,7 +7,7 @@ reads had one post on the spec's issue: the post of the round that followed the
 read, holding that round's answers, or with no round, the read's own comment
 with only its fixes. A re-read's post often followed. A breakdown begun then and
 carried on now must start from the last read's post, redrafted as every round's
-answers and fixes posted in or after the "Breakdown check" post say, so none is
+answers and fixes posted in or after the last "Breakdown check" post say, so none is
 dropped. Read as a text contract on `start`'s Spec step 3, **A session that
 carries on**, through `tests/kit_text.py`'s shared readers (seam 1).
 """
@@ -49,7 +49,7 @@ def test_an_old_order_check_post_holding_its_round_s_answers_keeps_them():
         "holds its round's answers",
         "start instead from the breakdown in the last read's post",
         "redrafted as every round's answers and fixes",
-        'posted in or after the "Breakdown check" post',
+        'posted in or after that "Breakdown check" post',
     )
 
 
@@ -64,6 +64,18 @@ def test_an_old_order_check_post_with_no_round_and_a_re_read_after_it_keeps_the_
     _in_order(s, "the last read's post", "every round's answers and fixes", "in or after")
     # Worded without the old post's quoted heading (#967's step-3 tests refuse it).
     assert '"Breakdown re-read"' not in _spec_step_3()
+
+
+def test_the_old_order_case_reads_the_last_breakdown_check_post():
+    # Round 1 of #1017, finding 6: carried on and changed at **Agree these**
+    # under the old order, a breakdown has two "Breakdown check" posts, the
+    # second reading the owner's change. The last one is told old or new, and
+    # the redraft takes the answers and fixes posted in or after that one, so
+    # the first's round answer never undoes the owner's change.
+    s = _old_order()
+    assert s.startswith('The last "Breakdown check" post was made under the old order'), s
+    assert 'posted in or after that "Breakdown check" post' in s, s
+    assert 'posted in or after the "Breakdown check" post' not in s, s
 
 
 def test_carried_on_from_the_old_order_it_is_shown_and_agreed_as_the_new_order_is():
