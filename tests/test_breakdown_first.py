@@ -184,6 +184,14 @@ def test_the_batch_is_shown_with_the_breakdown_with_no_check_before_it():
     assert "spec's issue" in s and "tagged" in s and "no read after it" in s, s
 
 
+def test_a_breakdown_the_batch_s_answers_changed_is_shown_again_before_agree_these():
+    # Round 1, finding 8: they agree the breakdown they saw, never a redraft
+    # unshown; with nothing changed, it isn't shown twice.
+    p = _show_the_breakdown()
+    s = _sentence(p, "redraft the breakdown")
+    assert "show it again if they changed it" in s, s
+    _in_order(_flatten(p), "show it again", "**Agree these (Recommended)**")
+
 def test_the_flow_says_the_breakdown_s_batch_gets_no_check_before_it():
     s = _sentence(_flow_bullet("The breakdown check."), "Only then")
     assert "three kinds" in s and "no check before it" in s, s
