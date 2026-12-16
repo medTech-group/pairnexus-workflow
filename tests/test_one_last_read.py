@@ -100,13 +100,15 @@ def test_the_one_read_after_the_last_round_covers_only_a_spec_s_draft_or_an_edit
     assert "pull request" not in one_read, one_read
 
 
-def test_an_edit_s_question_rounds_get_no_re_read():
-    s = _sentence(_planning_para("An edit after publishing"), "question rounds get no re-read")
-    # Its round reads what the answers changed, and what they leave is listed.
-    assert "reads what their answers changed" in s, s
-    assert "comment on the spec's issue" in s and "**What's left**" in s, s
-    # Round 1, findings 7 and 11: a round after its round is read by the one read.
-    assert "or after it the one read (**One read after the last round**)" in s, s
+def test_an_edit_s_batch_is_read_by_the_one_read_before_it_is_saved():
+    # #966 (answer 8): an edit's questions are one batch after its round, so the
+    # one read, before the body is saved, reads what their answers changed.
+    s = _sentence(_planning_para("An edit after publishing"), "saved after it")
+    assert "the one read (**One read after the last round**)" in s, s
+    one_read = _planning_para("One read after the last round.")
+    assert "what the batch's answers changed" in one_read
+    assert "for an edit after publishing, before its body is saved" in one_read
+    assert "re-read" not in _planning_para("An edit after publishing")
 
 
 # --- §8: the one read after the last round ------------------------------------

@@ -1,0 +1,216 @@
+"""#966: an edit after publishing asks once, before it is saved (spec #956,
+"The batch", "An edit after publishing"; answer 8, Re-read fixes 3 and 5).
+
+The session posts the owner's request on the spec's issue, tagged, drafts the
+edit, writes what isn't one of the three kinds as "Decided for you" lines, runs
+the edit's round, then asks one batch holding the three kinds from both the
+request and the round, then the one read, then saves the edit. `start`'s
+**Edit the spec first** loses its separate first question round
+(**Add to an existing issue**'s moved to #1013).
+
+Read as a text contract on `review-panel` §8 **An edit after publishing**,
+`start`'s **Edit the spec first** and the flow's "Decision questions", through
+`tests/kit_text.py`'s shared readers: each test reads one part and checks what
+it requires, not its wording, so a later rewording that keeps the rule passes
+(seam 1). The batch, its check, **Leave them open**, D-line numbering and the
+one read are §8's own rules, so the edit names them rather than restating them.
+"""
+
+from changelog_notes import entry
+from kit_text import (
+    _edit_the_spec_first,
+    _flow_bullet,
+    _flow_questions_intro,
+    _planning_para,
+    _sentence,
+    _sentences,
+    _start_questions_intro,
+)
+
+EDIT = "An edit after publishing"
+
+
+def _edit() -> str:
+    return _planning_para(EDIT)
+
+
+def _in_order(text: str, *words: str) -> None:
+    at = [text.index(w) for w in words]
+    assert at == sorted(at), list(zip(words, at))
+
+
+# --- §8: the order ---------------------------------------------------------------
+
+
+def test_the_request_is_posted_first_tagged_with_sensitive_data_left_out():
+    s = _sentence(_edit(), "request for the change")
+    assert "spec's issue" in s and "word for word" in s, s
+    assert "**the owner's own words**" in s, s
+    # Re-read fix 5: the request post leaves sensitive data out, and says so.
+    assert "`profile.md`" in s and "marked as left out" in s, s
+    # So the edit's round reads it.
+    assert "round reads it" in s, s
+
+
+def test_an_edit_asks_nothing_before_its_round():
+    # Answer 8: no separate first question round.
+    s = _sentence(_edit(), "before its round")
+    assert "asks no decision question" in s, s
+
+
+def test_the_order_is_request_draft_d_lines_round_batch_one_read_save():
+    # From the sentence saying it asks nothing first: the paragraph names the
+    # one read earlier, for fixes made after its round.
+    e = _edit()
+    e = e[e.index(_sentence(e, "before its round")):]
+    _in_order(
+        e,
+        "request for the change",
+        "draft the edit",
+        '"Decided for you" line',
+        "run its round",
+        "one batch",
+        "(**One read after the last round**)",
+        "saved after it",
+    )
+
+
+def test_what_isn_t_one_of_the_three_kinds_is_a_d_line_numbered_as_section_8_says():
+    s = _sentence(_edit(), "draft the edit")
+    assert "three kinds" in s and '"Decided for you" line' in s, s
+    # Re-read fix 3: named, not restated.
+    assert "(**Decided for you**)" in s and "numbered on" in s, s
+    # §8's numbering counts earlier edits.
+    assert "earlier edits" in _sentence(_planning_para("Decided for you."), "numbered on from")
+
+
+def test_one_batch_holds_the_three_kinds_from_the_request_and_the_round():
+    s = _sentence(_edit(), "one batch")
+    assert "three kinds" in s and "request" in s and "round" in s, s
+    # The batch, its check and Leave them open are §8's, named.
+    assert "(**Fixes**)" in s, s
+    assert "checked before it's asked (**Before each question round**)" in s, s
+    assert "**Leave them open**" in s, s
+    assert "posted on the spec's issue as soon as it's answered" in s, s
+    # Other edits: one batch after the round, with no round for its answers.
+    assert "safety rules" not in s, s
+
+
+def test_under_its_safety_rules_the_request_s_questions_keep_the_rounds_going():
+    # Round 1, finding 11: the request's three kinds count as its first round's
+    # findings whose question goes to the batch, so the next round reads the
+    # answers against the rules, as **What blocks** says of a round's.
+    s = _sentence(_edit(), "request's three kinds")
+    assert s.startswith("For a spec under its safety rules"), s
+    assert "each round that raises one" in s and "before the next round" in s, s
+    assert "first round's findings whose question goes to its batch" in s, s
+    assert "next round runs and reads the answers (**What blocks**)" in s, s
+    blocks = _sentence(_planning_para("What blocks."), "a finding whose question goes to its batch counts")
+    assert "safety rules" in blocks and "next round runs and reads the answers" in blocks, blocks
+    # Other edits keep their one round.
+    assert "not the one round other edits get" in _edit()
+
+
+def test_a_batch_question_left_open_is_an_open_finding_by_section_8_s_rule():
+    # Named by **Open findings**, not restated: whichever round raised it.
+    s = _sentence(_planning_para("Open findings."), "batch question left open or unanswered")
+    assert "whichever round raised it" in s, s
+    assert "**Open findings**" in _edit()
+
+
+def test_the_one_read_comes_before_the_edit_is_saved():
+    s = _sentence(_edit(), "saved after it")
+    assert "(**One read after the last round**)" in s, s
+    one_read = _planning_para("One read after the last round.")
+    assert "for an edit after publishing, before its body is saved" in one_read
+
+
+def test_the_old_question_rounds_before_the_round_are_gone():
+    e = _edit()
+    assert "Each of its question rounds" not in e
+    assert "Its question rounds get no re-read" not in e
+    assert "`start`'s \"Before each round\"" not in e
+
+
+def test_the_batch_s_check_reads_the_edit_s_request():
+    before = _planning_para("Before each question round:")
+    s = _sentence(before, "the change they asked for in an edit after publishing")
+    assert "**the owner's own words**" in s, s
+
+
+# --- start's Edit the spec first -------------------------------------------------
+
+
+def test_edit_the_spec_first_asks_one_batch_after_its_round():
+    b = _edit_the_spec_first()
+    assert "asking nothing before its round" in b, b
+    s = _sentence(b, "one batch")
+    assert "three kinds" in s and "after its round" in s and "before it is saved" in s, s
+    assert "checked before it's asked" in s and "tagged" in s, s
+    assert "(`review-panel` §8, **An edit after publishing**)" in s, s
+    # The request is posted first, tagged.
+    assert b.index("request") < b.index("one batch")
+    assert "each round checked before it's asked" not in b
+    # start's decision questions name its questions as the edit's batch.
+    assert "the edit's batch in **Edit the spec first**" in _start_questions_intro()
+
+
+def test_edit_the_spec_first_gives_an_edit_under_its_safety_rules_its_batch_with_each_round():
+    # Round 1, finding 12: as §8 says, the request's questions among them.
+    s = _sentence(_edit_the_spec_first(), "one batch")
+    assert "under its safety rules, with each round that raises one" in s, s
+    assert "its request's counting as its first round's" in s, s
+    assert "before the next round" in s, s
+    # The rest still get one batch, after the round, before the save.
+    assert "after its round" in s and "before it is saved" in s, s
+
+
+# --- the flow --------------------------------------------------------------------
+
+
+def test_the_flow_names_an_edit_s_batch_among_its_decision_questions():
+    s = _sentence(_flow_questions_intro(), "posted as the owner's")
+    assert "**Edit the spec first**" in s and "**Add to an existing issue**" in s, s
+    assert "the batch of an edit after publishing" in s, s
+    assert "after its round" in s and "before it is saved" in s, s
+
+
+def test_the_flow_posts_an_edit_s_request_and_batch_on_the_spec_s_issue():
+    s = _sentence(_flow_bullet("Each round"), "spec's issue")
+    assert "an edit's request and its batch" in s, s
+
+
+# --- all four agree --------------------------------------------------------------
+
+
+def test_section_8_start_and_the_flow_agree_on_when_the_edit_asks():
+    places = {
+        "§8": _sentence(_edit(), "one batch"),
+        "Edit the spec first": _sentence(_edit_the_spec_first(), "one batch"),
+        "flow": _sentence(_flow_questions_intro(), "posted as the owner's"),
+    }
+    for where, s in places.items():
+        assert "batch" in s, where
+        if where != "flow":
+            assert "three kinds" in s, where
+        if where != "§8":
+            assert "after its round" in s, where
+    # §8 asks it in the sentence after the one that runs the round.
+    sentences = _sentences(_edit())
+    ran = sentences.index(_sentence(_edit(), "run its round"))
+    assert sentences[ran + 1] == places["§8"], sentences[ran + 1]
+    # start and the flow say it comes before the save; §8 orders the save last.
+    for where in ("Edit the spec first", "flow"):
+        assert "before it is saved" in places[where], where
+
+
+# --- the changelog ---------------------------------------------------------------
+
+
+def test_the_changelog_notes_it_with_the_words_read_on_each_path():
+    note = entry("#966")
+    for words in ("edit after publishing", "batch", "answer 8"):
+        assert words in note, words
+    for path in ("a quick ticket", "a spec", "building a ticket", "a run"):
+        assert path in note, path
+    assert "tests/test_edit_batch.py" in note

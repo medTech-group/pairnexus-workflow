@@ -238,7 +238,9 @@ def test_the_planning_review_posts_both_record_kinds():
     assert "the edited body gets another planning round, its own spec record, before any tickets are written from it" in p
     # The edit's rounds are posted on the spec's issue, and are the Spec reviewer's input
     # (#442: in the tagged form, `tests/test_planning_after_draft.py`)...
-    assert "Post each of its question rounds on the spec's issue as soon as it's answered" in p
+    # #966: its request first, then one batch, both on the spec's issue.
+    assert "post the owner's request for the change on the spec's issue" in p
+    assert "and posted on the spec's issue as soon as it's answered" in p
     # ...as well as, never instead of, the answers the spec was written from.
     assert "takes all of these as well as everything of these kinds posted on the spec's issue" in p
     assert "each edit's so far, this one included" in p

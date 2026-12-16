@@ -25,6 +25,7 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `_spec_path`: in `kit_text.py`, `start`'s Spec path, steps 2 and 3, flattened, as `test_old_rule_read.py` reads it (#934).
 - `_spec_step_3`: in `kit_text.py`, `start`'s Spec path, step 3 (the tickets), flattened, as `test_open_findings.py` and `test_batch_dropped_finding.py` read it (#1004).
 - `_map_decision`: in `kit_text.py`, `start`'s Map path, step 4 (each decision), flattened, as `test_one_last_read.py` reads a map decision's re-read (#965).
+- `_edit_the_spec_first`: in `kit_text.py`, `start`'s **Edit the spec first** choice, its bullet, flattened, as `test_edit_batch.py` reads it (#966).
 - `_bullet`: in `kit_text.py`, a flattened text's bullet opening with a given bold lead, up to the next bullet, asserting exactly one opens with it (#934).
 - `_held_back_row`: in `kit_text.py`, `start`'s one "Carrying on" row for a held-back build ticket, as written (#934).
 - `_sentence`: in `kit_text.py`, the one sentence of a flattened text that has given words, asserting exactly one does, as `test_decided_for_you.py` reads a rule (#963).

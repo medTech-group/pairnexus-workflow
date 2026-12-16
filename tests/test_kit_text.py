@@ -851,3 +851,20 @@ def test_flow_bullet_is_a_bullet_of_the_flow_s_decision_questions_flattened():
 def test_the_tests_page_lists_the_flow_bullet_reader():
     helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
     assert re.search(r"^- `_flow_bullet`: in `kit_text\.py`, \S.*#1009", helpers, re.M)
+
+
+# --- #966 round 2: one numbered-step cut in kit_text.py ---
+
+
+def test_kit_text_cuts_a_numbered_step_in_one_reader():
+    """The overview's "Reuse, not copies" (#966 round 2, finding 1): kit_text.py
+    cuts a numbered step from after its number in one reader, `_flow_step`,
+    rather than in a copy of that cut."""
+    source = kit_text._read("tests/kit_text.py")
+    tree = ast.parse(source)
+    cutters = [
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and 'split(f"\\n{n}. "' in ast.get_source_segment(source, node)
+    ]
+    assert cutters == ["_flow_step"], cutters
