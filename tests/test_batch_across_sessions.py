@@ -143,6 +143,17 @@ def test_fixes_keeps_waiting_findings_below_a_draft_s_result_line():
     assert "a session that stops before the batch loses none" in s, s
 
 
+def test_fixes_post_names_the_waiting_finding_each_batch_question_asks():
+    # Round 1 of #999, finding 10: a batch posted as Fixes says named no finding, so a session that carried on asked it again.
+    s = _sentence(_para("Fixes:"), "Each question round is posted")
+    assert "in the batch" in s and "beside" in s and f"`{ID}` it asks" in s, s
+
+
+def test_start_s_step_2_posts_the_batch_naming_the_waiting_finding_each_question_asks():
+    s = _sentence(_spec_path(), "kept for **the batch**")
+    assert "beside each question" in s and f"`{ID}` it asks" in s, s
+
+
 def test_start_s_step_2_carries_on_with_the_listed_findings_asked_once():
     s = _sentence(_spec_path(), "anything still open after the last round")
     assert "result line" in s and "**The count across sessions**" in s, s
