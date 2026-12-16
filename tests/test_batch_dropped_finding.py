@@ -128,10 +128,10 @@ PLACES = {
                      "A batch question left open or unanswered is one too", f"{NOT_OPEN} is not"),
     # `start`'s Spec step 3: the tickets an open finding holds.
     "start step 3": (lambda: _sentence(_bullet(_spec_step_3(), "A finding the planning review left open"), "batch question left open"),
-                     "A batch question left open or unanswered is one (step 2)", f"{NOT_OPEN} is not"),
+                     "A planning review's batch question left open or unanswered is one (step 2)", f"{NOT_OPEN} is not"),
     # The flow's "What's left": a batch question goes to open findings instead.
     "the flow": (lambda: _sentence(_lead(_flow_questions(), "What's left"), "batch question left open"),
-                 "A spec's batch question left open or unanswered is an open finding instead", f"{NOT_OPEN} is neither"),
+                 "A planning review's batch question left open or unanswered is an open finding instead", f"{NOT_OPEN} is neither"),
 }
 
 

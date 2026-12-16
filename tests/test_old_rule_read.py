@@ -225,7 +225,7 @@ def test_979_a_stop_between_the_comment_and_the_post_holds_t_in_the_next_post():
     # With no "Breakdown to publish" post, the next session drafts the breakdown again.
     carry = _bullet(spec, "A session that carries on")
     assert 'With a "Breakdown to publish" post and no "Breakdown published" comment after it' in carry
-    assert "show it and ask **Agree these**" in carry
+    assert "and ask **Agree these**" in carry
     # A finding in "Open findings" holds the tickets it names at publishing.
     left_open = _bullet(spec, "A finding the planning review left open")
     assert "(the spec's \"Open findings\" comment, step 2) holds only the build tickets it names" in left_open

@@ -11,6 +11,7 @@ import re
 
 from changelog_notes import since_0110
 from conftest import KIT
+from kit_text import _breakdown_check, _breakdown_drafted, _show_the_breakdown
 
 START = KIT / "skills/start/SKILL.md"
 NEXT = KIT / "skills/next/SKILL.md"
@@ -47,28 +48,16 @@ def _tickets_step() -> str:
     return spec.split("\n3. ", 1)[1].split("\n4. ", 1)[0]
 
 
-def _agreeing() -> str:
-    """Step 3 up to the breakdown check: the breakdown shown and its question."""
-    step = _tickets_step()
-    assert "**The breakdown check" in step, "step 3 has **The breakdown check**"
-    return step.split("**The breakdown check", 1)[0]
-
-
-def _check() -> str:
-    """The breakdown check, from its bold lead to the end of step 3."""
-    return "**The breakdown check" + _tickets_step().split("**The breakdown check", 1)[1]
-
-
 def _check_opening() -> str:
     """The breakdown check's opening paragraphs and its list of what it reads,
     before its own bold-led bullets, flattened."""
-    return _flatten(re.split(r"\n\s*- \*\*", _check(), maxsplit=1)[0])
+    return _flatten(re.split(r"\n\s*- \*\*", _breakdown_check(), maxsplit=1)[0])
 
 
 def _part(word: str) -> str:
     """The one bold-led bullet of the breakdown check whose opening words name
     `word`, flattened."""
-    bullets = re.split(r"\n\s*- ", "\n" + _check())[1:]
+    bullets = re.split(r"\n\s*- ", "\n" + _breakdown_check())[1:]
     found = []
     for b in bullets:
         if not b.startswith("**"):
@@ -84,7 +73,8 @@ def _part(word: str) -> str:
 
 
 def test_the_tickets_step_asks_agree_these_first_and_repeats_until_they_agree():
-    a = _agreeing()
+    # #967: asked once the check's findings are made, when the breakdown is shown.
+    a = _show_the_breakdown()
     labels = re.findall(r"^\s*- \*\*([^*]+)\*\*", a, flags=re.M)
     assert labels == [
         "Agree these (Recommended)",
@@ -100,33 +90,35 @@ def test_the_tickets_step_asks_agree_these_first_and_repeats_until_they_agree():
 
 
 def test_the_breakdown_shown_has_full_bodies_owner_tasks_edits_and_the_spec_s_link():
-    shown = _flatten(_agreeing().split("\n   - **", 1)[0])  # what's shown, before the question's options
+    shown = _flatten(_breakdown_drafted().split("\n   - **", 1)[0])  # what's shown, before the question's options
     assert "Agree these" not in shown
     assert "full bod" in shown  # "their full bodies" / "its full body"
     for part in ("criteria", "`## Blocked by`", "owner task", "edits to existing issues"):
         assert part in shown, part
     # A bar only where the ticket has one (ADR 0002: a ticket may carry one).
     assert "`## Bar` where it has one" in shown
-    assert re.search(r"\blink to the spec\b", shown), shown
+    # #967: shown, once checked, with a link to the spec it's read against.
+    assert re.search(r"\blink to the spec\b", _flatten(_show_the_breakdown())), _show_the_breakdown()
 
 
 def test_an_edit_is_only_to_an_issue_not_claimed_or_built():
-    s = _sentence(_flatten(_agreeing()), "An edit is only")
+    s = _sentence(_flatten(_breakdown_drafted()), "An edit is only")
     assert "claimed (`workflow:in-progress`)" in s and "built (closed, or with an open PR)" in s
     assert "new build ticket" in s
     # An edited spec is reviewed again, so its tickets don't read as unreviewed.
-    s = _sentence(_flatten(_agreeing()), "An edit to a spec")
+    s = _sentence(_flatten(_breakdown_drafted()), "An edit to a spec")
     assert "planning round" in s and "spec record" in s
 
 
 # --- the check: when it runs, what it reads -------------------------------------
 
 
-def test_the_breakdown_check_runs_after_agree_these_and_before_anything_is_published():
+def test_the_breakdown_check_runs_before_they_see_the_breakdown():
+    # #967: on the drafted breakdown, before it is shown, so they agree once.
     o = _check_opening()
     first = _sentences(o)[0]
-    assert "**Agree these**" in first, first
-    assert re.search(r"\bbefore\b.*\bpublish", first), first
+    assert "drafted breakdown" in first and "before they see it" in first, first
+    assert "**Agree these**" not in first, first
     assert "`planning-checker`" in o
     # Points to the flow's rule.
     assert 'flow, "Decision questions"' in o
@@ -173,22 +165,21 @@ def test_each_blocked_by_and_each_bar_are_read():
 def test_it_is_one_of_the_flow_s_checks_not_the_planning_review():
     o = _check_opening()
     s = _sentence(o, "not the planning review")
-    assert "one read" in s and "one re-read" in s
+    # #967: the breakdown check loses its re-read.
+    assert "one read" in s and "no re-read" in s and "one re-read" not in s
     assert "no spec record" in s
 
 
-def test_its_posts_go_on_the_spec_s_issue_headed_one_for_each_read():
+def test_its_post_goes_on_the_spec_s_issue_before_the_breakdown_is_shown():
+    # #967: one read, so one post, made once its findings are, before the owner sees it.
     o = _check_opening()
     s = _sentence(o, "headed")
     assert "spec's issue" in s
-    assert '"Breakdown check"' in s and '"Breakdown re-read"' in s
-    assert "one for each read" in s
+    assert '"Breakdown check"' in s and '"Breakdown re-read"' not in s
     assert "nothing found" in s
-    # Which post: the round's that follows the read, or with no round the read's own comment.
-    assert "round that follows" in s and re.search(r"[Ww]ith no round, the read's own comment", s), s
-    # Each carries the breakdown it read, so a session that carries on starts from it.
-    c = _sentence(o, "Each carries")
-    assert "breakdown that read checked" in c and "in full" in c
+    # It carries the breakdown it read, so a session that carries on starts from it.
+    assert "the breakdown it read, in full" in s and "carries on starts from it" in s
+    assert "Only then show them the breakdown" in o
 
 
 # --- ask and fix ------------------------------------------------------------------
@@ -205,64 +196,50 @@ def test_only_wording_is_a_fix_and_moving_work_or_a_blocker_is_an_ask():
     assert "whatever the checker marked it" in ask
 
 
-def test_its_ask_findings_are_one_short_round_answered_before_publishing():
+def test_its_ask_findings_of_the_three_kinds_are_the_batch_asked_with_the_breakdown():
+    # #967: no ask round after the read; the three kinds are the batch, shown with it.
     p = _part("ask findings")
-    assert "one short round" in p
-    assert re.search(r"\bbefore\b[^.]*\bpublish", p), p
-    assert "**Leave them open**" in p
+    assert "three kinds" in p and "the breakdown's batch" in p
+    assert "one short round" not in p
+    s = _flatten(_show_the_breakdown())
+    assert "**Leave them open**" in s
     # Asked as decision questions, and posted on the spec's issue.
-    assert '"Decision questions", above' in p
-    assert "spec's issue" in p
+    assert '"Decision questions", above' in s
+    assert "spec's issue" in s
     # A check's own round gets no before-round check.
-    assert re.search(r"no check of its own before it's asked", p), p
+    assert re.search(r"no check before it, since it is the breakdown check's own round", s), s
 
 
 def test_its_fix_findings_are_made_and_listed_where_they_can_object():
     s = _sentence(_part("ask or fix"), "**fix** findings")
     assert re.search(r"\bmake\b|\bmade\b", s), s
-    assert "that read's post" in s  # one place for fixes and what's left
-    # One place for both: that read's post, whose placement the posts' sentence gives.
-    w = _sentence(_part("what's left"), "with each read's fixes")
-    assert "spec's issue" in w and "that read's post" in w
+    assert "its post" in s  # the "Breakdown check" post
+    # #967: what's left is the batch's, listed in the batch's post on the spec's issue.
+    w = _sentence(_part("what's left"), "batch's post")
+    assert "spec's issue" in w and "left open or unanswered" in w
 
 
-def test_one_re_read_whose_ask_findings_are_one_more_round_with_no_read_after_it():
-    p = _part("re-read")
-    assert re.search(r"\bone re-read\b", p), p
-    assert "what changed" in p or "only what" in p
-    # Its directory is the agent's re-read, told which read it follows.
-    assert "/tmp/plan-check-<" in p and "-reread-<n>/" in p
-    s = _sentence(p, "one more short round")
-    assert "**ask**" in s and "asked" in s
-    assert re.search(r"\bno read after it\b", s), s
-    assert re.search(r"\bbefore\b[^.]*\bpublish", s), s
-    # Leave them open is offered here too.
-    assert "**Leave them open**" in s
-    # Its inputs: the spec and the redraft in full, and which read it follows.
-    i = _sentence(p, "-reread-<n>/")
-    assert "Your inputs" in i and "the spec" in i and "redrafted breakdown in full" in i
-    assert "the read it follows" in i
-    # Its round is posted on the spec's issue too.
-    assert "spec's issue" in _sentences(p)[-1]
+def test_no_re_read_follows_the_batch_and_its_answers_redraft_the_breakdown():
+    # #967: the re-read and its round are gone; the batch's answers redraft it, unread.
+    c = _breakdown_check()
+    assert "-reread-<n>/" not in c and "one more short round" not in c
+    assert not [b for b in re.split(r"\n\s*- ", c) if b.startswith("**Then one re-read")]
+    s = _sentence(_flatten(_show_the_breakdown()), "redraft the breakdown")
+    assert "answers" in s and "no read after it" in s
 
 
-def test_each_last_round_question_shows_each_affected_ticket_s_resulting_blocked_by():
-    p = _part("re-read")
-    s = _sentence(p, "would end up with")
+def test_each_batch_question_shows_each_affected_ticket_s_resulting_blocked_by():
+    s = _sentence(_flatten(_show_the_breakdown()), "would end up with")
     assert "`## Blocked by`" in s
     assert "every ticket" in s or "each ticket" in s
 
 
-def test_the_redrafted_breakdown_is_shown_before_publishing():
-    p = _part("show the redraft")
-    assert re.search(r"\bbefore\b.*\bpublish", p), p
-    # Whenever it changed since it was agreed, not only after the re-read's round.
-    assert "whenever" in p and "**Agree these**" in p
-
-
-def test_the_first_round_s_answers_redraft_the_breakdown():
-    s = _sentence(_part("ask findings"), "redraft")
-    assert "answers" in s
+def test_a_redrafted_breakdown_is_shown_once_more_only_for_their_own_words():
+    # #967: a change at Agree these is made with no read; one that would break their own
+    # words is asked with the redraft, shown once more.
+    s = _sentence(_flatten(_show_the_breakdown()), "shown once more")
+    assert "their own words" in s and "redrafted breakdown" in s
+    assert "**Show the redrafted breakdown**" not in _breakdown_check()
 
 
 # --- what a finding left open does --------------------------------------------------
@@ -359,19 +336,20 @@ def test_a_session_that_carries_on_finishes_a_final_breakdown_with_no_read():
     assert '"Breakdown to publish" post' in rows[0] and '"Breakdown published"' in rows[0], rows
 
 
-def test_without_a_final_breakdown_only_the_reads_with_no_post_run():
+def test_without_a_final_breakdown_it_starts_from_the_check_s_post_and_runs_no_read():
     p = _part("carries on")
     s = _sentence(p, "Without one")
-    # It starts from the breakdown the last read posted, not a fresh draft.
-    assert "the breakdown in the last read's post" in s
-    # With its fixes, which the post lists beside the breakdown it read.
-    assert "its listed fixes" in s
+    # It starts from the breakdown the check posted, not a fresh draft.
+    assert 'with a "Breakdown check" post, start from the breakdown in it' in s
+    # With its fixes and decisions, which the post lists beside the breakdown it read.
+    assert "its listed fixes and decisions" in s
     assert "stand" in s and "**Agree these**" in s
-    s = _sentence(p, "Agreed as it stands")
-    assert "only the reads that have no post yet" in s
-    assert '"Breakdown re-read" post' in s
-    s = _sentence(p, "Changed at **Agree these**")
-    assert "don't carry over" in s and re.search(r"\brun the breakdown check on that draft\b", s), s
+    # #967: the batch's posted answers carry over, and a change at Agree these runs no read.
+    assert "batch answers posted after it" in s and "no post answers" in s
+    assert "runs no read" in s
+    assert '"Breakdown re-read"' not in p
+    s = _sentence(p, "With neither")
+    assert re.search(r"\brun the breakdown check on the drafted breakdown\b", s), s
 
 
 def test_carry_on_reads_bodies_and_comments_to_find_its_rows():
@@ -406,11 +384,15 @@ def test_settling_asks_every_open_finding_in_one_round_on_the_spec_s_issue():
     assert "claimed or built" in s and "quick ticket" in s
 
 
-def test_settling_is_the_last_round_carried_on_with_no_read():
+def test_settling_is_one_round_on_its_own_terms_with_no_read():
+    # #967: no re-read's round to be shaped as; it says its own shape.
     p = _part("settling")
-    assert "shaped as the re-read's round" in p  # each option's resulting blockers
-    s = _sentence(p, "carried on")
-    assert "last round" in s and "no check before it" in s and "no read after it" in s
+    assert "re-read" not in p
+    s = _sentence(p, "on its own terms")
+    assert "one round" in s and "no check before it" in s and "no read after it" in s
+    assert "**Leave them open**" in s
+    s = _sentence(p, "would end up with")  # each option's resulting blockers
+    assert "`## Blocked by`" in s
 
 
 def test_a_new_ticket_an_answer_makes_is_published_before_it_is_named():

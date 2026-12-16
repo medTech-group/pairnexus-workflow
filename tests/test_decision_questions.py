@@ -302,7 +302,8 @@ def test_what_s_left_after_a_last_read_goes_into_further_notes_or_a_comment_on_t
     s = _sentence(r, "never asked")
     assert "**ask** findings" in s
     assert "last read's **fix** findings are made" in r
-    assert "except the breakdown check's" in s
+    # #967: the breakdown check's re-read, the one exception, is gone.
+    assert "except the breakdown check's" not in s
     # A quick ticket's leftovers go into its "Decided for you", marked open.
     s = _sentence(r, "quick ticket")
     assert "`## Decided for you`" in s and "marked open" in s
@@ -363,12 +364,13 @@ def test_the_checks_are_named_with_the_checker_that_runs_them():
     assert "after a draft" not in r
 
 
-def test_flow_2_names_the_breakdown_check_after_agree_these():
+def test_flow_2_names_the_breakdown_check_before_agree_these():
+    # #967: the check reads the drafted breakdown before the owner agrees it.
     step2 = _step(2, "2")
     agree = step2.index("**Agree these**")
     check = step2.index("breakdown check")
     publish = step2.index("publish build tickets")
-    assert agree < check < publish
+    assert check < agree < publish
     assert '"Decision questions"' in step2
 
 
@@ -381,10 +383,10 @@ def test_the_breakdown_check_reads_the_tickets_against_the_spec():
     assert "every ticket carries" in s and "build nothing" in s and "left out" in s
     assert "`## Blocked by`" in r and "`## Bar`" in r
     assert "Only wording is a **fix**" in r
-    # Answer 24: here the re-read's ask findings are asked, as one more round, with no read after it.
-    s = _sentence(r, "re-read's")
-    assert "asked too" in s and "no read after it" in s
-    assert "before the tickets are published" in r
+    # #967: no re-read; its ask findings of the three kinds are the batch, shown with the breakdown.
+    assert "re-read" not in r
+    s = _sentence(r, "Only then")
+    assert "three kinds" in s and "no check before it" in s
     # A finding left open keeps its tickets from being built.
     s = _sentence(r, "left open")
     assert "out of `ready-for-agent`" in s
