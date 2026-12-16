@@ -169,6 +169,17 @@ def test_a_session_that_carries_on_looks_for_the_batch_s_post_only_where_there_i
     assert "the last round's result line and the batch's post, if there is one" in s, s
 
 
+def test_a_new_decided_for_you_line_or_a_batch_alone_still_gets_the_read():
+    # Round 1, finding 11: the last round's fix keeps the ADR's text and adds
+    # only a D-line to the body, so no file changed since that commit. The
+    # D-line (or a batch asked) is a change, and gets the read.
+    s = _sentence(_one_read(), "there is no read")
+    assert 'neither a file nor a "Decided for you" line in its body' in s, s
+    assert "and no batch asked" in s, s
+    # The case still skipped: nothing of these changed since that commit.
+    assert s.startswith("With nothing changed since that commit"), s
+
+
 def test_the_last_question_rounds_paragraph_is_gone():
     # #1009's paragraph is replaced whole: no question round follows a pull request's last round but the batch.
     assert "**A pull request's last question rounds" not in _planning()
