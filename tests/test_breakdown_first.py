@@ -277,15 +277,22 @@ def test_a_session_carrying_on_a_breakdown_changed_at_agree_these_runs_no_read()
     assert "runs no read" in s, s
     # It starts from the "Breakdown check" post's breakdown, its fixes and decisions standing.
     s = _sentence(p, 'with a "Breakdown check" post')
-    assert "its listed fixes" in s and "stand" in s and "show it and ask **Agree these**" in s, s
+    assert "its listed fixes" in s and "stand" in s and "and ask **Agree these**" in s, s
 
 
 def test_a_session_carrying_on_redrafts_by_a_round_asked_at_agree_these():
     # Round 2, finding 9: a change at **Agree these** that breaks the owner's own
     # words is asked and posted; carried on, its confirmed lines stand in the redraft.
     s = _sentence(_step3_bullet("A session that carries on"), 'with a "Breakdown check" post')
-    _in_order(s, "batch answers posted after it", "any round asked at **Agree these**", "show it and ask **Agree these**")
+    _in_order(s, "batch answers posted after it", "any round asked at **Agree these**", "and ask **Agree these**")
     assert "its confirmed lines stand" in s, s
+
+
+def test_a_session_carrying_on_shows_the_breakdown_before_asking_its_batch():
+    # Round 3, finding 3: as **Show the breakdown** does, the breakdown is shown
+    # before or with the batch questions no post answers, never after them.
+    s = _sentence(_step3_bullet("A session that carries on"), 'with a "Breakdown check" post')
+    _in_order(s, "show it", "no post answers", "and ask **Agree these**")
 
 
 # --- criterion 6: sensitive data -----------------------------------------------------
