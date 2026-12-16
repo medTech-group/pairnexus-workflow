@@ -7,9 +7,7 @@ it requires, not its wording (seam 1)."""
 
 from changelog_notes import entry
 from kit_text import (
-    _bullet,
-    _flatten,
-    _flow_questions,
+    _flow_bullet,
     _planning_para,
     _sentence,
     _sentences,
@@ -20,10 +18,6 @@ LEAD = "A pull request's last question rounds."
 
 def _reread() -> str:
     return _planning_para(LEAD)
-
-
-def _flow(lead: str) -> str:
-    return _bullet(_flatten(_flow_questions()), lead)
 
 
 # --- seam 1: the re-read, before the pull request is offered -----------------
@@ -70,9 +64,9 @@ def test_a_session_that_carries_on_runs_it_once():
 
 def test_the_flow_lists_a_last_read_s_fixes_in_a_comment_with_what_it_leaves():
     # The flow's two rules §8 agrees with (round 2, findings 3 and 5 on #1008).
-    s = _sentence(_flow("Each read's fixes"), "with no round after it")
+    s = _sentence(_flow_bullet("Each read's fixes"), "with no round after it")
     assert "in a comment on the same issue straight after the read, with what it leaves" in s, s
-    s = _sentence(_flow("What's left"), "after a last read")
+    s = _sentence(_flow_bullet("What's left"), "after a last read")
     assert "for a map decision, its resolution comment" in s, s
     assert "a comment on the spec's issue listing them after" in s, s
 
@@ -97,7 +91,7 @@ def test_a_spec_session_s_glossary_pull_request_lists_its_fix_and_its_ask_on_the
     s = _sentence(_reread(), "**fix** findings")
     assert "makes its **fix** findings and lists them, with what's left" in s, s
     # As the flow's **What's left** says for a published spec: a comment on its issue.
-    assert "a comment on the spec's issue listing them after" in _flow("What's left")
+    assert "a comment on the spec's issue listing them after" in _flow_bullet("What's left")
 
 
 def test_a_map_decision_s_adr_pull_request_also_puts_what_s_left_in_its_resolution_comment():
@@ -111,7 +105,7 @@ def test_a_map_decision_s_adr_pull_request_also_puts_what_s_left_in_its_resoluti
 
 
 def test_the_flow_s_reads_that_stay_name_the_pull_request_s_re_read():
-    s = _sentence(_flow("Not the planning review."), "The reads that stay")
+    s = _sentence(_flow_bullet("Not the planning review."), "The reads that stay")
     assert "a planning pull request's re-read of its last question rounds" in s, s
     # It is one of the kept re-reads the sentence allows.
     assert "re-reading once only where one is kept" in s, s

@@ -824,3 +824,30 @@ def test_checker_before_a_round_is_the_checker_s_before_a_round_bullet_flattened
 def test_the_tests_page_lists_the_before_a_round_reader():
     helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
     assert re.search(r"^- `_checker_before_a_round`: in `kit_text\.py`, \S.*#1005", helpers, re.M)
+
+
+# --- #1009 round 1: the flow's "Decision questions" bullets, read once ---
+
+
+def test_the_last_rounds_test_reads_the_flow_s_bullets_with_the_shared_reader():
+    """The overview's "Reuse, not copies" (#1009): a bullet of the flow's
+    "Decision questions" is read by one name in kit_text.py, which
+    tests/test_pull_request_last_rounds.py imports rather than copies."""
+    import test_pull_request_last_rounds as user
+
+    assert "_flow_bullet" in _defined("tests/kit_text.py")
+    assert "_flow_bullet" not in _defined("tests/test_pull_request_last_rounds.py")
+    assert user._flow_bullet is kit_text._flow_bullet
+    src = kit_text._read("tests/test_pull_request_last_rounds.py")
+    assert "_bullet(_flatten(_flow_questions())" not in src, "a copy in test_pull_request_last_rounds.py"
+
+
+def test_flow_bullet_is_a_bullet_of_the_flow_s_decision_questions_flattened():
+    s = kit_text._flow_bullet("Not the planning review.")
+    assert s == kit_text._bullet(kit_text._flatten(kit_text._flow_questions()), "Not the planning review.")
+    assert "\n" not in s and "The reads that stay" in s, s
+
+
+def test_the_tests_page_lists_the_flow_bullet_reader():
+    helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
+    assert re.search(r"^- `_flow_bullet`: in `kit_text\.py`, \S.*#1009", helpers, re.M)

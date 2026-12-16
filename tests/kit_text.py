@@ -168,6 +168,13 @@ def _flow_questions() -> str:
     return _between(_read(FLOW), "\n## Decision questions\n", "\n## ")
 
 
+def _flow_bullet(lead: str) -> str:
+    """The bullet of the flow's "Decision questions" opening with the bold
+    `lead`, flattened, up to the next bullet, asserting exactly one opens with
+    it (#1009)."""
+    return _bullet(_flatten(_flow_questions()), lead)
+
+
 def _flow_questions_intro() -> str:
     """The flow's "Decision questions", its first paragraph, up to the first
     blank line, as written, without the blank line before it (#964)."""
