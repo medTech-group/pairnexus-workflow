@@ -330,7 +330,7 @@ def test_the_checks_are_named_and_are_not_the_planning_review():
         assert check in r, check
     assert "`review-panel` §8's planning review" in r
     assert "reads once" in r and "re-reads once" not in r
-    assert "only the last posts a spec record" in r
+    assert "only a spec's one read posts a spec record" in r
     # A breakdown finding left open holds its tickets back, not the publish.
     s = _sentence(r, "stops the publish")
     assert "nothing it found" in s and "out of `ready-for-agent`" in s

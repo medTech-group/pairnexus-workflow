@@ -92,11 +92,11 @@ def test_records_send_what_the_batch_changed_to_the_one_read():
 
 def test_the_one_read_after_the_last_round_covers_only_a_spec_s_draft_or_an_edit():
     # The one read after the last round reads a spec's body only: §8 sends a
-    # pull request's last question rounds to their own re-read instead (#1009).
+    # pull request's answers to its own one read instead (#1009, then #968).
     p = _planning_para("Before each question round:")
     s = _sentence(p, "never repeated")
     assert "one read after it (below) for a spec's draft or an edit" in s, s
-    assert "for a pull request as **A pull request's last question rounds** (below) says" in s, s
+    assert "or by **A pull request's one read** (below)" in s, s
     one_read = _planning_para("One read after the last round.")
     assert "pull request" not in one_read, one_read
 
@@ -243,8 +243,9 @@ def test_the_flow_lists_the_reads_that_stay():
         assert read in s, read
     assert "asks nothing" in s, s
     assert "re-reads once" not in n and "the re-reads and" not in n
-    # Only the one read after the last round posts a spec record (§8, **Records**).
-    assert "only the last posts a spec record" in s, s
+    # Only a spec's one read posts a spec record (§8, **Records**), never a pull
+    # request's (#968, round 1, findings 7 and 12).
+    assert "only a spec's one read posts a spec record" in s, s
 
 
 # --- the study's line (End check fix 11) -------------------------------------
