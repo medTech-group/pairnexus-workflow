@@ -261,7 +261,8 @@ def test_edits_after_publishing_are_checked_before_they_re_asked():
     assert len(edit) == 1, "the Spec path offers **Edit the spec first** once"
     assert _points_to_the_check(edit[0])
     add = _path("\n**Add to an existing issue:**", "\n## 5.")
-    assert _points_to_the_check(add.split("\n1. ", 1)[1].split("\n2. ", 1)[0])
+    # #1013: its questions are the edit's batch, after its round (answer 8).
+    assert _points_to_the_check(_sentence(add, "one batch"))
 
 
 def test_a_planning_review_s_fix_questions_are_checked_before_they_re_asked():

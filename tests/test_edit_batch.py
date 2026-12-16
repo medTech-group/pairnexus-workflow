@@ -21,6 +21,7 @@ from kit_text import (
     _edit_the_spec_first,
     _flow_bullet,
     _flow_questions_intro,
+    _in_order,
     _planning_para,
     _sentence,
     _sentences,
@@ -32,11 +33,6 @@ EDIT = "An edit after publishing"
 
 def _edit() -> str:
     return _planning_para(EDIT)
-
-
-def _in_order(text: str, *words: str) -> None:
-    at = [text.index(w) for w in words]
-    assert at == sorted(at), list(zip(words, at))
 
 
 # --- §8: the order ---------------------------------------------------------------

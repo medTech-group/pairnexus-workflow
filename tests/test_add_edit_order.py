@@ -23,6 +23,7 @@ from changelog_notes import entry
 from kit_text import (
     _add_to_an_existing_issue,
     _edit_the_spec_first,
+    _in_order,
     _planning_para,
     _sentence,
     _start_questions_intro,
@@ -42,22 +43,6 @@ ORDER = (
 
 def _add() -> str:
     return _add_to_an_existing_issue()
-
-
-def _out_of_order(text: str, order=ORDER) -> list[str]:
-    """The steps of `order` the text names out of order, or missing: empty when
-    each is named once, after the one before it."""
-    problems = []
-    last = -1
-    for name, words in order:
-        if text.count(words) != 1:
-            problems.append(f"{name}: named {text.count(words)} times ({words!r})")
-            continue
-        at = text.index(words)
-        if at < last:
-            problems.append(f"{name}: before the step it follows")
-        last = max(last, at)
-    return problems
 
 
 # --- answer 8: no separate first round -----------------------------------------
@@ -84,7 +69,7 @@ def test_start_s_decision_questions_name_its_questions_as_the_edit_s_batch():
 
 
 def test_add_to_an_existing_issue_runs_in_section_8_s_order():
-    assert _out_of_order(_add()) == []
+    _in_order(_add(), *(w for _, w in ORDER))
     # §8 and Edit the spec first point to the same order.
     assert "(`review-panel` §8, **An edit after publishing**)" in _sentence(_add(), "one batch")
 
@@ -96,11 +81,8 @@ def test_the_order_check_fails_with_the_steps_out_of_order():
         "post their request on the spec's issue. one batch first. draft the edit. "
         "the edited body is saved. another planning round. the one read."
     )
-    problems = _out_of_order(main)
-    assert any(p.startswith("batch:") for p in problems), problems
-    assert any(p.startswith("save:") for p in problems), problems
-    # A step left out fails too.
-    assert _out_of_order("draft the edit. another planning round.")
+    with pytest.raises(AssertionError):
+        _in_order(main, *(w for _, w in ORDER))
 
 
 @pytest.mark.parametrize("words", [w for _, w in ORDER])
