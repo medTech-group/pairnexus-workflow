@@ -147,6 +147,13 @@ def test_a_line_replacing_the_owner_s_words_is_an_open_finding():
     assert "the one read found wrong" in s and "own words" in s, s
 
 
+def test_the_flow_sends_what_the_one_read_finds_wrong_to_open_findings():
+    # Round 1, findings 8 and 12: not to Further Notes, which it no longer reads.
+    s = _sentence(_bullet(_flatten(_flow_questions()), "What's left"), "the one read after a spec's last round")
+    assert "finds wrong is an open finding" in s and "**Open findings**" in s, s
+    assert "never a Further Notes question" in s, s
+
+
 def test_start_s_one_read_matches_section_8():
     p = _between(_spec_path(), "- **One read after the last round.**", "- **Open findings.**")
     assert "re-read" not in p
