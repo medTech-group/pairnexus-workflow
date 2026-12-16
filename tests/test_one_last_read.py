@@ -190,6 +190,15 @@ def test_the_map_decision_s_re_read_asks_nothing_and_its_ask_findings_are_what_s
     assert '"Re-read"' in s, s
 
 
+def test_a_session_that_carries_on_runs_the_map_decision_s_re_read_once_when_something_changed():
+    # Round 1, findings 6 and 10: the Spec path's "runs no re-read" isn't this one's.
+    s = _sentence(_map_decision(), "carries on")
+    # It runs with no "Re-read" post after the "End check" post, and not with one.
+    assert 'only when no "Re-read" post follows the "End check" post' in s, s
+    # With nothing changed, none runs.
+    assert "with nothing changed, there is no re-read" in s, s
+
+
 def test_the_flow_s_checks_keep_a_map_decision_s_re_read_and_no_other_end_check_re_read():
     c = _checks()
     s = _sentence(c, "no re-read follows")
