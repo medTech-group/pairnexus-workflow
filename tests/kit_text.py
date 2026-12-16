@@ -68,9 +68,38 @@ def _spec_path() -> str:
     return _flatten(_between(_read(START), "2. **The spec.**", "\n4. **Commit what the session wrote,**"))
 
 
+def _spec_step_3_text() -> str:
+    """`start`'s Spec path, step 3 (the tickets), as written (#967)."""
+    return _between(_read(START), "3. **The tickets.**", "\n4. **Commit what the session wrote,**")
+
+
 def _spec_step_3() -> str:
     """`start`'s Spec path, step 3 (the tickets), flattened (#1004)."""
-    return _flatten(_between(_read(START), "3. **The tickets.**", "\n4. **Commit what the session wrote,**"))
+    return _flatten(_spec_step_3_text())
+
+
+CHECK = "**The breakdown check,**"
+
+
+def _breakdown_drafted() -> str:
+    """Step 3 before **The breakdown check,**: the breakdown as drafted, as
+    written (#967)."""
+    step = _spec_step_3_text()
+    assert step.count(CHECK) == 1, f"step 3 has one {CHECK}"
+    return step.split(CHECK, 1)[0]
+
+
+def _breakdown_check() -> str:
+    """Step 3 from **The breakdown check,** to the step's end, as written (#967)."""
+    return _spec_step_3_text()[len(_breakdown_drafted()):]
+
+
+def _show_the_breakdown() -> str:
+    """Step 3's **Show the breakdown** paragraph and its question, after its
+    bold lead, up to the bullet **A finding left open**, as written (#967)."""
+    step = _spec_step_3_text()
+    assert step.count("**Show the breakdown**") == 1, "one **Show the breakdown**"
+    return _between(step, "**Show the breakdown**", "- **A finding left open**")
 
 
 def _map_decision() -> str:

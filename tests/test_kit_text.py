@@ -896,3 +896,47 @@ def test_in_order_passes_words_in_order_and_fails_them_out_of_order():
 def test_the_tests_page_lists_the_in_order_check():
     helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
     assert re.search(r"^- `_in_order`: in `kit_text\.py`, \S.*#967", helpers, re.M)
+
+
+# --- #967 round 1: start's step 3, its breakdown check and Show the breakdown, read once ---
+
+BREAKDOWN_READERS = ("_breakdown_drafted", "_breakdown_check", "_show_the_breakdown")
+BREAKDOWN_USERS = ("test_breakdown_check", "test_breakdown_first")
+
+
+def test_the_breakdown_readers_are_shared_with_no_copy():
+    """The overview's "Reuse, not copies" (#967 round 1, findings 2 and 13):
+    step 3's drafted breakdown, its breakdown check and its **Show the
+    breakdown** are each one name in kit_text.py, which the files that read
+    them import rather than copy or cut by hand."""
+    import importlib
+
+    assert set(BREAKDOWN_READERS) <= _defined("tests/kit_text.py")
+    for user in BREAKDOWN_USERS:
+        defined = _defined(f"tests/{user}.py")
+        for copy in ("_check", "_showing", "_agreeing", "_before_check"):
+            assert copy not in defined, f"{copy}: a copy in {user}.py"
+        module = importlib.import_module(user)
+        for name in BREAKDOWN_READERS:
+            assert getattr(module, name) is getattr(kit_text, name), f"{user}.{name}"
+        src = kit_text._read(f"tests/{user}.py")
+        assert 'split("**Show the breakdown**"' not in src, f"{user}.py cuts it by hand"
+        assert 'split("**The breakdown check' not in src, f"{user}.py cuts it by hand"
+
+
+def test_the_breakdown_readers_cut_step_3_as_written():
+    step = kit_text._spec_step_3_text()
+    assert kit_text._spec_step_3() == kit_text._flatten(step)
+    drafted, check = kit_text._breakdown_drafted(), kit_text._breakdown_check()
+    assert drafted + check == step
+    assert "Draft the breakdown" in drafted and "**The breakdown check" not in drafted
+    assert check.startswith("**The breakdown check,**") and "**Then publish.**" in check
+    shown = kit_text._show_the_breakdown()
+    assert shown in check and "\n" in shown
+    assert "**Agree these (Recommended)**" in shown and "A finding left open" not in shown
+
+
+def test_the_tests_page_lists_the_breakdown_readers():
+    helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
+    for name in BREAKDOWN_READERS + ("_spec_step_3_text",):
+        assert re.search(rf"^- `{name}`: in `kit_text\.py`, \S.*#967", helpers, re.M), name

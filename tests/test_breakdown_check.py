@@ -11,6 +11,7 @@ import re
 
 from changelog_notes import since_0110
 from conftest import KIT
+from kit_text import _breakdown_check, _breakdown_drafted, _show_the_breakdown
 
 START = KIT / "skills/start/SKILL.md"
 NEXT = KIT / "skills/next/SKILL.md"
@@ -47,37 +48,16 @@ def _tickets_step() -> str:
     return spec.split("\n3. ", 1)[1].split("\n4. ", 1)[0]
 
 
-def _agreeing() -> str:
-    """Step 3 up to the breakdown check: the breakdown as drafted (#967: the
-    check reads it before it is shown)."""
-    step = _tickets_step()
-    assert "**The breakdown check" in step, "step 3 has **The breakdown check**"
-    return step.split("**The breakdown check", 1)[0]
-
-
-def _showing() -> str:
-    """Step 3's **Show the breakdown** paragraph and its question, as written,
-    up to the bullet after its options (#967)."""
-    step = _tickets_step()
-    assert step.count("**Show the breakdown**") == 1, "one **Show the breakdown**"
-    return step.split("**Show the breakdown**", 1)[1].split("\n   - **A finding left open**", 1)[0]
-
-
-def _check() -> str:
-    """The breakdown check, from its bold lead to the end of step 3."""
-    return "**The breakdown check" + _tickets_step().split("**The breakdown check", 1)[1]
-
-
 def _check_opening() -> str:
     """The breakdown check's opening paragraphs and its list of what it reads,
     before its own bold-led bullets, flattened."""
-    return _flatten(re.split(r"\n\s*- \*\*", _check(), maxsplit=1)[0])
+    return _flatten(re.split(r"\n\s*- \*\*", _breakdown_check(), maxsplit=1)[0])
 
 
 def _part(word: str) -> str:
     """The one bold-led bullet of the breakdown check whose opening words name
     `word`, flattened."""
-    bullets = re.split(r"\n\s*- ", "\n" + _check())[1:]
+    bullets = re.split(r"\n\s*- ", "\n" + _breakdown_check())[1:]
     found = []
     for b in bullets:
         if not b.startswith("**"):
@@ -94,7 +74,7 @@ def _part(word: str) -> str:
 
 def test_the_tickets_step_asks_agree_these_first_and_repeats_until_they_agree():
     # #967: asked once the check's findings are made, when the breakdown is shown.
-    a = _showing()
+    a = _show_the_breakdown()
     labels = re.findall(r"^\s*- \*\*([^*]+)\*\*", a, flags=re.M)
     assert labels == [
         "Agree these (Recommended)",
@@ -110,7 +90,7 @@ def test_the_tickets_step_asks_agree_these_first_and_repeats_until_they_agree():
 
 
 def test_the_breakdown_shown_has_full_bodies_owner_tasks_edits_and_the_spec_s_link():
-    shown = _flatten(_agreeing().split("\n   - **", 1)[0])  # what's shown, before the question's options
+    shown = _flatten(_breakdown_drafted().split("\n   - **", 1)[0])  # what's shown, before the question's options
     assert "Agree these" not in shown
     assert "full bod" in shown  # "their full bodies" / "its full body"
     for part in ("criteria", "`## Blocked by`", "owner task", "edits to existing issues"):
@@ -118,15 +98,15 @@ def test_the_breakdown_shown_has_full_bodies_owner_tasks_edits_and_the_spec_s_li
     # A bar only where the ticket has one (ADR 0002: a ticket may carry one).
     assert "`## Bar` where it has one" in shown
     # #967: shown, once checked, with a link to the spec it's read against.
-    assert re.search(r"\blink to the spec\b", _flatten(_showing())), _showing()
+    assert re.search(r"\blink to the spec\b", _flatten(_show_the_breakdown())), _show_the_breakdown()
 
 
 def test_an_edit_is_only_to_an_issue_not_claimed_or_built():
-    s = _sentence(_flatten(_agreeing()), "An edit is only")
+    s = _sentence(_flatten(_breakdown_drafted()), "An edit is only")
     assert "claimed (`workflow:in-progress`)" in s and "built (closed, or with an open PR)" in s
     assert "new build ticket" in s
     # An edited spec is reviewed again, so its tickets don't read as unreviewed.
-    s = _sentence(_flatten(_agreeing()), "An edit to a spec")
+    s = _sentence(_flatten(_breakdown_drafted()), "An edit to a spec")
     assert "planning round" in s and "spec record" in s
 
 
@@ -221,7 +201,7 @@ def test_its_ask_findings_of_the_three_kinds_are_the_batch_asked_with_the_breakd
     p = _part("ask findings")
     assert "three kinds" in p and "the breakdown's batch" in p
     assert "one short round" not in p
-    s = _flatten(_showing())
+    s = _flatten(_show_the_breakdown())
     assert "**Leave them open**" in s
     # Asked as decision questions, and posted on the spec's issue.
     assert '"Decision questions", above' in s
@@ -241,15 +221,15 @@ def test_its_fix_findings_are_made_and_listed_where_they_can_object():
 
 def test_no_re_read_follows_the_batch_and_its_answers_redraft_the_breakdown():
     # #967: the re-read and its round are gone; the batch's answers redraft it, unread.
-    c = _check()
+    c = _breakdown_check()
     assert "-reread-<n>/" not in c and "one more short round" not in c
     assert not [b for b in re.split(r"\n\s*- ", c) if b.startswith("**Then one re-read")]
-    s = _sentence(_flatten(_showing()), "redraft the breakdown")
+    s = _sentence(_flatten(_show_the_breakdown()), "redraft the breakdown")
     assert "answers" in s and "no read after it" in s
 
 
 def test_each_batch_question_shows_each_affected_ticket_s_resulting_blocked_by():
-    s = _sentence(_flatten(_showing()), "would end up with")
+    s = _sentence(_flatten(_show_the_breakdown()), "would end up with")
     assert "`## Blocked by`" in s
     assert "every ticket" in s or "each ticket" in s
 
@@ -257,9 +237,9 @@ def test_each_batch_question_shows_each_affected_ticket_s_resulting_blocked_by()
 def test_a_redrafted_breakdown_is_shown_once_more_only_for_their_own_words():
     # #967: a change at Agree these is made with no read; one that would break their own
     # words is asked with the redraft, shown once more.
-    s = _sentence(_flatten(_showing()), "shown once more")
+    s = _sentence(_flatten(_show_the_breakdown()), "shown once more")
     assert "their own words" in s and "redrafted breakdown" in s
-    assert "**Show the redrafted breakdown**" not in _check()
+    assert "**Show the redrafted breakdown**" not in _breakdown_check()
 
 
 # --- what a finding left open does --------------------------------------------------

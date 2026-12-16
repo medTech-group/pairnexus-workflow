@@ -25,6 +25,8 @@ import re
 from changelog_notes import entry
 from kit_text import (
     CHECKER,
+    _breakdown_check,
+    _breakdown_drafted,
     _bullet,
     _checker_section,
     _flatten,
@@ -34,32 +36,12 @@ from kit_text import (
     _planning_para,
     _read,
     _sentence,
+    _show_the_breakdown,
     _spec_path,
     _spec_step_3,
 )
 
 FLAT = "(flow, \"Decision questions\", **The breakdown check**)"
-
-
-def _check() -> str:
-    """Step 3 from **The breakdown check** to the end of the step, flattened."""
-    step = _spec_step_3()
-    assert "**The breakdown check,**" in step, "step 3 has **The breakdown check,**"
-    return "**The breakdown check,**" + step.split("**The breakdown check,**", 1)[1]
-
-
-def _before_check() -> str:
-    """Step 3 before **The breakdown check**: the breakdown as drafted, flattened."""
-    return _spec_step_3().split("**The breakdown check,**", 1)[0]
-
-
-def _showing() -> str:
-    """Step 3's **Show the breakdown** paragraph and its question, up to the
-    step's next bold-led bullet after its options, flattened."""
-    step = _spec_step_3()
-    assert step.count("**Show the breakdown**") == 1, "one **Show the breakdown**"
-    after = step.split("**Show the breakdown**", 1)[1]
-    return after.split("- **A finding left open**", 1)[0]
 
 
 def _step3_bullet(lead: str) -> str:
@@ -100,20 +82,20 @@ def test_start_step_3_drafts_then_checks_then_posts_then_shows_then_agrees():
         "**Then publish.**",
     )
     # Nothing is shown before the check: the draft is never put to them first.
-    assert "Then ask:" not in _before_check()
-    assert "**Agree these" not in _before_check()
+    assert "Then ask:" not in _breakdown_drafted()
+    assert "**Agree these" not in _breakdown_drafted()
 
 
 def test_the_check_reads_the_breakdown_as_drafted_before_they_see_it():
-    first = _sentence(_check(), "**The breakdown check,**")
+    first = _sentence(_breakdown_check(), "**The breakdown check,**")
     assert "before they see it" in first and FLAT in first, first
-    s = _sentence(_check(), "Give `planning-checker`")
+    s = _sentence(_breakdown_check(), "Give `planning-checker`")
     assert "as drafted" in s and "against the spec" in s, s
-    assert "as agreed" not in _check()
+    assert "as agreed" not in _breakdown_check()
 
 
 def test_its_post_carries_the_breakdown_it_read_in_full_once_its_findings_are_made():
-    s = _sentence(_check(), 'headed "Breakdown check"')
+    s = _sentence(_breakdown_check(), 'headed "Breakdown check"')
     assert "spec's issue" in s and "nothing found" in s, s
     assert "the breakdown it read, in full" in s, s
     assert "Once you have made its findings" in s, s
@@ -122,7 +104,7 @@ def test_its_post_carries_the_breakdown_it_read_in_full_once_its_findings_are_ma
 
 
 def test_the_breakdown_check_has_no_re_read_and_no_ask_round_of_its_own():
-    c = _check()
+    c = _breakdown_check()
     s = _sentence(c, "not the planning review")
     assert "one read, no re-read" in s and "one re-read" not in s, s
     assert "**Then one re-read**" not in c and "-reread-" not in c
@@ -179,7 +161,7 @@ def test_the_batch_is_the_check_s_ask_findings_of_the_three_kinds():
 
 
 def test_the_batch_is_shown_with_the_breakdown_with_no_check_before_it():
-    p = _showing()
+    p = _show_the_breakdown()
     s = _sentence(p, "Ask the batch first")
     assert "no check before it" in s and "**Leave them open**" in s, s
     assert '"Decision questions", above' in s, s
@@ -203,24 +185,24 @@ def test_the_flow_says_the_breakdown_s_batch_gets_no_check_before_it():
 
 
 def test_the_question_s_options_and_repeat_until_they_agree():
-    labels = re.findall(r"- \*\*([^*]+)\*\*", _showing())
+    labels = re.findall(r"- \*\*([^*]+)\*\*", _show_the_breakdown())
     assert labels == [
         "Agree these (Recommended)",
         "Change the sizes",
         "Change what blocks what",
         "Merge or split some",
     ], labels
-    assert "Repeat until they agree" in _showing()
+    assert "Repeat until they agree" in _show_the_breakdown()
 
 
 def test_a_change_at_agree_these_is_made_with_no_further_read():
-    s = _sentence(_showing(), "A change here")
+    s = _sentence(_show_the_breakdown(), "A change here")
     assert "as they said" in s and "no further read" in s, s
     assert "exactly one ticket" in s and "what moved" in s, s
 
 
 def test_a_change_breaking_their_own_words_is_asked_with_the_redraft_shown_once_more():
-    s = _sentence(_showing(), "break their own words")
+    s = _sentence(_show_the_breakdown(), "break their own words")
     assert "redrafted breakdown" in s and "shown once more" in s and "asked" in s, s
 
 
