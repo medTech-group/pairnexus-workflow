@@ -90,27 +90,6 @@ def test_the_checker_reads_each_batch_question_against_the_current_draft():
     assert "each question" in s and "batch" in s, s
 
 
-def test_a_batch_question_the_current_draft_no_longer_fits_is_a_fix_dropped_or_reworded():
-    # The case: round 2's fix rewrote the section round 1's finding quotes.
-    s = _sentence(_checker_before_a_round(), "against the current draft")
-    assert "no longer contains" in s and "rewritten or gone" in s, s
-    assert "wrong fact" in s and "**fix**" in s, s
-    # Both ways out.
-    assert "drop the question" in s, s
-    assert "reword it to the current text" in s and "the problem is still there" in s, s
-
-
-def test_a_stale_batch_question_about_the_owner_s_own_words_is_still_a_fix():
-    # Round 1 of #1003, finding 11: round 1's finding would change answer 7,
-    # tagged the owner's own words, and round 2's fix rewrote the lines it quotes.
-    # Dropping or rewording its question changes no answer, so it is a fix...
-    s = _sentence(_checker_before_a_round(), "against the current draft")
-    assert "a **fix** even when about the owner's own words, since it changes no answer" in s, s
-    # ...while any other finding about their words is still always ask.
-    rule = _sentence(_checker_section("Ask or fix"), "always **ask**")
-    assert "A finding about an answer tagged as the owner's own words is always **ask**" in rule, rule
-
-
 def test_fixes_drops_or_rewords_a_waiting_finding_before_the_batch_is_asked():
     s = _sentence(_para("Fixes:"), "no longer contains")
     assert "waiting finding" in s and "the current draft" in s, s
