@@ -868,3 +868,32 @@ def test_kit_text_cuts_a_numbered_step_in_one_reader():
         if isinstance(node, ast.FunctionDef) and 'split(f"\\n{n}. "' in ast.get_source_segment(source, node)
     ]
     assert cutters == ["_flow_step"], cutters
+
+
+# --- #1012 round 3: start's **Add to an existing issue**, read once ---
+
+
+def test_the_closing_test_reads_add_to_an_existing_issue_with_the_shared_reader():
+    """The overview's "Reuse, not copies" (#1012 round 3, finding 1): `start`'s
+    **Add to an existing issue** is read by one name in kit_text.py, which
+    tests/test_closing_open_finding.py imports rather than cutting it inline.
+    The older copies elsewhere are left to the architecture pass."""
+    import test_closing_open_finding as user
+
+    assert "_add_to_an_existing_issue" in _defined("tests/kit_text.py")
+    assert "_add_to_an_existing_issue" not in _defined("tests/test_closing_open_finding.py")
+    assert user._add_to_an_existing_issue is kit_text._add_to_an_existing_issue
+    src = kit_text._read("tests/test_closing_open_finding.py")
+    assert "Add to an existing issue:**" not in src, "test_closing_open_finding.py cuts the path itself"
+
+
+def test_add_to_an_existing_issue_is_start_s_add_path_up_to_the_next_heading_flattened():
+    s = kit_text._add_to_an_existing_issue()
+    start = kit_text._read(kit_text.START)
+    assert s == kit_text._flatten(kit_text._between(start, "\n**Add to an existing issue:**\n", "\n## "))
+    assert s.startswith("1. ") and "\n" not in s and "## " not in s, s[:40]
+
+
+def test_the_tests_page_lists_the_add_to_an_existing_issue_reader():
+    helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
+    assert re.search(r"^- `_add_to_an_existing_issue`: in `kit_text\.py`, \S.*#1012", helpers, re.M)
