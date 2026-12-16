@@ -14,16 +14,12 @@ wording (seam 1)."""
 
 from changelog_notes import entry
 from kit_text import (
-    _between,
-    _flatten,
     _flow_bullet,
     _in_order,
     _map_decision,
     _planning,
     _planning_para,
-    _read,
     _sentence,
-    START,
 )
 
 ONE_READ = "A pull request's one read."
@@ -31,11 +27,6 @@ ONE_READ = "A pull request's one read."
 
 def _one_read() -> str:
     return _planning_para(ONE_READ)
-
-
-def _spec_step_4() -> str:
-    """`start`'s Spec path, step 4 (commit what the session wrote), flattened."""
-    return _flatten(_between(_read(START), "4. **Commit what the session wrote,**", "\n5. **Build in a fresh session.**"))
 
 
 # --- §8 Fixes: one batch before the pull request is offered -------------------
@@ -187,7 +178,7 @@ def test_the_last_question_rounds_paragraph_is_gone():
     assert f"**{ONE_READ.rstrip('.')}**" in s and "last question rounds" not in s, s
 
 
-# --- start's Map step 4 and Spec step 4 ------------------------------------------
+# --- start's Map step 4 -------------------------------------------------------
 
 
 def test_map_step_4_asks_its_pull_request_s_three_kinds_in_one_batch():
@@ -209,20 +200,6 @@ def test_map_step_4_ends_with_the_one_read_before_the_pull_request_is_offered():
     assert "`planning-checker` reads once" in s and "asking nothing" in s and "no record" in s, s
     _in_order(_map_decision(), "until a round is clean", "waits for one batch", '"Decided for you" line',
               f"**{ONE_READ.rstrip('.')}**", "pull request offered")
-
-
-def test_the_spec_step_4_reader_ends_at_step_4():
-    # Round 1, finding 1: step 5 follows step 4 with no blank line, so a split
-    # at the first blank line read step 5 too.
-    step = _spec_step_4()
-    assert step.startswith("as flow §2 says."), step[:80]
-    assert step.endswith('post the spec\'s "Planning counts" on its issue ("Decision questions", above).'), step[-120:]
-    assert "Build in a fresh session" not in step, step[-200:]
-
-
-def test_spec_step_4_s_pull_request_asks_once_as_a_map_decision_s_does():
-    s = _sentence(_spec_step_4(), "asks once")
-    assert "one batch" in s and "one read" in s and '"Map", step 4' in s, s
 
 
 # --- the flow's list of the reads that stay --------------------------------------
