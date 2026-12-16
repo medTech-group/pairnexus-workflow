@@ -31,11 +31,11 @@ def _old_order() -> str:
     return _sentence(_step_3_carrying_on(), OLD)
 
 
-def test_the_old_order_case_sits_between_the_check_s_post_and_neither():
+def test_the_old_order_case_sits_between_the_check_s_post_and_no_check_post():
     # It is read after the new order's case, which it overrides ("instead"),
-    # and before the case with neither post.
+    # and before the case with no "Breakdown check" post.
     p = _step_3_carrying_on()
-    _in_order(p, 'with a "Breakdown check" post', OLD, "With neither")
+    _in_order(p, 'with a "Breakdown check" post', OLD, 'With no "Breakdown check" post')
     assert OLD in _flatten(_breakdown_check())
 
 
@@ -76,6 +76,17 @@ def test_the_old_order_case_reads_the_last_breakdown_check_post():
     assert s.startswith('The last "Breakdown check" post was made under the old order'), s
     assert 'posted in or after that "Breakdown check" post' in s, s
     assert 'posted in or after the "Breakdown check" post' not in s, s
+
+
+def test_the_case_after_the_old_order_s_names_the_post_it_lacks():
+    # Round 1 of #1017, finding 7: after the old-order sentence, a bare
+    # "neither" could pair with its two marks (a round's answers, a later
+    # read's post) and send a new-order "Breakdown check" post with no answers
+    # yet to a fresh check. The last case names the post it lacks.
+    p = _step_3_carrying_on()
+    assert "With neither" not in p, p
+    s = _sentence(p, 'With no "Breakdown check" post')
+    assert s == 'With no "Breakdown check" post, run the breakdown check on the drafted breakdown.', s
 
 
 def test_carried_on_from_the_old_order_it_is_shown_and_agreed_as_the_new_order_is():

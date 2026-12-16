@@ -348,7 +348,7 @@ def test_without_a_final_breakdown_it_starts_from_the_check_s_post_and_runs_no_r
     assert "batch answers posted after it" in s and "no post answers" in s
     assert "runs no read" in s
     assert '"Breakdown re-read"' not in p
-    s = _sentence(p, "With neither")
+    s = _sentence(p, 'With no "Breakdown check" post')
     assert re.search(r"\brun the breakdown check on the drafted breakdown\b", s), s
 
 
