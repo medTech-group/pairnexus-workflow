@@ -183,6 +183,9 @@ def test_start_s_step_2_says_the_check_drops_or_rewords_the_batch():
     s = _sentence(_spec_path(), "kept for **the batch**")
     assert "checked before it's asked, against the current draft too" in s, s
     assert "which drops or rewords one it no longer fits" in s, s
+    # Its post names each finding it dropped, as §8's **Fixes** says, so a
+    # session that carries on never asks it again (round 1 of #1006, finding 9).
+    assert f"posted, beside each question the `{ID}` it asks, and {DROPPED}," in s, s
 
 
 # --- the changelog -----------------------------------------------------------------------------------
