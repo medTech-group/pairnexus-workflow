@@ -24,8 +24,8 @@ tests do, each test reads its part with `tests/kit_text.py`'s shared readers."""
 import pytest
 
 from changelog_notes import entry
-from kit_text import ID, _bullet, _carrying_on, _checker_section, _flatten, _flow_questions, _lead, _sentence
-from kit_text import _sentences, _spec_path, _spec_step_3, _start_questions
+from kit_text import ID, _bullet, _carrying_on, _checker_before_a_round, _checker_section, _flatten, _flow_questions
+from kit_text import _lead, _sentence, _sentences, _spec_path, _spec_step_3, _start_questions
 from kit_text import _planning_para as _para
 
 DROPPED = "each finding it dropped, with why"
@@ -92,7 +92,7 @@ def test_the_checker_names_the_kind_for_a_batch_question_the_current_draft_no_lo
     kinds = _checker_section("What to look for")
     assert "a batch question whose finding the current draft no longer contains" in kinds, kinds
     assert "whether or not it has a recommendation" in kinds, kinds
-    read = _bullet(_checker_section("The reads"), "Before a round:")
+    read = _checker_before_a_round()
     assert "is a wrong fact" in read, read
     assert "drop it, or reword it to the current text where the problem is still there" in read, read
 

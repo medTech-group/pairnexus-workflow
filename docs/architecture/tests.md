@@ -17,6 +17,7 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `_between`: in `kit_text.py`, the text after a start marker up to an end marker (or to the end), asserting the start is there (#913).
 - `_planning`: in `kit_text.py`, `review-panel` §8, the planning review, up to the next heading, as written (#913).
 - `_checker_section`: in `kit_text.py`, `planning-checker`'s `## ` section under a given heading, up to the next heading, flattened, asserting the heading is there, as `test_batch_current_draft.py` reads its inputs and reads (#1000).
+- `_checker_before_a_round`: in `kit_text.py`, `planning-checker`'s **Before a round:** read, its bullet under `## The reads`, flattened, as `test_batch_current_draft.py`, `test_batch_dropped_finding.py` and `test_stale_batch_mark.py` read it (#1005).
 - `_after_each_round`: in `kit_text.py`, `review-panel` §3, After each round, up to §4, as written, as `test_known_defects.py` reads the fixer's inputs (#931).
 - `_review`: in `kit_text.py`, `build-ticket` §3, Review it, up to §4, as written, as `test_known_defects.py` and `test_attended_rule.py` read it (#930).
 - `_entry`: in `kit_text.py`, the glossary's entry under a given `### ` heading, up to the next entry, as written, as `test_known_defects.py` and `test_rule_docs.py` read it (#930).

@@ -19,7 +19,7 @@ with `tests/kit_text.py`'s shared readers."""
 import re
 
 from changelog_notes import entry
-from kit_text import _bullet, _checker_section, _flatten, _lead, _sentence, _spec_path, _start_questions
+from kit_text import _checker_before_a_round, _checker_section, _flatten, _lead, _sentence, _spec_path, _start_questions
 from kit_text import _planning_para as _para
 
 
@@ -31,11 +31,6 @@ def _inputs() -> str:
 def _checker_inputs() -> str:
     """`planning-checker`'s "Your inputs", flattened."""
     return _checker_section("Your inputs")
-
-
-def _checker_before_a_round() -> str:
-    """`planning-checker`'s **Before a round:** read, flattened."""
-    return _bullet(_checker_section("The reads"), "Before a round:")
 
 
 def _current_draft_defined(s: str) -> None:

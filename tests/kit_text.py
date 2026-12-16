@@ -74,6 +74,12 @@ def _bullet(text: str, lead: str) -> str:
     return text.split(start, 1)[1].split(" - **", 1)[0]
 
 
+def _checker_before_a_round() -> str:
+    """`planning-checker`'s **Before a round:** read, flattened (#1000; shared
+    by #1005)."""
+    return _bullet(_checker_section("The reads"), "Before a round:")
+
+
 def _held_back_row() -> str:
     """`start`'s one "Carrying on" row for a held-back build ticket, as written (#934)."""
     (row,) = [l for l in _read(START).splitlines() if l.startswith("| A build ticket held back")]

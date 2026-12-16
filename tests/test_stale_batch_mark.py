@@ -16,14 +16,9 @@ the current draft still contains keeps **ask**. Each test reads its part with
 `tests/kit_text.py`'s shared readers."""
 
 from changelog_notes import entry
-from kit_text import _bullet, _checker_section, _sentence, _sentences
+from kit_text import _checker_before_a_round, _checker_section, _sentence, _sentences
 
 STALE = "no longer contains"
-
-
-def _before_a_round() -> str:
-    """`planning-checker`'s **Before a round:** read, flattened."""
-    return _bullet(_checker_section("The reads"), "Before a round:")
 
 
 def _ask_or_fix() -> str:
@@ -39,7 +34,7 @@ def _mark(sentence: str) -> str | None:
 
 def _read_s_mark() -> str | None:
     """The mark the read gives a batch question the current draft no longer fits."""
-    return _mark(_sentence(_before_a_round(), STALE))
+    return _mark(_sentence(_checker_before_a_round(), STALE))
 
 
 def _rule_s_mark() -> str | None:
@@ -68,7 +63,7 @@ def test_the_mark_is_fix_since_dropping_or_rewording_it_changes_no_answer():
 
 
 def test_the_read_s_fix_covers_a_question_about_the_owner_s_own_words():
-    s = _sentence(_before_a_round(), STALE)
+    s = _sentence(_checker_before_a_round(), STALE)
     assert "the owner's own words" in s, s
 
 
