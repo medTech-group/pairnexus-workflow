@@ -65,7 +65,11 @@ def test_a_pull_request_s_waiting_findings_are_listed_below_its_round_s_result_l
 def test_a_session_that_carries_on_a_pull_request_asks_its_batch_before_offering_it():
     s = _sentence(_planning_para("The count across sessions."), "no posted question round names")
     assert "before publishing or offering the pull request" in s, s
-    assert "for a pull request listed open in its body (**Fixes**)" in s, s
+    # Round 1, finding 2: as **Fixes** says, a spec's is an open finding and a
+    # pull request's is listed open in its body, never an open finding.
+    assert "it is an open finding (**Open findings**) for a spec" in s, s
+    assert "for a pull request it is listed open in its body (**Fixes**)" in s, s
+    assert "for a pull request listed open" not in s, s
 
 
 def test_a_pull_request_s_batch_question_left_open_goes_in_its_body_and_a_resolution_comment():
@@ -206,7 +210,10 @@ def test_the_flow_s_reads_that_stay_name_one_read_for_a_spec_or_a_pull_request()
 
 def test_the_flow_lists_a_pull_request_s_batch_question_left_open_in_its_body():
     s = _sentence(_flow_bullet("What's left"), "batch question left open")
-    assert "for a pull request listed open in its body" in s, s
+    # Round 1, finding 2: an open finding for a spec only, as §8 **Fixes** says.
+    assert "is an open finding instead (`review-panel` §8, **Open findings**) for a spec" in s, s
+    assert "for a pull request it is listed open in its body (§8, **Fixes**)" in s, s
+    assert "for a pull request listed open" not in s, s
 
 
 # --- the changelog -----------------------------------------------------------------
