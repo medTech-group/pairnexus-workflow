@@ -790,3 +790,37 @@ def test_the_tests_page_lists_the_step_3_carrying_on_and_id_readers():
     helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
     for name in BATCH_READERS:
         assert re.search(rf"^- `{name}`: in `kit_text\.py`, \S.*#1004", helpers, re.M), name
+
+
+# --- #1005 round 1: planning-checker's Before a round read, read once ---
+
+BEFORE_A_ROUND_USERS = ("test_stale_batch_mark", "test_batch_current_draft", "test_batch_dropped_finding")
+
+
+def test_the_before_a_round_reader_is_shared_with_no_copy():
+    """The overview's "Reuse, not copies" (#1005): `planning-checker`'s
+    **Before a round:** read is one name in kit_text.py, which the files that
+    read it import rather than copy or cut inline."""
+    import importlib
+
+    assert "_checker_before_a_round" in _defined("tests/kit_text.py")
+    for user in BEFORE_A_ROUND_USERS:
+        defined = _defined(f"tests/{user}.py")
+        assert "_checker_before_a_round" not in defined, f"a copy in {user}.py"
+        assert "_before_a_round" not in defined, f"a copy in {user}.py"
+        module = importlib.import_module(user)
+        assert module._checker_before_a_round is kit_text._checker_before_a_round, user
+        src = kit_text._read(f"tests/{user}.py")
+        assert '"Before a round:")' not in src, f"{user}.py cuts the read itself"
+
+
+def test_checker_before_a_round_is_the_checker_s_before_a_round_bullet_flattened():
+    s = kit_text._checker_before_a_round()
+    assert s == kit_text._bullet(kit_text._checker_section("The reads"), "Before a round:")
+    assert "\n" not in s and "The end check:" not in s
+    assert "is a wrong fact" in s, s
+
+
+def test_the_tests_page_lists_the_before_a_round_reader():
+    helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
+    assert re.search(r"^- `_checker_before_a_round`: in `kit_text\.py`, \S.*#1005", helpers, re.M)
