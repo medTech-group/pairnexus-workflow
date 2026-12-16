@@ -25,6 +25,7 @@ import re
 from changelog_notes import entry
 from kit_text import (
     CHECKER,
+    START,
     _breakdown_check,
     _breakdown_drafted,
     _bullet,
@@ -221,6 +222,19 @@ def test_a_change_breaking_their_own_words_is_asked_with_the_redraft_shown_once_
     s = _sentence(_show_the_breakdown(), "break their own words")
     assert "redrafted breakdown" in s and "shown once more" in s and "asked" in s, s
 
+
+def test_the_own_words_question_at_agree_these_is_one_of_the_breakdown_check_s_rounds():
+    # Round 1, finding 9: a decision question with no check before it, posted
+    # on the spec's issue, tagged, with its confirmed replacement line, so a
+    # later edit's round sees which answer stands. `start` names the breakdown
+    # check's rounds among its decision questions, its checks' exceptions and
+    # what goes on the spec's issue.
+    s = _sentence(_show_the_breakdown(), "break their own words")
+    assert "the breakdown check's" in s and '"Decision questions", above' in s, s
+    assert "no check before it" in s and "spec's issue" in s and "tagged" in s, s
+    assert "replacement they confirm" in s and "plain line" in s, s
+    for words in ("They are the interview's rounds", "A check's own rounds get no check", "so do the breakdown check's rounds"):
+        assert "the breakdown check's rounds" in _sentence(_read(START), words), words
 
 def test_the_flow_makes_a_change_at_agree_these_with_no_further_read():
     s = _sentence(_flow_bullet("The breakdown check."), "A change at **Agree these**")
