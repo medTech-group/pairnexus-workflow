@@ -712,3 +712,36 @@ def test_the_across_sessions_test_takes_its_sentences_with_the_shared_reader():
     src = kit_text._read("tests/test_batch_across_sessions.py")
     assert not re.search(r"\.split\(", src), "test_batch_across_sessions.py cuts a part by hand"
     assert not re.search(r"for \w+ in _sentences\(", src), "test_batch_across_sessions.py picks a sentence by hand"
+
+
+# --- #1000 round 1: planning-checker's sections, read by one shared reader ---
+
+
+def test_checker_section_is_one_planning_checker_section_flattened():
+    s = kit_text._checker_section("Your inputs")
+    raw = kit_text._between(kit_text._read(kit_text.CHECKER), "\n## Your inputs\n", "\n## ")
+    assert s == kit_text._flatten(raw)
+    assert "\n" not in s and "`/tmp/plan-check-" in s
+    assert kit_text.CHECKER == "agents/planning-checker.md"
+
+
+def test_checker_section_asserts_its_heading_is_there():
+    try:
+        kit_text._checker_section("No such section")
+    except AssertionError:
+        return
+    raise AssertionError("a missing section read, not refused")
+
+
+def test_the_current_draft_test_reads_the_checker_with_the_shared_reader():
+    """The overview's "Reuse, not copies" (#1000): the test takes no checker
+    path of its own and cuts no checker section by hand."""
+    assert "CHECKER" not in _defined("tests/test_batch_current_draft.py")
+    src = kit_text._read("tests/test_batch_current_draft.py")
+    assert "_read(CHECKER)" not in src and "_between(" not in src
+    assert "_checker_section" in src
+
+
+def test_the_tests_page_lists_the_checker_section_reader():
+    page = kit_text._read("docs/architecture/tests.md")
+    assert re.search(r"^- `_checker_section`: in `kit_text\.py`, \S.*#1000", page, re.M)

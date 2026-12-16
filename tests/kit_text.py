@@ -13,6 +13,7 @@ from conftest import KIT
 PANEL = "skills/review-panel/SKILL.md"
 START = "skills/start/SKILL.md"
 FLOW = "docs/flow.md"
+CHECKER = "agents/planning-checker.md"
 
 
 def _read(rel: str) -> str:
@@ -37,6 +38,12 @@ def _planning_para(lead: str) -> str:
     """`review-panel` §8's part after the bold `lead`, as `_lead` reads it,
     flattened (#964; shared by #998)."""
     return _flatten(_lead(_planning(), lead))
+
+
+def _checker_section(heading: str) -> str:
+    """`planning-checker`'s `## <heading>` section, up to the next heading,
+    flattened, asserting the heading is there (#1000)."""
+    return _flatten(_between(_read(CHECKER), f"\n## {heading}\n", "\n## "))
 
 
 def _after_each_round() -> str:

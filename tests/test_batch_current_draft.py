@@ -20,10 +20,9 @@ readers."""
 import re
 
 from changelog_notes import entry
-from kit_text import _between, _flatten, _lead, _read, _sentence, _sentences, _spec_path, _start_questions
+from kit_text import _bullet, _checker_section, _flatten, _lead, _sentence, _sentences, _spec_path, _start_questions
 from kit_text import _planning_para as _para
 
-CHECKER = "agents/planning-checker.md"
 ID = "round <n>, finding <k>"
 
 
@@ -34,12 +33,12 @@ def _inputs() -> str:
 
 def _checker_inputs() -> str:
     """`planning-checker`'s "Your inputs", flattened."""
-    return _flatten(_between(_read(CHECKER), "\n## Your inputs\n", "\n## "))
+    return _checker_section("Your inputs")
 
 
 def _checker_before_a_round() -> str:
     """`planning-checker`'s **Before a round:** read, flattened."""
-    return _flatten(_lead(_between(_read(CHECKER), "\n## The reads\n", "\n## "), "Before a round:"))
+    return _bullet(_checker_section("The reads"), "Before a round:")
 
 
 def _current_draft_defined(s: str) -> None:
