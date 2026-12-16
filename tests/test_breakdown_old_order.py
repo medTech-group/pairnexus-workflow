@@ -16,29 +16,25 @@ from changelog_notes import entry
 from kit_text import (
     _between,
     _breakdown_check,
-    _bullet,
     _flatten,
     _in_order,
     _sentence,
     _show_the_breakdown,
     _spec_step_3,
+    _step_3_carrying_on,
 )
 
 OLD = "under the old order"
 
 
-def _carrying_on() -> str:
-    return _bullet(_spec_step_3(), "A session that carries on")
-
-
 def _old_order() -> str:
-    return _sentence(_carrying_on(), OLD)
+    return _sentence(_step_3_carrying_on(), OLD)
 
 
 def test_the_old_order_case_sits_between_the_check_s_post_and_neither():
     # It is read after the new order's case, which it overrides ("instead"),
     # and before the case with neither post.
-    p = _carrying_on()
+    p = _step_3_carrying_on()
     _in_order(p, 'with a "Breakdown check" post', OLD, "With neither")
     assert OLD in _flatten(_breakdown_check())
 

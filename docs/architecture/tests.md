@@ -28,6 +28,7 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `_breakdown_drafted`: in `kit_text.py`, step 3 before **The breakdown check,**: the breakdown as drafted, as written, as `test_breakdown_check.py` and `test_breakdown_first.py` read it (#967).
 - `_breakdown_check`: in `kit_text.py`, step 3 from **The breakdown check,** to the step's end, as written, as `test_breakdown_check.py` and `test_breakdown_first.py` read it (#967).
 - `_show_the_breakdown`: in `kit_text.py`, step 3's **Show the breakdown** paragraph and its question, after its bold lead, up to the bullet **A finding left open**, as written, as `test_breakdown_check.py` and `test_breakdown_first.py` read it (#967).
+- `_step_3_carrying_on`: in `kit_text.py`, step 3's **A session that carries on** bullet, after its bold lead, up to the next bullet, flattened, as `test_breakdown_first.py` and `test_breakdown_old_order.py` read it (#1017).
 - `_map_decision`: in `kit_text.py`, `start`'s Map path, step 4 (each decision), flattened, as `test_one_last_read.py` reads a map decision's re-read (#965).
 - `_edit_the_spec_first`: in `kit_text.py`, `start`'s **Edit the spec first** choice, its bullet, flattened, as `test_edit_batch.py` reads it (#966).
 - `_add_to_an_existing_issue`: in `kit_text.py`, `start`'s **Add to an existing issue**, up to the next heading, flattened, as `test_closing_open_finding.py` reads it (#1012).

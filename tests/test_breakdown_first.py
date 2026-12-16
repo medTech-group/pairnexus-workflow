@@ -41,6 +41,7 @@ from kit_text import (
     _show_the_breakdown,
     _spec_path,
     _spec_step_3,
+    _step_3_carrying_on,
 )
 
 FLAT = "(flow, \"Decision questions\", **The breakdown check**)"
@@ -271,7 +272,7 @@ def test_settling_is_one_round_on_its_own_terms_each_option_showing_its_blocked_
 
 
 def test_a_session_carrying_on_a_breakdown_changed_at_agree_these_runs_no_read():
-    p = _step3_bullet("A session that carries on")
+    p = _step_3_carrying_on()
     assert '"Breakdown re-read"' not in p and "don't carry over" not in p, p
     s = _sentence(p, "changed there")
     assert "runs no read" in s, s
@@ -283,7 +284,7 @@ def test_a_session_carrying_on_a_breakdown_changed_at_agree_these_runs_no_read()
 def test_a_session_carrying_on_redrafts_by_a_round_asked_at_agree_these():
     # Round 2, finding 9: a change at **Agree these** that breaks the owner's own
     # words is asked and posted; carried on, its confirmed lines stand in the redraft.
-    s = _sentence(_step3_bullet("A session that carries on"), 'with a "Breakdown check" post')
+    s = _sentence(_step_3_carrying_on(), 'with a "Breakdown check" post')
     _in_order(s, "batch answers posted after it", "any round asked at **Agree these**", "and ask **Agree these**")
     assert "its confirmed lines stand" in s, s
 
@@ -291,7 +292,7 @@ def test_a_session_carrying_on_redrafts_by_a_round_asked_at_agree_these():
 def test_a_session_carrying_on_shows_the_breakdown_before_asking_its_batch():
     # Round 3, finding 3: as **Show the breakdown** does, the breakdown is shown
     # before or with the batch questions no post answers, never after them.
-    s = _sentence(_step3_bullet("A session that carries on"), 'with a "Breakdown check" post')
+    s = _sentence(_step_3_carrying_on(), 'with a "Breakdown check" post')
     _in_order(s, "show it", "no post answers", "and ask **Agree these**")
 
 
@@ -299,7 +300,7 @@ def test_a_session_carrying_on_asks_its_batch_as_show_the_breakdown_says():
     # Correctness pass 1 after round 3, finding 1: carried on, the batch no post
     # answers is asked, posted, the breakdown redrafted by it and shown again if
     # it changed, all before **Agree these**, as **Show the breakdown** says.
-    s = _sentence(_step3_bullet("A session that carries on"), 'with a "Breakdown check" post')
+    s = _sentence(_step_3_carrying_on(), 'with a "Breakdown check" post')
     assert "show it as Show the breakdown says" in s and "its batch being what no post answers" in s, s
     assert "asking first" not in s, s
     p = _flatten(_show_the_breakdown())
