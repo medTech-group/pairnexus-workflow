@@ -85,6 +85,12 @@ def test_section_8_s_request_sentence_names_a_change_it_reply_the_same_way():
     # One rule for both: the reply is part of the request, before the round.
     assert "part of it" in s and "before the round" in s, s
     assert s.index("**Change it**") > s.index(LEFT_OUT), s
+    # The reply's own clause carries the request's treatment, sensitive data left
+    # out: LEFT_OUT before it is the request's clause, not the reply's.
+    reply = s[s.index("**Change it**") :]
+    same = reply.index("the same way") if "the same way" in reply else reply.find(LEFT_OUT)
+    assert same != -1, reply
+    assert same < reply.index("as part of it"), reply
 
 
 def test_section_8_and_start_both_post_the_reply_before_the_round_of_a_routing_choice():
