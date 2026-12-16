@@ -14,12 +14,8 @@ shared readers."""
 import re
 
 from changelog_notes import entry
-from kit_text import START, _flatten, _lead, _planning, _read, _sentence, _spec_path
-
-
-def _para(lead: str) -> str:
-    """A bold-led paragraph of `review-panel` §8, flattened."""
-    return _flatten(_lead(_planning(), lead))
+from kit_text import START, _flatten, _lead, _planning, _read, _sentence, _sentences, _spec_path
+from kit_text import _planning_para as _para
 
 
 def _records_rule() -> str:
@@ -78,8 +74,7 @@ _SAFETY_ONLY = (
 
 
 def _restating(text: str) -> list[str]:
-    sentences = re.split(r"(?<=[.;])\s+(?=[A-Z*\"(`])", _flatten(text))
-    return [s for s in sentences if re.search(r"no finding of (the|its) six kinds", s)]
+    return [s for s in _sentences(text) if re.search(r"no finding of (the|its) six kinds", s)]
 
 
 def test_no_place_in_section_8_or_start_gives_a_different_clean_result_for_the_same_round():
