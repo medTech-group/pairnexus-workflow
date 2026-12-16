@@ -33,6 +33,8 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `_map_decision`: in `kit_text.py`, `start`'s Map path, step 4 (each decision), flattened, as `test_one_last_read.py` reads a map decision's re-read (#965).
 - `_edit_the_spec_first`: in `kit_text.py`, `start`'s **Edit the spec first** choice, its bullet, flattened, as `test_edit_batch.py` reads it (#966).
 - `_add_to_an_existing_issue`: in `kit_text.py`, `start`'s **Add to an existing issue**, up to the next heading, flattened, as `test_closing_open_finding.py` reads it (#1012).
+- `_quick_ticket_step_1`: in `kit_text.py`, `start`'s Quick ticket path, step 1 (the draft, its end check, its batch and its one re-read, up to **Publish it**'s question), flattened, asserting the path has steps 1 and 2, as `test_quick_ticket_batch.py` reads it (#969).
+- `_sorting`: in `kit_text.py`, `start` §5, Sorting new issues, up to §6, flattened, as `test_quick_ticket_batch.py` reads it (#969).
 - `_in_order`: in `kit_text.py`, asserts each of given words is in a text, after the one before it, as `test_edit_batch.py`, `test_add_edit_order.py` and `test_breakdown_first.py` check an order (#966; shared by #1013 and #967).
 - `_bullet`: in `kit_text.py`, a flattened text's bullet opening with a given bold lead, up to the next bullet, asserting exactly one opens with it (#934).
 - `_held_back_row`: in `kit_text.py`, `start`'s one "Carrying on" row for a held-back build ticket, as written (#934).
