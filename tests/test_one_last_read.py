@@ -74,8 +74,9 @@ def test_the_reads_that_can_first_name_a_safety_rule_have_no_general_re_read():
     for text in (_planning_para("Safety rules this touches."), _planning_para("Rounds:")):
         assert "a re-read" not in text
         assert "the one read after the last round" in text
-        # The breakdown check's re-read is #967's to take out.
-        assert "the breakdown check or its re-read" in text
+        # #967 took out the breakdown check's re-read.
+        assert "the breakdown check or its re-read" not in text
+        assert "or the breakdown check)" in text
     spec = _spec_path()
     s = _sentence(spec, "When any read of `planning-checker`")
     assert "a re-read" not in s and "the one read after the last round" in s, s
