@@ -61,6 +61,11 @@ def _spec_path() -> str:
     return _flatten(_between(_read(START), "2. **The spec.**", "\n4. **Commit what the session wrote,**"))
 
 
+def _spec_step_3() -> str:
+    """`start`'s Spec path, step 3 (the tickets), flattened (#1004)."""
+    return _flatten(_between(_read(START), "3. **The tickets.**", "\n4. **Commit what the session wrote,**"))
+
+
 def _bullet(text: str, lead: str) -> str:
     """A flattened text's bullet opening with the bold `lead`, up to the next
     bullet, asserting exactly one opens with it (#934)."""
@@ -124,6 +129,15 @@ def _sentence(text: str, words: str) -> str:
     found = [s for s in _sentences(text) if words in s]
     assert len(found) == 1, f"one sentence has {words!r}: {found}"
     return found[0]
+
+
+ID = "round <n>, finding <k>"
+
+
+def _carrying_on() -> str:
+    """§8 **The count across sessions**' one sentence on what a session that
+    carries on asks in its batch (#1004)."""
+    return _sentence(_planning_para("The count across sessions."), "no posted question round names")
 
 
 def _start_questions() -> str:

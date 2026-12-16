@@ -9,7 +9,7 @@ import subprocess
 from datetime import date
 
 from changelog_notes import entry, since_0110
-from kit_text import _between, _flatten, _lead as _lead_in, _planning, _read
+from kit_text import _between, _flatten, _lead as _lead_in, _planning, _read, _spec_step_3
 from workflow import cli, issues, reviews
 
 START = "skills/start/SKILL.md"
@@ -29,11 +29,6 @@ def _start() -> str:
 def _spec_step_2() -> str:
     """`start`'s Spec path, step 2 (the spec), flattened."""
     return _flatten(_between(_read(START), "2. **The spec.**", "\n3. **The tickets.**"))
-
-
-def _spec_step_3() -> str:
-    """`start`'s Spec path, step 3 (the tickets), flattened."""
-    return _flatten(_between(_read(START), "3. **The tickets.**", "\n4. **Commit what the session wrote,**"))
 
 
 def _bullet(text: str, lead: str) -> str:
