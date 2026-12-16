@@ -134,6 +134,16 @@ def test_a_stop_before_the_save_leaves_no_ticket_ready():
     assert "a stop before the save" in s and "readied no ticket" in s, s
 
 
+def test_section_8_posts_what_an_edit_leaves_open_only_once_it_is_saved():
+    # Round 1 of #1013, finding 1: §8 posted what the edit's round leaves open
+    # "with its record", which read as at the round, while this path waits for
+    # the save. §8 now waits for the save too, and this path points to it.
+    s = _sentence(_planning_para("An edit after publishing"), "No second round follows it")
+    assert "once the edited body is saved" in s, s
+    assert s.index("once the edited body is saved") < s.index('"Open findings" comment'), s
+    assert "(`review-panel` §8, **An edit after publishing**)" in _findings()
+
+
 def test_the_tickets_the_change_touches_are_changed_after_the_save():
     a = _add()
     assert a.index("the edited body is saved") < a.index("change them the same way")
