@@ -9,6 +9,7 @@ import re
 
 from changelog_notes import since_0110
 from conftest import KIT
+from kit_text import _flow_bullet
 
 SKILL = KIT / "skills/review-panel/SKILL.md"
 
@@ -132,11 +133,14 @@ def test_the_one_read_makes_its_fixes_and_never_asks():
     assert "never asked" in _sentence(read, "replace the owner's own words")
 
 
-def test_what_an_edit_s_question_rounds_leave_goes_in_a_comment_and_where_the_flow_says():
-    s = _sentence(_para("An edit after publishing"), "no re-read")
-    assert "leave open" in s and "comment on the spec's issue" in s
+def test_what_an_edit_leaves_open_goes_in_the_open_findings_comment_as_the_flow_says():
+    # #966: its batch's questions left open are open findings, listed with what its round leaves.
+    s = _sentence(_para("An edit after publishing"), "No second round follows it")
+    assert "leaves open" in s and "comment on the spec's issue" in s
+    assert '"Open findings" comment' in s
     # The flow's rule for what's left.
-    assert "**What's left**" in s
+    left = _flow_bullet("What's left")
+    assert "batch question left open or unanswered is an open finding" in left
 
 
 def test_what_the_batch_changes_goes_into_the_published_spec_for_the_one_read():
@@ -152,23 +156,25 @@ def test_what_the_batch_changes_goes_into_the_published_spec_for_the_one_read():
 # --- an edit after publishing ----------------------------------------------
 
 
-def test_an_edit_after_publishing_posts_its_rounds_tagged_on_the_spec_s_issue():
+def test_an_edit_after_publishing_posts_its_request_and_batch_on_the_spec_s_issue():
     edit = _para("An edit after publishing")
-    assert "decision questions" in edit
-    s = _sentence(edit, "on the spec's issue as soon as")
-    # The tagged form is **Fixes**'s, pointed to rather than restated.
-    assert "tagged form" in s and "**Fixes**" in s
-    # The owner's request for the change is among the round, as their own words.
-    assert "request" in s and "word for word" in s and "**the owner's own words**" in s
+    # #966: the owner's request first, as their own words.
+    s = _sentence(edit, "request for the change")
+    assert "spec's issue" in s and "word for word" in s and "**the owner's own words**" in s
+    # Its batch is **Fixes**'s, pointed to rather than restated: its questions
+    # are decision questions, posted tagged.
+    s = _sentence(edit, "one batch")
+    assert "(**Fixes**)" in s and "on the spec's issue as soon as it's answered" in s
+    assert "decision questions" in _para("Fixes:")
     # The old untagged form is gone.
     assert "First post the owner's words for the change" not in edit
 
 
-def test_an_edit_after_publishing_gets_no_re_read_before_its_round():
-    s = _sentence(_para("An edit after publishing"), "re-read")
-    assert "no re-read" in s and "reads what their answers changed" in s
-    # What they leave goes in a comment on the spec's issue.
-    assert "comment on the spec's issue" in s
+def test_an_edit_after_publishing_asks_nothing_before_its_round():
+    # #966 (answer 8): no question round of its own, so nothing to re-read.
+    edit = _para("An edit after publishing")
+    assert "asks no question" in _sentence(edit, "before its round")
+    assert "re-read" not in edit
 
 
 # --- what the planning review reads ----------------------------------------

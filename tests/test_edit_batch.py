@@ -24,6 +24,7 @@ from kit_text import (
     _flow_questions_intro,
     _planning_para,
     _sentence,
+    _sentences,
 )
 
 EDIT = "An edit after publishing"
@@ -42,7 +43,7 @@ def _in_order(text: str, *words: str) -> None:
 
 
 def test_the_request_is_posted_first_tagged_with_sensitive_data_left_out():
-    s = _sentence(_edit(), "owner's request")
+    s = _sentence(_edit(), "request for the change")
     assert "spec's issue" in s and "word for word" in s, s
     assert "**the owner's own words**" in s, s
     # Re-read fix 5: the request post leaves sensitive data out, and says so.
@@ -58,10 +59,13 @@ def test_an_edit_asks_nothing_before_its_round():
 
 
 def test_the_order_is_request_draft_d_lines_round_batch_one_read_save():
+    # From the sentence saying it asks nothing first: the paragraph names the
+    # one read earlier, for fixes made after its round.
     e = _edit()
+    e = e[e.index(_sentence(e, "before its round")):]
     _in_order(
         e,
-        "owner's request",
+        "request for the change",
         "draft the edit",
         '"Decided for you" line',
         "run its round",
@@ -92,9 +96,11 @@ def test_one_batch_holds_the_three_kinds_from_the_request_and_the_round():
     assert "safety rules" in s and "each round that raises one" in s, s
 
 
-def test_a_batch_question_left_open_is_an_open_finding():
-    s = _sentence(_edit(), "left open or unanswered")
-    assert "(**Open findings**)" in s, s
+def test_a_batch_question_left_open_is_an_open_finding_by_section_8_s_rule():
+    # Named by **Open findings**, not restated: whichever round raised it.
+    s = _sentence(_planning_para("Open findings."), "batch question left open or unanswered")
+    assert "whichever round raised it" in s, s
+    assert "**Open findings**" in _edit()
 
 
 def test_the_one_read_comes_before_the_edit_is_saved():
@@ -133,8 +139,9 @@ def test_edit_the_spec_first_asks_one_batch_after_its_round():
 
 
 def test_add_to_an_existing_issue_posts_the_request_and_asks_one_batch():
-    step = _add_to_an_existing_issue().split(" 1. ", 1)[1].split(" 2. ", 1)[0]
-    s = _sentence(step, "request")
+    step = _add_to_an_existing_issue().split(" 2. ", 1)[0]
+    assert step.startswith("1. On a spec"), step
+    s = _sentence(step, "post their request")
     assert "spec's issue" in s and "word for word" in s and "**the owner's own words**" in s, s
     assert "`profile.md`" in s and "marked as left out" in s, s
     assert "asks nothing before its round" in s, s
@@ -159,7 +166,7 @@ def test_add_to_an_existing_issue_saves_the_edit_after_the_one_read():
 def test_the_flow_names_an_edit_s_batch_among_its_decision_questions():
     s = _sentence(_flow_questions_intro(), "posted as the owner's")
     assert "**Edit the spec first**" in s and "**Add to an existing issue**" in s, s
-    assert "an edit's batch" in s, s
+    assert "the batch of an edit after publishing" in s, s
     assert "after its round" in s and "before it is saved" in s, s
 
 
@@ -180,9 +187,14 @@ def test_section_8_start_and_the_flow_agree_on_when_the_edit_asks():
     }
     for where, s in places.items():
         assert "batch" in s, where
-        assert "after its round" in s, where
         if where != "flow":
             assert "three kinds" in s, where
+        if where != "§8":
+            assert "after its round" in s, where
+    # §8 asks it in the sentence after the one that runs the round.
+    sentences = _sentences(_edit())
+    ran = sentences.index(_sentence(_edit(), "run its round"))
+    assert sentences[ran + 1] == places["§8"], sentences[ran + 1]
     # Each start place and the flow say it comes before the save; §8 orders the save last.
     for where in ("Edit the spec first", "Add to an existing issue", "flow"):
         assert "before it is saved" in places[where], where

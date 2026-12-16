@@ -238,14 +238,14 @@ def test_the_question_round_s_post_lists_the_check_s_findings():
 # --- an edit after publishing ------------------------------------------------------
 
 
-def test_an_edit_s_question_rounds_are_checked_by_start_s_rule():
-    # An edit's own questions come before its planning round, with no draft or
-    # finding behind them, so they take start's rule, not this paragraph's inputs.
+def test_an_edit_s_batch_is_checked_by_this_paragraph_s_rule():
+    # #966 (answer 8): an edit asks nothing before its round; its questions wait
+    # for one batch after it, checked as every batch is.
     edit = _para("An edit after publishing")
-    s = _sentence(edit, "waits for its check")
+    s = _sentence(edit, "one batch")
     assert _points_to_the_check(s)
-    assert "`start`'s \"Before each round\"" in s
-    assert "**Before each question round**" not in edit
+    assert "**Before each question round**" in s
+    assert "`start`'s \"Before each round\"" not in edit
 
 
 # --- the changelog ---------------------------------------------------------------
