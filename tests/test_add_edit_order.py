@@ -167,6 +167,25 @@ def test_a_finding_whose_question_isn_t_the_owner_s_closes_only_once_the_edit_is
     assert "once the edited body is saved" in s, s
 
 
+def test_a_finding_whose_question_isn_t_the_owner_s_stays_open_when_the_one_read_finds_its_fix_wrong():
+    # Round 2 of #1013, finding 2: a fix the one read finds wrong is open
+    # (§8 **Open findings**), yet the closing rule for a finding whose question
+    # isn't the owner's closed it at the save all the same, readying its
+    # tickets. Each place that closes it now carries the one-read exception the
+    # owner's questions carry.
+    assert "a fix or line the one read found wrong" in _planning_para("Open findings.")
+    places = {
+        "§8 Open findings": _sentence(_planning_para("Open findings."), "once the edit's one round"),
+        "start Closing an open finding": _sentence(
+            _bullet(_spec_step_3(), "Closing an open finding"), "once the edit's one round"
+        ),
+        "§8 An edit after publishing": _sentence(_planning_para("An edit after publishing"), "confirms fixed"),
+        "Add to an existing issue": _sentence(_add(), "confirms fixed"),
+    }
+    for where, s in places.items():
+        assert "unless the edit's one read found its fix wrong" in s, (where, s)
+
+
 def test_the_tickets_the_change_touches_are_changed_after_the_save():
     a = _add()
     assert a.index("the edited body is saved") < a.index("change them the same way")
