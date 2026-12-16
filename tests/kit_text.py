@@ -66,6 +66,11 @@ def _spec_step_3() -> str:
     return _flatten(_between(_read(START), "3. **The tickets.**", "\n4. **Commit what the session wrote,**"))
 
 
+def _map_decision() -> str:
+    """`start`'s Map path, step 4 (each decision), flattened (#965)."""
+    return _flatten(_between(_read(START), "4. **Each decision,**", "\n5. **The gate**"))
+
+
 def _bullet(text: str, lead: str) -> str:
     """A flattened text's bullet opening with the bold `lead`, up to the next
     bullet, asserting exactly one opens with it (#934)."""

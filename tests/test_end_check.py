@@ -113,10 +113,10 @@ def test_a_destination_item_s_end_check_reads_the_map_decisions_it_draws_on():
     assert "`answers.md`" in s or "§8" in s
 
 
-def test_the_re_read_reads_against_what_the_end_check_read():
-    s = _sentence(_part("re-read"), "against the rest")
-    # What it reads against is what the end check read, however it's worded.
-    assert "end check" in s.split("against", 1)[1]
+def test_the_end_check_s_round_gets_no_re_read():
+    # #965 (spec #956, answer 9): the planning review reads what its round changed.
+    assert "no re-read" in _sentence(_end_check(), "not the planning review")
+    assert not [b for b in _bullets() if b.startswith("**Then one re-read")]
 
 
 def test_the_end_check_fills_the_checker_s_scratch_directory():
@@ -126,9 +126,9 @@ def test_the_end_check_fills_the_checker_s_scratch_directory():
 
 
 def test_the_end_check_isn_t_the_planning_review():
-    s = _sentence(_end_check(), "planning review")
+    s = _sentence(_end_check(), "not the planning review")
     assert re.search(r"\bnot the planning review\b|\bisn't the planning review\b", s)
-    assert "no spec record" in s and "one re-read" in s
+    assert "no spec record" in s and "no re-read" in s
 
 
 # --- its ask findings: one short round ----------------------------------------
@@ -146,8 +146,8 @@ def test_ask_findings_come_back_as_one_short_round():
 def test_the_end_check_round_isn_t_checked_again_before_it_s_asked():
     s = _sentence(_part("ask findings"), "before it's asked")
     assert re.search(r"\bno\b|\bnever\b|\bisn't\b", s)
-    # Its re-read reads what it changed instead.
-    assert "re-read" in s
+    # The planning review reads what it changed instead (#965).
+    assert "planning review" in s
 
 
 def test_the_end_check_round_is_posted_as_each_round_is():
@@ -169,35 +169,31 @@ def test_fix_findings_are_made_and_listed_where_they_can_object():
     assert "comment" in s and ("no round" in s or "nothing is asked" in s)
 
 
-# --- one re-read, then stop ----------------------------------------------------
+# --- no re-read; a map decision with no planning round keeps one (#965) --------
 
 
-def test_then_one_re_read_of_only_what_changed_and_stop():
-    r = _part("re-read")
-    assert "only what" in r and "changed" in r
-    assert "against the rest" in r
-    assert "stop" in _sentence(r, "against the rest")
+def test_no_re_read_follows_the_spec_s_end_check():
+    step = _flatten(_spec_step(2))
+    end = _between(step, "**The end check", "Review the draft before publishing it")
+    assert "-reread-" not in end and "only what changed since the end check" not in end
 
 
-def test_the_re_read_gets_its_own_scratch_directory_and_is_told_what_changed():
-    s = _sentence(_part("re-read"), "/tmp/plan-check-")
-    assert "-reread-" in s
-    assert "read it follows" in s and "changed" in s and "fixes" in s
-    assert "Your inputs" in s
+def test_a_map_decision_s_re_read_gets_its_own_scratch_directory():
+    s = _sentence(_map_step(4), "-reread-")
+    assert "/tmp/plan-check-<issue>-reread-<n>/" in s
+    assert "neither an ADR nor the glossary" in s and "last read" in s
 
 
-def test_the_re_read_covers_the_fixes_too():
-    s = _sentence(_part("re-read"), "only what")
-    assert "fixes" in s
+def test_a_map_decision_s_re_read_covers_the_fixes_too():
+    s = _sentence(_map_step(4), "-reread-")
+    assert "only what its **ask** round" in s and "fixes" in s and "against the rest" in s
 
 
-def test_the_re_read_s_findings_are_never_asked():
-    r = _part("re-read")
-    s = _sentence(r, "never asked")
-    assert "findings" in s
+def test_a_map_decision_s_re_read_asks_nothing():
+    s = _sentence(_map_step(4), "asks nothing")
     # Its fix findings are made; its ask findings are what's left.
-    assert re.search(r"make its \*\*fix\*\* findings|\*\*fix\*\* findings are made", s)
-    assert "what's left" in _sentence(r, "**ask** findings are")
+    assert "make its **fix** findings" in s
+    assert "**ask** findings go into the resolution comment as what's left" in s
 
 
 # --- what's left -----------------------------------------------------------------
@@ -205,8 +201,10 @@ def test_the_re_read_s_findings_are_never_asked():
 
 def test_what_s_left_goes_into_further_notes_before_publishing():
     w = _part("What's left")
-    for part in ("left open", "unanswered", "re-read"):
+    for part in ("left open", "unanswered"):
         assert part in w, part
+    # No re-read's findings are left: none follows (#965).
+    assert "re-read" not in w
     s = _sentence(w, "open questions")
     assert "Further Notes" in s and "before" in s and "published" in s
     # Never kept only in the session's closing choices.
@@ -225,14 +223,14 @@ def test_a_finding_about_their_own_words_is_asked_on_its_own():
 
 def test_the_end_check_s_posts_are_headed_and_go_where_the_rounds_are():
     s = _sentence(_end_check(), "where the rounds are")
-    assert '"End check"' in s and '"Re-read"' in s
+    assert '"End check"' in s and '"Re-read"' not in s
     # A map's Destination item: a comment on the map naming it, where later sessions look.
     assert "comment on the map naming it" in s
 
 
-def test_each_read_leaves_a_headed_post_even_when_it_finds_nothing():
+def test_the_end_check_leaves_a_headed_post_even_when_it_finds_nothing():
     s = _sentence(_end_check(), "where the rounds are")
-    assert "each read" in s and "nothing found" in s
+    assert "even when it found nothing" in s and "nothing found" in s
 
 
 def test_a_session_that_carries_on_never_runs_the_end_check_again():
@@ -240,7 +238,7 @@ def test_a_session_that_carries_on_never_runs_the_end_check_again():
     e = _end_check()
     s = _sentence(e, "carries on")
     assert '"End check"' in s and "never" in s and "again" in s
-    assert '"Re-read"' in s and "only if" in s
+    assert "runs no re-read" in s and "only if" not in s
     s = _sentence(e, "left open there")
     assert "what's left" in s and "never" in s and "interview" in s
 
@@ -276,8 +274,8 @@ def test_a_map_decision_runs_the_end_check_before_its_adr_is_written():
 def test_a_map_decision_s_end_check_posts_on_its_decision_ticket_and_leaves_the_rest_in_its_resolution():
     m = _map_step(4)
     assert "decision ticket" in m
-    s = _sentence(m, "resolution comment")
-    assert "left" in s
+    s = _sentence(m, "What's left after it")
+    assert "resolution comment" in s
 
 
 def test_the_map_step_runs_the_spec_path_s_end_check_rather_than_a_copy():
