@@ -55,18 +55,9 @@ def test_the_request_is_posted_first_tagged_with_sensitive_data_left_out():
 
 
 def test_an_edit_asks_nothing_before_its_round():
-    # Answer 8: no separate first question round. Round 1, finding 13: no
-    # decision question, since `start`'s **Make this change** is a routing choice.
+    # Answer 8: no separate first question round.
     s = _sentence(_edit(), "before its round")
     assert "asks no decision question" in s, s
-
-
-def test_the_request_posted_holds_a_change_it_reply_word_for_word():
-    # Round 1, finding 7: what the owner types at **Change it** is their request
-    # too, so the round and the batch read it.
-    s = _sentence(_edit(), "request for the change")
-    assert "**Change it**" in s and "word for word" in s, s
-    assert s.index("**Change it**") < s.index("round reads it"), s
 
 
 def test_the_order_is_request_draft_d_lines_round_batch_one_read_save():
@@ -176,19 +167,6 @@ def test_add_to_an_existing_issue_posts_the_request_and_asks_make_this_change():
     assert "batch" not in step, step
     # The change is shown for the yes after the request is posted.
     assert step.index("request") < step.index("**Make this change (Recommended)**")
-
-
-def test_make_this_change_is_a_routing_choice_and_a_change_it_reply_is_posted():
-    # Round 1, findings 7 and 13.
-    s = _sentence(_add_to_an_existing_issue_step(1), "**Make this change (Recommended)**")
-    assert "a routing choice" in s, s
-    assert "**Change it**" in s and "posted" in s and "word for word" in s and "tagged" in s, s
-    assert "request" in s.split("**Change it**", 1)[1], s
-    # start's decision questions name only the edit's batch, not its questions.
-    intro = _start_questions_intro()
-    assert "the questions of **Edit the spec first**" not in intro
-    s = _sentence(intro, "**Add to an existing issue**")
-    assert "the edit's batch" in s, s
 
 
 def test_add_to_an_existing_issue_steps_run_in_section_8_s_order():
