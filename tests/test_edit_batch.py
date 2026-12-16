@@ -20,14 +20,12 @@ from changelog_notes import entry
 from kit_text import (
     _add_to_an_existing_issue,
     _add_to_an_existing_issue_step,
-    _bullet,
     _edit_the_spec_first,
     _flow_bullet,
     _flow_questions_intro,
     _planning_para,
     _sentence,
     _sentences,
-    _spec_step_3,
     _start_questions_intro,
 )
 
@@ -215,36 +213,6 @@ def test_add_to_an_existing_issue_saves_the_edit_after_the_one_read():
     s = _sentence(_add_to_an_existing_issue_step(3), "is saved after")
     after = s.split("is saved after", 1)[1]
     _in_order(after, "its round", "its batch", "the one read")
-
-
-# --- closing an open finding: its owner's question waits for the batch ----------
-
-
-def _closing() -> str:
-    return _bullet(_spec_step_3(), "Closing an open finding")
-
-
-def test_closing_an_open_finding_asks_the_owner_s_question_in_the_edit_s_batch():
-    # Round 1, finding 6: §8's edit asks no decision question before its round,
-    # so an open finding's question that is the owner's goes in its batch.
-    s = _sentence(_closing(), "When the question is the owner's")
-    assert "the edit's batch" in s and "after its round" in s, s
-    assert "comes first" not in s and "the edit follows it" not in s, s
-    # The batch's answer is read after it: by the one read, or under its safety
-    # rules by the round after the batch.
-    assert "the one read after the batch" in s, s
-    assert "under its safety rules" in s and "the round after the batch" in s, s
-    # The other side: a finding that isn't the owner's question still closes
-    # once the edit's one round confirms it.
-    first = _sentence(_closing(), "An open finding is closed by an edit")
-    assert "once the edit's one round confirms it" in first, first
-
-
-def test_section_8_closes_an_owner_s_question_after_the_edit_s_batch_as_start_does():
-    s = _sentence(_planning_para("Open findings."), "A finding is closed by an edit")
-    assert "once the edit's one round (for a spec under its safety rules, its rounds) confirms it" in s, s
-    assert "question is the owner's" in s and "the edit's batch" in s, s
-    assert "the one read after the batch" in s, s
 
 
 def test_start_s_two_places_give_an_edit_under_its_safety_rules_its_batch_with_each_round():

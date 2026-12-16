@@ -80,8 +80,7 @@ def test_start_says_an_edit_s_round_holds_published_tickets_the_same_way():
 def test_start_says_how_a_finding_is_closed():
     b = _bullet(_spec_step_3(), "Closing an open finding")
     assert "closed by an edit to the spec that fixes it, once the edit's one round confirms it" in b
-    # #966 round 1: the owner's question goes in the edit's batch, after its round.
-    assert "When the question is the owner's, it goes in the edit's batch, after its round" in b
+    assert "When the question is the owner's, their answer comes first" in b and "the edit follows it" in b
     assert 'take its "Open:" line out' in b
     assert 'no "Open:" line left in either section (`## Breakdown check` or `## Planning review`) gets `ready-for-agent` in place of `needs-info`' in b
     assert 'Edit the "Open findings" comment to match' in b
