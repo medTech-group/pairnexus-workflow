@@ -11,6 +11,7 @@ import re
 
 from changelog_notes import since_0110
 from conftest import KIT
+from kit_text import _spec_step_4
 
 START = KIT / "skills/start/SKILL.md"
 NEXT = KIT / "skills/next/SKILL.md"
@@ -275,8 +276,8 @@ def test_a_map_decision_posts_it_on_its_decision_ticket():
 
 
 def test_the_spec_path_posts_it_once_the_tickets_are_published_and_its_pull_request_reviewed():
-    step = _flatten(_spec_step(4))
-    assert step.startswith("**Commit what the session wrote,**")
+    step = _spec_step_4()
+    assert step.startswith("4. ") and step[3:].startswith("**Commit what the session wrote,**")
     s = _sentence(step, NAME)
     assert "planning review" in s and "tickets are published" in s
     # Posted once both are done: the condition comes before the post.

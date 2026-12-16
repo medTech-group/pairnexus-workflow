@@ -71,6 +71,19 @@ def _spec_step_3() -> str:
     return _flatten(_spec_step_3_text())
 
 
+def _spec_step_4() -> str:
+    """`start`'s Spec path, step 4 (commit what the session wrote), flattened:
+    from `4. **Commit what the session wrote,**` up to step 5's number at a
+    line's start, asserting the step is there once and step 5 follows it
+    (#1022)."""
+    lead = "\n4. **Commit what the session wrote,**"
+    text = _read(START)
+    assert text.count(lead) == 1, "start has one Spec step 4"
+    step = text.split(lead, 1)[1]
+    assert "\n5. " in step, "start's Spec step 4 is followed by step 5"
+    return _flatten(lead + step.split("\n5. ", 1)[0])
+
+
 CHECK = "**The breakdown check,**"
 
 

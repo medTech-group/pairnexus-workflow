@@ -5,7 +5,7 @@ sessions and each round's record carries the right number. Read as a text contra
 `tests/kit_text.py`'s helpers: each test checks what a part says, not its exact wording."""
 
 from changelog_notes import entry, since_0110
-from kit_text import _between, _flatten, _lead as _lead_in, _planning, _read
+from kit_text import _between, _flatten, _lead as _lead_in, _planning, _read, _spec_step_4
 
 START = "skills/start/SKILL.md"
 MERGE_CHECK = "skills/merge-check/SKILL.md"
@@ -313,7 +313,7 @@ def test_an_opened_planning_pull_request_keeps_counting_by_its_lines():
     `no_review`. Counting its own records (none) would give it a round 1, its 4th.
     Its issue's lines still count, after it opens, in §8 and in the guided start."""
     count = _count()
-    step = _between(_flatten(_read(START)), "4. **Commit what the session wrote,**", "5. **Build in a fresh session.**")
+    step = _spec_step_4()
     for text in (count, step):
         # The case let through: the owner merges it on the lines.
         assert "its body names the rounds whose records were lost" in text
@@ -402,8 +402,7 @@ def test_start_s_spec_step_counts_its_pull_request_s_rounds():
     """A spec session's ADR or glossary pull request not yet opened: a later session
     carrying on step 4 ("Carry on" finishes it there) finds the count where §8 says,
     and goes on from it, never from 1."""
-    text = _flatten(_read(START))
-    step = _between(text, "4. **Commit what the session wrote,**", "5. **Build in a fresh session.**")
+    step = _spec_step_4()
     assert f"**{COUNT[:-1]}**" in step
     assert "`of the pull request` lines on the spec's issue" in step
     assert "the highest `started` line" in step

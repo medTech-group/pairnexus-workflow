@@ -1022,3 +1022,66 @@ def test_step_3_carrying_on_is_step_3_s_carrying_on_bullet_flattened():
 def test_the_tests_page_lists_the_step_3_carrying_on_reader():
     helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
     assert re.search(r"^- `_step_3_carrying_on`: in `kit_text\.py`, \S.*#1017", helpers, re.M)
+
+
+# --- #1022: start's Spec step 4, read once ---
+
+SPEC_STEP_4_USERS = ("test_planning_round_count", "test_planning_counts", "test_pull_request_asks_once")
+
+
+def test_the_spec_step_4_reader_is_shared_with_no_copy():
+    """The overview's "Reuse, not copies" (#1022, split out of #968's pull
+    request #1021, whose round 2 found its reader copying this span): `start`'s
+    Spec step 4 is read by one name in kit_text.py, which the files that read
+    it import rather than cutting it themselves."""
+    import importlib
+
+    assert "_spec_step_4" in _defined("tests/kit_text.py")
+    for user in SPEC_STEP_4_USERS:
+        assert "_spec_step_4" not in _defined(f"tests/{user}.py"), f"a copy in {user}.py"
+        assert importlib.import_module(user)._spec_step_4 is kit_text._spec_step_4, user
+        src = kit_text._read(f"tests/{user}.py")
+        assert "4. **Commit what the session wrote,**" not in src, f"{user}.py cuts step 4 itself"
+    assert "_spec_step(4)" not in kit_text._read("tests/test_planning_counts.py")
+
+
+def test_spec_step_4_ends_at_step_4_s_last_sentence():
+    """Round 1 of #1021, finding 1: step 5 follows step 4 with no blank line
+    between them, so a reader cut at a blank line ran on into step 5."""
+    step = kit_text._spec_step_4()
+    assert step.startswith("4. **Commit what the session wrote,** as flow §2 says."), step[:60]
+    assert "\n" not in step and "  " not in step
+    # It ends where step 5's number starts, and nothing of step 5 is in it.
+    flat = kit_text._flatten(kit_text._read(kit_text.START))
+    assert flat.count(step) == 1
+    assert flat.split(step, 1)[1].startswith(" 5. **Build in a fresh session.**")
+    assert "Build in a fresh session" not in step and " 5. **" not in step, step[-200:]
+    # Its last sentence is step 4's last: the spec's "Planning counts".
+    last = kit_text._sentences(step)[-1]
+    assert last.endswith('("Decision questions", above).') and '"Planning counts"' in last, last
+
+
+def test_the_spec_step_4_reader_asserts_step_5_follows(monkeypatch):
+    """With no step 5 after it, the reader says so rather than running on to
+    the end of the file."""
+    text = "**Spec**\n3. **The tickets.** x\n4. **Commit what the session wrote,** y.\n\n## Next\n"
+    monkeypatch.setattr(kit_text, "_read", lambda rel: text)
+    with pytest.raises(AssertionError, match="step 5"):
+        kit_text._spec_step_4()
+
+
+def test_the_tests_page_lists_the_spec_step_4_reader():
+    helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
+    line = re.search(r"^- `_spec_step_4`: in `kit_text\.py`, \S.*#1022\)\.$", helpers, re.M)
+    assert line, "the page lists _spec_step_4"
+    for words in ("Spec path, step 4", "flattened", "`4. **Commit what the session wrote,**`", "step 5's number"):
+        assert words in line[0], words
+    for user in SPEC_STEP_4_USERS:
+        assert f"`{user}.py`" in line[0], user
+
+
+def test_the_changelog_notes_1022_under_unreleased_with_version_unchanged():
+    note = entry("#1022")
+    assert "_spec_step_4" in note and "tests/kit_text.py" in note
+    assert "(#1022)" in kit_text._between(kit_text._read("CHANGELOG.md"), "## Unreleased\n", "\n## ")
+    assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
