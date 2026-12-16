@@ -55,7 +55,11 @@ def test_add_to_an_existing_issue_loses_its_separate_first_question_round():
     assert "ask the questions the change raises first" not in a, a
     assert "the questions the change raises" not in a, a
     s = _sentence(a, "before its round")
-    assert "asks nothing before its round" in s, s
+    # Round 1 of #1013, finding 7: "asks nothing" clashed with the
+    # **Make this change** question asked before the round; as §8 says, it is
+    # no decision question.
+    assert "asks no decision question before its round" in s, s
+    assert "asks nothing" not in a, a
     # Neither edit path in start asks a question round before its round.
     assert "asking nothing before its round" in _edit_the_spec_first()
 
