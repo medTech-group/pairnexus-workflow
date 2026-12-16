@@ -30,6 +30,7 @@ from kit_text import (
     _flatten,
     _flow_bullet,
     _flow_step,
+    _in_order,
     _planning_para,
     _read,
     _sentence,
@@ -38,11 +39,6 @@ from kit_text import (
 )
 
 FLAT = "(flow, \"Decision questions\", **The breakdown check**)"
-
-
-def _in_order(text: str, *words: str) -> None:
-    at = [text.index(w) for w in words]
-    assert at == sorted(at), list(zip(words, at))
 
 
 def _check() -> str:

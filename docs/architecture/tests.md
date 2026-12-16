@@ -15,6 +15,7 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `_read`: in `kit_text.py`, a kit file's text, by its path from the kit's root (`conftest.py`'s `KIT`), for the tests that check what the kit's skills and docs say (#913).
 - `_flatten`: in `kit_text.py`, the text with every run of whitespace made one space, so a test reads a rule across its line breaks (#913).
 - `_between`: in `kit_text.py`, the text after a start marker up to an end marker (or to the end), asserting the start is there (#913).
+- `_in_order`: in `kit_text.py`, asserts that given words are in a text, each after the one before it, as `test_edit_batch.py` and `test_breakdown_first.py` read an order (#967).
 - `_planning`: in `kit_text.py`, `review-panel` §8, the planning review, up to the next heading, as written (#913).
 - `_checker_section`: in `kit_text.py`, `planning-checker`'s `## ` section under a given heading, up to the next heading, flattened, asserting the heading is there, as `test_batch_current_draft.py` reads its inputs and reads (#1000).
 - `_checker_before_a_round`: in `kit_text.py`, `planning-checker`'s **Before a round:** read, its bullet under `## The reads`, flattened, as `test_batch_current_draft.py`, `test_batch_dropped_finding.py` and `test_stale_batch_mark.py` read it (#1005).

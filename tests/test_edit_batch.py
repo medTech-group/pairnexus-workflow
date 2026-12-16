@@ -19,6 +19,7 @@ one read are §8's own rules, so the edit names them rather than restating them.
 from changelog_notes import entry
 from kit_text import (
     _edit_the_spec_first,
+    _in_order,
     _flow_bullet,
     _flow_questions_intro,
     _planning_para,
@@ -32,11 +33,6 @@ EDIT = "An edit after publishing"
 
 def _edit() -> str:
     return _planning_para(EDIT)
-
-
-def _in_order(text: str, *words: str) -> None:
-    at = [text.index(w) for w in words]
-    assert at == sorted(at), list(zip(words, at))
 
 
 # --- §8: the order ---------------------------------------------------------------
