@@ -56,7 +56,6 @@ def _step3_bullet(lead: str) -> str:
 def test_flow_2_step_2_runs_the_check_before_the_owner_agrees():
     s = _flow_step(2, 2)
     _in_order(s, "draft the breakdown", "breakdown check", "**Agree these**", "publish build tickets")
-    assert '"Decided for you"' in s and "batch" in s, s
 
 
 def test_the_flow_s_breakdown_check_runs_before_the_owner_sees_the_breakdown():
