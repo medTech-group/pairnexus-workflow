@@ -105,8 +105,23 @@ def test_one_batch_holds_the_three_kinds_from_the_request_and_the_round():
     assert "checked before it's asked (**Before each question round**)" in s, s
     assert "**Leave them open**" in s, s
     assert "posted on the spec's issue as soon as it's answered" in s, s
-    # A spec under its safety rules gets its batch with each round, as Fixes says.
-    assert "safety rules" in s and "each round that raises one" in s, s
+    # Other edits: one batch after the round, with no round for its answers.
+    assert "safety rules" not in s, s
+
+
+def test_under_its_safety_rules_the_request_s_questions_keep_the_rounds_going():
+    # Round 1, finding 11: the request's three kinds count as its first round's
+    # findings whose question goes to the batch, so the next round reads the
+    # answers against the rules, as **What blocks** says of a round's.
+    s = _sentence(_edit(), "request's three kinds")
+    assert s.startswith("For a spec under its safety rules"), s
+    assert "each round that raises one" in s and "before the next round" in s, s
+    assert "first round's findings whose question goes to its batch" in s, s
+    assert "next round runs and reads the answers (**What blocks**)" in s, s
+    blocks = _sentence(_planning_para("What blocks."), "a finding whose question goes to its batch counts")
+    assert "safety rules" in blocks and "next round runs and reads the answers" in blocks, blocks
+    # Other edits keep their one round.
+    assert "not the one round other edits get" in _edit()
 
 
 def test_a_batch_question_left_open_is_an_open_finding_by_section_8_s_rule():
@@ -230,6 +245,19 @@ def test_section_8_closes_an_owner_s_question_after_the_edit_s_batch_as_start_do
     assert "once the edit's one round (for a spec under its safety rules, its rounds) confirms it" in s, s
     assert "question is the owner's" in s and "the edit's batch" in s, s
     assert "the one read after the batch" in s, s
+
+
+def test_start_s_two_places_give_an_edit_under_its_safety_rules_its_batch_with_each_round():
+    # Round 1, finding 12: as §8 says, the request's questions among them.
+    for where, s in {
+        "Edit the spec first": _sentence(_edit_the_spec_first(), "one batch"),
+        "Add to an existing issue": _sentence(_add_to_an_existing_issue_step(3), "one batch"),
+    }.items():
+        assert "under its safety rules, with each round that raises one" in s, where
+        assert "its request's counting as its first round's" in s, where
+        assert "before the next round" in s, where
+        # The rest still get one batch, after the round, before the save.
+        assert "after its round" in s and "before it is saved" in s, where
 
 
 # --- the flow --------------------------------------------------------------------
