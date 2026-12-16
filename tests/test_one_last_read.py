@@ -21,6 +21,7 @@ from kit_text import (
     _planning_para,
     _read,
     _sentence,
+    _sentences,
     _spec_path,
 )
 
@@ -89,16 +90,16 @@ def test_records_send_what_the_batch_changed_to_the_one_read():
     assert "**Open findings**" in s, s
 
 
-def test_a_pull_request_s_last_question_rounds_get_one_read_before_it_is_offered():
-    # Round 1, findings 7 and 11: the one read after the last round reads a
-    # spec's body only, so a pull request's last question rounds need their own.
+def test_the_one_read_after_the_last_round_covers_only_a_spec_s_draft_or_an_edit():
+    # The one read after the last round reads a spec's body only: §8 never
+    # sends a pull request's last question rounds to it (#1009's to settle).
     p = _planning_para("Before each question round:")
     s = _sentence(p, "never repeated")
     assert "one read after it (below) for a spec's draft or an edit" in s, s
-    s = _sentence(p, "until #968")
-    assert "question rounds after its last round" in s and "before it's offered" in s, s
-    assert "asks nothing" in s and "**fix** findings" in s and "**ask** findings" in s, s
-    assert "pull request's body" in s and "resolution comment" in s, s
+    for s in _sentences(p):
+        assert not ("one read" in s and "pull request" in s), s
+    one_read = _planning_para("One read after the last round.")
+    assert "pull request" not in one_read, one_read
 
 
 def test_an_edit_s_question_rounds_get_no_re_read():
