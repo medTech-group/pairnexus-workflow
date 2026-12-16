@@ -280,6 +280,14 @@ def test_a_session_carrying_on_a_breakdown_changed_at_agree_these_runs_no_read()
     assert "its listed fixes" in s and "stand" in s and "show it and ask **Agree these**" in s, s
 
 
+def test_a_session_carrying_on_redrafts_by_a_round_asked_at_agree_these():
+    # Round 2, finding 9: a change at **Agree these** that breaks the owner's own
+    # words is asked and posted; carried on, its confirmed lines stand in the redraft.
+    s = _sentence(_step3_bullet("A session that carries on"), 'with a "Breakdown check" post')
+    _in_order(s, "batch answers posted after it", "any round asked at **Agree these**", "show it and ask **Agree these**")
+    assert "its confirmed lines stand" in s, s
+
+
 
 def test_a_breakdown_begun_under_the_old_order_keeps_every_round_s_answers():
     # Round 1, finding 12: a "Breakdown check" post made after **Agree these**
