@@ -71,6 +71,17 @@ def _map_decision() -> str:
     return _flatten(_between(_read(START), "4. **Each decision,**", "\n5. **The gate**"))
 
 
+def _edit_the_spec_first() -> str:
+    """`start`'s **Edit the spec first** choice, its bullet, flattened (#966)."""
+    return _bullet(_flatten(_read(START)), "Edit the spec first")
+
+
+def _add_to_an_existing_issue() -> str:
+    """`start`'s **Add to an existing issue:** steps, up to the next heading,
+    flattened (#966)."""
+    return _flatten(_between(_read(START), "\n**Add to an existing issue:**\n", "\n## "))
+
+
 def _bullet(text: str, lead: str) -> str:
     """A flattened text's bullet opening with the bold `lead`, up to the next
     bullet, asserting exactly one opens with it (#934)."""
