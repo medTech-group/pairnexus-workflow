@@ -651,3 +651,20 @@ def test_the_tests_page_lists_the_intro_and_entry_readers():
     assert "up to its first list item" in lines["_start_questions_intro"]
     assert "first paragraph" in lines["_flow_questions_intro"]
     assert "before its" in lines["_entry_what"] and "Why it matters to you:" in lines["_entry_what"]
+
+
+# --- #964 round 2: the glossary's why line, one constant -----------------------
+
+
+def test_the_why_line_is_one_shared_constant_with_no_copy_in_the_glossary_test():
+    """The overview's "Reuse, not copies": the glossary's "**Why it matters to
+    you:**" line is `kit_text.py`'s `WHY`, which tests/test_glossary.py imports
+    rather than defining its own, and the tests page lists it."""
+    import test_glossary
+
+    assert "WHY" in _defined("tests/kit_text.py")
+    assert kit_text.WHY == "**Why it matters to you:**"
+    assert "WHY" not in _defined("tests/test_glossary.py"), "WHY: a copy in test_glossary.py"
+    assert test_glossary.WHY is kit_text.WHY
+    helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
+    assert re.search(r"^- `WHY`: in `kit_text\.py`, \S.*#964", helpers, re.M)

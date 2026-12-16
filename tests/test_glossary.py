@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from conftest import KIT
+from kit_text import WHY
 
 from workflow import vendor
 
@@ -83,8 +84,6 @@ MENTIONS = {
     "profile": r"\bprofiles?\b",
     "check-the-set-up": r"\bcheck the set-up\b",
 }
-
-WHY = "**Why it matters to you:**"
 
 
 def _slug(heading: str) -> str:
