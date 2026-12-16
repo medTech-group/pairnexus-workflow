@@ -80,6 +80,18 @@ def test_a_round_whose_only_findings_wait_for_the_batch_is_clean():
     assert "a round with no other finding of the six kinds is clean" in s, s
 
 
+def test_rounds_start_and_the_flow_take_a_clean_round_from_what_blocks_without_restating_it():
+    # Round 3's finding 3: restating "no finding of the six kinds" there dropped
+    # What blocks' exception for a finding waiting for the batch.
+    for where, s in (
+        ("§8 Rounds", _sentence(_para("Rounds:"), "until a round is clean")),
+        ("start step 2", _sentence(_spec_path(), "until a round is clean")),
+        ("the flow", _sentence(_flatten(_lead(_flow_questions(), "Not the planning review.")), "are clean")),
+    ):
+        assert "**What blocks**" in s, (where, s)
+        assert "no finding of" not in s, (where, s)
+
+
 def test_a_safety_spec_s_finding_sent_to_its_batch_still_counts_so_the_next_round_reads_the_answers():
     # Round 1's findings 5 and 9: the clean-round exemption leaves out a spec under its safety rules.
     s = _sentence(_para("What blocks."), "the next round runs and reads the answers")
