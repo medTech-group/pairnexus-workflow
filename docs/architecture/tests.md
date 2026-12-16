@@ -24,6 +24,8 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `_bullet`: in `kit_text.py`, a flattened text's bullet opening with a given bold lead, up to the next bullet, asserting exactly one opens with it (#934).
 - `_held_back_row`: in `kit_text.py`, `start`'s one "Carrying on" row for a held-back build ticket, as written (#934).
 - `_sentence`: in `kit_text.py`, the one sentence of a flattened text that has given words, asserting exactly one does, as `test_decided_for_you.py` reads a rule (#963).
+- `_sentences`: in `kit_text.py`, a flattened text's sentences, in order, split as `_sentence` splits them, as `test_batch_clean_records.py` reads every sentence restating a clean round (#998).
+- `_planning_para`: in `kit_text.py`, `review-panel` §8's part after a given bold lead, as `_lead` reads it, flattened, as `test_the_batch.py` and `test_batch_clean_records.py` read §8 (#998).
 - `_start_questions`: in `kit_text.py`, `start`'s "Decision questions", from its bold lead up to the next heading, as written, as `test_decided_for_you.py` and `test_the_batch.py` read it (#964).
 - `_start_questions_intro`: in `kit_text.py`, `start`'s "Decision questions" after its bold lead, up to its first list item, as written, as `test_decided_for_you.py` and `test_the_batch.py` read it (#964).
 - `_flow_questions`: in `kit_text.py`, the flow's "Decision questions", up to the next heading, as written (#963).

@@ -21,18 +21,13 @@ from kit_text import (
     _flow_questions,
     _flow_questions_intro,
     _lead,
-    _planning,
+    _planning_para as _para,
     _read,
     _sentence,
     _spec_path,
     _start_questions,
     _start_questions_intro,
 )
-
-
-def _para(lead: str) -> str:
-    """A bold-led paragraph of `review-panel` §8, flattened."""
-    return _flatten(_lead(_planning(), lead))
 
 
 # --- §8 Fixes: the batch, and the findings waiting for it --------------------------

@@ -33,6 +33,12 @@ def _planning() -> str:
     return _between(_read(PANEL), ". The planning review\n", "\n## ")
 
 
+def _planning_para(lead: str) -> str:
+    """`review-panel` §8's part after the bold `lead`, as `_lead` reads it,
+    flattened (#964; shared by #998)."""
+    return _flatten(_lead(_planning(), lead))
+
+
 def _after_each_round() -> str:
     """`review-panel` §3, After each round, up to §4, as written (#931)."""
     return _between(_read(PANEL), "\n## 3. After each round\n", "\n## 4.")
@@ -98,12 +104,17 @@ def _lead(text: str, lead: str) -> str:
     return "\n".join(lines)
 
 
+def _sentences(text: str) -> list[str]:
+    """The flattened `text`'s sentences, in order. A sentence ends at a "." or
+    ";" before a capital, a bold lead, a quote, a bracket or a backtick (#963;
+    shared by #998)."""
+    return [s for s in re.split(r"(?<=[.;])\s+(?=[A-Z*\"(`])", _flatten(text)) if s]
+
+
 def _sentence(text: str, words: str) -> str:
     """The one sentence of the flattened `text` that has `words`, asserting
-    exactly one does. A sentence ends at a "." or ";" before a capital, a bold
-    lead, a quote, a bracket or a backtick (#963)."""
-    sentences = re.split(r"(?<=[.;])\s+(?=[A-Z*\"(`])", _flatten(text))
-    found = [s for s in sentences if s and words in s]
+    exactly one does, as `_sentences` splits them (#963)."""
+    found = [s for s in _sentences(text) if words in s]
     assert len(found) == 1, f"one sentence has {words!r}: {found}"
     return found[0]
 

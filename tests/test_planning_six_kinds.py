@@ -116,7 +116,8 @@ def test_both_briefs_ask_for_the_kind_and_the_quoted_lines():
 def test_the_records_say_not_clean_only_for_a_finding_of_the_six_kinds():
     records = _flatten(_lead(_planning(), "Records:"))
     assert "when the round found something to fix" not in _flatten(_planning())
-    assert "`--not-clean`, for either record, only when the round has a finding of the six kinds" in records
+    # #998: the rule is What blocks' own, a finding waiting for the batch included.
+    assert "`--not-clean`, for either record, only when the round isn't clean as **What blocks** says" in records
     # Its form doesn't change: the same two commands, `--clean` in each.
     assert records.count("WF review-record --kind ") >= 4 and "--clean" in records
 

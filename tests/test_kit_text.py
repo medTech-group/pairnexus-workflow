@@ -668,3 +668,34 @@ def test_the_why_line_is_one_shared_constant_with_no_copy_in_the_glossary_test()
     assert test_glossary.WHY is kit_text.WHY
     helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
     assert re.search(r"^- `WHY`: in `kit_text\.py`, \S.*#964", helpers, re.M)
+
+
+def test_sentences_gives_every_flattened_sentence_in_order_as_sentence_splits_them():
+    # #998: `_sentence` reads its sentence from `_sentences`, so the two never split differently.
+    text = "One rule.\nIt  holds; Another\nrule holds. (A note.)"
+    assert kit_text._sentences(text) == ["One rule.", "It holds;", "Another rule holds.", "(A note.)"]
+    assert kit_text._sentences("") == []
+    for s in kit_text._sentences(text):
+        assert kit_text._sentence(text, s) == s
+
+
+def test_planning_para_is_section_8_s_part_after_its_lead_flattened():
+    para = kit_text._planning_para("Records:")
+    assert para == kit_text._flatten(kit_text._lead(kit_text._planning(), "Records:"))
+    assert "\n" not in para and "`--not-clean`" in para
+
+
+def test_the_batch_tests_read_section_8_and_split_sentences_with_the_shared_readers():
+    """The overview's "Reuse, not copies" (#998): neither batch test defines its
+    own §8 paragraph reader or splits sentences itself."""
+    for name in ("tests/test_the_batch.py", "tests/test_batch_clean_records.py"):
+        src = kit_text._read(name)
+        assert "def _para" not in src, name
+        assert "re.split(" not in src, name
+        assert "_planning_para" in src, name
+
+
+def test_the_tests_page_lists_the_sentences_and_planning_para_readers():
+    page = kit_text._read("docs/architecture/tests.md")
+    for helper in ("_sentences", "_planning_para"):
+        assert f"- `{helper}`: in `kit_text.py`" in page, helper
