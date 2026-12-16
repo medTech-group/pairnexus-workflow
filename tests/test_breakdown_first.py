@@ -280,6 +280,16 @@ def test_a_session_carrying_on_a_breakdown_changed_at_agree_these_runs_no_read()
     assert "its listed fixes" in s and "stand" in s and "show it and ask **Agree these**" in s, s
 
 
+
+def test_a_breakdown_begun_under_the_old_order_keeps_every_round_s_answers():
+    # Round 1, finding 12: a "Breakdown check" post made after **Agree these**
+    # holds its round's answers, and a re-read's post may follow it; carried on,
+    # none of those answers or fixes is dropped (ADR 0003: the new rule from the next round).
+    s = _sentence(_step3_bullet("A session that carries on"), "under the old order")
+    assert "holds its round's answers" in s and "after **Agree these**" in s, s
+    assert "the last read's post" in s, s
+    assert "every round's answers and fixes posted in or after the \"Breakdown check\" post" in s, s
+
 # --- criterion 6: sensitive data -----------------------------------------------------
 
 
