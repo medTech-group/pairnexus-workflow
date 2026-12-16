@@ -286,11 +286,11 @@ def test_a_map_decision_s_rounds_are_posted_as_answered_and_tagged():
 
 def test_add_to_an_existing_issue_on_a_spec_asks_under_the_same_rules():
     step = _flatten(_between(_start(), "\n**Add to an existing issue:**\n", "\n## "))
-    s = _sentence(step, "the questions the change raises")
+    # #1013 (answer 8): its questions are the edit's one batch, after its round.
+    s = _sentence(step, "one batch")
     assert "spec" in s and "Decision questions" in s
     assert "spec's issue" in s and "tagged" in s
-    # Asked before the change is shown for the yes.
-    assert step.index("the questions the change raises") < step.index("**Make this change (Recommended)**")
+    assert step.index("another planning round") < step.index("one batch")
 
 
 def test_a_spec_edited_mid_session_asks_under_the_same_rules():
