@@ -121,6 +121,14 @@ def test_next_s_line_on_a_spec_s_tickets_checks_them_before_they_are_agreed():
     assert "before" in s.split("**Agree these**", 1)[0], s
 
 
+
+def test_the_flow_lists_the_breakdown_check_s_fixes_in_its_own_post():
+    # Round 1, findings 5 and 10: `start` lists them in the "Breakdown check"
+    # post, made before the batch, so the flow's rule names that post, not the batch's.
+    s = _sentence(_flow_bullet("Each read's fixes"), "the round that follows the read")
+    assert '"Breakdown check" post' in s, s
+    assert "its post" in _sentence(_step3_bullet("Ask or fix"), "**fix** findings")
+
 # --- criterion 2: the D-lines ------------------------------------------------------
 
 
