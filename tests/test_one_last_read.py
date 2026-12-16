@@ -89,11 +89,25 @@ def test_records_send_what_the_batch_changed_to_the_one_read():
     assert "**Open findings**" in s, s
 
 
+def test_a_pull_request_s_last_question_rounds_get_one_read_before_it_is_offered():
+    # Round 1, findings 7 and 11: the one read after the last round reads a
+    # spec's body only, so a pull request's last question rounds need their own.
+    p = _planning_para("Before each question round:")
+    s = _sentence(p, "never repeated")
+    assert "one read after it (below) for a spec's draft or an edit" in s, s
+    s = _sentence(p, "until #968")
+    assert "question rounds after its last round" in s and "before it's offered" in s, s
+    assert "asks nothing" in s and "**fix** findings" in s and "**ask** findings" in s, s
+    assert "pull request's body" in s and "resolution comment" in s, s
+
+
 def test_an_edit_s_question_rounds_get_no_re_read():
     s = _sentence(_planning_para("An edit after publishing"), "question rounds get no re-read")
     # Its round reads what the answers changed, and what they leave is listed.
     assert "reads what their answers changed" in s, s
     assert "comment on the spec's issue" in s and "**What's left**" in s, s
+    # Round 1, findings 7 and 11: a round after its round is read by the one read.
+    assert "or after it the one read (**One read after the last round**)" in s, s
 
 
 # --- §8: the one read after the last round ------------------------------------
