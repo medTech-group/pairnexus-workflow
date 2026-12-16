@@ -699,3 +699,16 @@ def test_the_tests_page_lists_the_sentences_and_planning_para_readers():
     page = kit_text._read("docs/architecture/tests.md")
     for helper in ("_sentences", "_planning_para"):
         assert f"- `{helper}`: in `kit_text.py`" in page, helper
+
+
+# --- #999 round 1: the across-sessions test's sentences, read by the shared reader ---
+
+
+def test_the_across_sessions_test_takes_its_sentences_with_the_shared_reader():
+    """The overview's "Reuse, not copies" (#999): tests/test_batch_across_sessions.py
+    takes each sentence with `_sentence`, which asserts exactly one has its
+    words, never picking one out of `_sentences` itself or cutting a part by
+    hand (`.split(`)."""
+    src = kit_text._read("tests/test_batch_across_sessions.py")
+    assert not re.search(r"\.split\(", src), "test_batch_across_sessions.py cuts a part by hand"
+    assert not re.search(r"for \w+ in _sentences\(", src), "test_batch_across_sessions.py picks a sentence by hand"

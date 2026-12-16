@@ -61,7 +61,7 @@ def test_the_result_line_ends_as_it_would_without_the_waiting_list():
 
 def test_answers_md_never_takes_these_lines_named_as_lines():
     # Round 2 of #997, note 6: "them" read as the waiting findings once a sentence about them came first.
-    (s,) = [x for x in _sentences(_para(COUNT)) if "`answers.md` never takes" in x]
+    s = _count_sentence("`answers.md` never takes")
     assert s == "`answers.md` never takes these lines.", s
     i = _sentences(_para(COUNT)).index(s)
     assert "in place of `started`" in _sentences(_para(COUNT))[i - 1]
@@ -120,8 +120,8 @@ def test_a_posted_batch_shows_no_round_that_no_line_names():
 
 
 def test_the_count_not_found_example_leaves_the_batch_out():
-    cant = _para(COUNT).split("When it can't find the count", 1)[1]
-    s = _sentence(cant, "a round ran that no line names")
+    s = _count_sentence("a round ran that no line names")
+    assert s.startswith("**When it can't find the count**"), s
     assert "such as a question round a planning round's fix raised, other than a batch" in s, s
 
 
