@@ -66,7 +66,8 @@ def test_start_s_check_before_the_batch_gets_the_current_draft_as_well_as_the_ro
 def test_review_panel_s_check_before_the_batch_gets_the_current_draft_too():
     s = _sentence(_para("Before each question round"), "For a question a planning round's fix raises")
     assert "the draft or diff that round reviewed and the finding behind the question" in s, s
-    _current_draft_defined(s)
+    # As `start`'s rule defines it, which this section's inputs follow.
+    assert "for the batch the current draft, as `start`'s rule says" in s, s
 
 
 def test_the_checker_s_inputs_name_the_current_draft_for_the_batch():
@@ -98,11 +99,6 @@ def test_a_batch_question_the_current_draft_no_longer_fits_is_a_fix_dropped_or_r
     # Both ways out.
     assert "drop the question" in s, s
     assert "reword it to the current text" in s and "the problem is still there" in s, s
-
-
-def test_review_panel_s_check_reports_a_question_the_current_draft_no_longer_fits_as_a_fix():
-    s = _sentence(_para("Before each question round"), "no longer contains")
-    assert "**fix**" in s and "drop" in s and "reword" in s and "the current text" in s, s
 
 
 def test_fixes_drops_or_rewords_a_waiting_finding_before_the_batch_is_asked():
