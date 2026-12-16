@@ -76,6 +76,11 @@ def _edit_the_spec_first() -> str:
     return _bullet(_flatten(_read(START)), "Edit the spec first")
 
 
+def _add_to_an_existing_issue() -> str:
+    """`start`'s **Add to an existing issue**, up to the next heading, flattened (#1012)."""
+    return _flatten(_between(_read(START), "\n**Add to an existing issue:**\n", "\n## "))
+
+
 def _bullet(text: str, lead: str) -> str:
     """A flattened text's bullet opening with the bold `lead`, up to the next
     bullet, asserting exactly one opens with it (#934)."""

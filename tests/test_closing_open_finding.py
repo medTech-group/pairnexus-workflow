@@ -19,7 +19,7 @@ Read as a text contract through `tests/kit_text.py`'s shared readers (seam 1).
 """
 
 from changelog_notes import entry
-from kit_text import START, _between, _bullet, _planning_para, _read, _sentence, _spec_step_3
+from kit_text import _add_to_an_existing_issue, _bullet, _planning_para, _sentence, _spec_step_3
 
 ASKED = "edit's batch"
 CLOSED = "closed when the edited body is saved"
@@ -99,8 +99,7 @@ def test_add_to_an_existing_issue_closes_by_the_round_only_a_finding_whose_quest
     # findings** and **Closing an open finding** keep it open. Its sentence now
     # takes only a finding whose question isn't the owner's, and sends the
     # owner's to **Closing an open finding**.
-    add = _between(_read(START), "\n**Add to an existing issue:**\n", "\n## ")
-    s = _sentence(add, "confirms fixed")
+    s = _sentence(_add_to_an_existing_issue(), "confirms fixed")
     assert "question isn't the owner's" in s, s
     assert "the owner's, as **Closing an open finding** says" in s, s
 
