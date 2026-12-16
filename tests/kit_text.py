@@ -82,6 +82,14 @@ def _add_to_an_existing_issue() -> str:
     return _flatten(_between(_read(START), "\n**Add to an existing issue:**\n", "\n## "))
 
 
+def _add_to_an_existing_issue_step(n: int) -> str:
+    """`start`'s **Add to an existing issue:** step `n`, flattened, from after
+    its number up to the next step's, asserting the step is there (#966)."""
+    steps = "\n" + _between(_read(START), "\n**Add to an existing issue:**\n", "\n## ")
+    assert f"\n{n}. " in steps, f"**Add to an existing issue:** has no step {n}"
+    return _flatten(steps.split(f"\n{n}. ", 1)[1].split(f"\n{n + 1}. ", 1)[0])
+
+
 def _bullet(text: str, lead: str) -> str:
     """A flattened text's bullet opening with the bold `lead`, up to the next
     bullet, asserting exactly one opens with it (#934)."""

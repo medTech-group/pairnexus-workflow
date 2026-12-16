@@ -19,6 +19,7 @@ one read are §8's own rules, so the edit names them rather than restating them.
 from changelog_notes import entry
 from kit_text import (
     _add_to_an_existing_issue,
+    _add_to_an_existing_issue_step,
     _edit_the_spec_first,
     _flow_bullet,
     _flow_questions_intro,
@@ -139,8 +140,8 @@ def test_edit_the_spec_first_asks_one_batch_after_its_round():
 
 
 def test_add_to_an_existing_issue_posts_the_request_and_asks_one_batch():
-    step = _add_to_an_existing_issue().split(" 2. ", 1)[0]
-    assert step.startswith("1. On a spec"), step
+    step = _add_to_an_existing_issue_step(1)
+    assert step.startswith("On a spec"), step
     s = _sentence(step, "post their request")
     assert "spec's issue" in s and "word for word" in s and "**the owner's own words**" in s, s
     assert "`profile.md`" in s and "marked as left out" in s, s
@@ -156,7 +157,7 @@ def test_add_to_an_existing_issue_posts_the_request_and_asks_one_batch():
 
 
 def test_add_to_an_existing_issue_saves_the_edit_after_the_one_read():
-    step = _add_to_an_existing_issue().split(" 2. ", 1)[1].split(" 3. ", 1)[0]
+    step = _add_to_an_existing_issue_step(2)
     _in_order(step, "its round", "its batch", "the one read")
 
 

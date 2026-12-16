@@ -28,7 +28,7 @@ import sys
 
 from changelog_notes import entry, since_0110
 from conftest import KIT
-from kit_text import _between, _flatten, _lead, _planning, _read
+from kit_text import _add_to_an_existing_issue_step, _between, _flatten, _lead, _planning, _read
 
 EDIT = "An edit after publishing"
 START = "skills/start/SKILL.md"
@@ -185,7 +185,7 @@ def test_each_edit_place_in_start_saves_the_published_body_before_the_edit_is_sa
 
 def test_add_to_an_existing_issue_saves_the_body_in_the_step_that_edits_it():
     """Step 3's round needs the body as it was, so step 2, which saves the edit, saves it first."""
-    step_2 = _flatten(_between(_start(), "**Add to an existing issue:**\n", "\n## ")).split(" 2. ", 1)[1].split(" 3. ", 1)[0]
+    step_2 = _add_to_an_existing_issue_step(2)
     assert step_2.startswith("Edit it on yes")
     assert "saving a spec's body as published before the edit is saved" in step_2
 

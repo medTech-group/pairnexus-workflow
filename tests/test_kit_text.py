@@ -851,3 +851,39 @@ def test_flow_bullet_is_a_bullet_of_the_flow_s_decision_questions_flattened():
 def test_the_tests_page_lists_the_flow_bullet_reader():
     helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
     assert re.search(r"^- `_flow_bullet`: in `kit_text\.py`, \S.*#1009", helpers, re.M)
+
+
+# --- #966 round 1: start's Add to an existing issue steps, read once ---
+
+ADD_STEP_USERS = ("test_edit_batch", "test_edit_since_md")
+
+
+def test_the_add_to_an_existing_issue_steps_are_read_with_the_shared_reader():
+    """The overview's "Reuse, not copies" (#966 round 1, finding 1): a step of
+    `start`'s **Add to an existing issue:** is read by one name in kit_text.py,
+    which the files that read one import rather than cut by hand."""
+    import importlib
+
+    assert "_add_to_an_existing_issue_step" in _defined("tests/kit_text.py")
+    for user in ADD_STEP_USERS:
+        assert "_add_to_an_existing_issue_step" not in _defined(f"tests/{user}.py"), user
+        module = importlib.import_module(user)
+        assert module._add_to_an_existing_issue_step is kit_text._add_to_an_existing_issue_step, user
+        src = kit_text._read(f"tests/{user}.py")
+        assert '.split(" 2. ", 1)' not in src, f"{user}.py cuts a step by hand"
+
+
+def test_add_to_an_existing_issue_step_is_one_step_flattened():
+    one = kit_text._add_to_an_existing_issue_step(1)
+    assert one.startswith("On a spec") and "\n" not in one, one
+    assert "Edit it on yes" not in one
+    assert kit_text._add_to_an_existing_issue_step(2).startswith("Edit it on yes")
+    last = kit_text._add_to_an_existing_issue_step(4)
+    assert last.startswith("A ticket already built") and "Sorting new issues" not in last, last
+    with pytest.raises(AssertionError, match="no step 9"):
+        kit_text._add_to_an_existing_issue_step(9)
+
+
+def test_the_tests_page_lists_the_add_to_an_existing_issue_step_reader():
+    helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
+    assert re.search(r"^- `_add_to_an_existing_issue_step`: in `kit_text\.py`, \S.*#966", helpers, re.M)
