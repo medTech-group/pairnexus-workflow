@@ -35,6 +35,7 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `_start_questions`: in `kit_text.py`, `start`'s "Decision questions", from its bold lead up to the next heading, as written, as `test_decided_for_you.py` and `test_the_batch.py` read it (#964).
 - `_start_questions_intro`: in `kit_text.py`, `start`'s "Decision questions" after its bold lead, up to its first list item, as written, as `test_decided_for_you.py` and `test_the_batch.py` read it (#964).
 - `_flow_questions`: in `kit_text.py`, the flow's "Decision questions", up to the next heading, as written (#963).
+- `_flow_bullet`: in `kit_text.py`, the bullet of the flow's "Decision questions" opening with a given bold lead, flattened, up to the next bullet, as `_bullet` reads it, as `test_pull_request_last_rounds.py` reads the flow's **Each read's fixes**, **What's left** and **Not the planning review** (#1009).
 - `_flow_questions_intro`: in `kit_text.py`, the flow's "Decision questions", its first paragraph, up to the first blank line, as written, as `test_decided_for_you.py` and `test_the_batch.py` read it (#964).
 - `_entry_what`: in `kit_text.py`, a glossary entry's explanation, before its "**Why it matters to you:**" line, as written, asserting the line is there, as `test_decided_for_you.py` and `test_the_batch.py` read it (#964).
 - `WHY`: in `kit_text.py`, the glossary's "**Why it matters to you:**" line, as written, which `_entry_what` and `test_glossary.py` read an entry by (#964).
