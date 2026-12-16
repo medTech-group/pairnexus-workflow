@@ -22,6 +22,7 @@ from kit_text import (
     _in_order,
     _flow_bullet,
     _flow_questions_intro,
+    _in_order,
     _planning_para,
     _sentence,
     _sentences,

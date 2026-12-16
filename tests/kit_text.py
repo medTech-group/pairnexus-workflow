@@ -117,6 +117,13 @@ def _add_to_an_existing_issue() -> str:
     return _flatten(_between(_read(START), "\n**Add to an existing issue:**\n", "\n## "))
 
 
+def _in_order(text: str, *words: str) -> None:
+    """Asserts each of `words` is in `text`, after the one before it, as an
+    edit's steps are ordered (#966; shared by #1013)."""
+    at = [text.index(w) for w in words]
+    assert at == sorted(at), list(zip(words, at))
+
+
 def _bullet(text: str, lead: str) -> str:
     """A flattened text's bullet opening with the bold `lead`, up to the next
     bullet, asserting exactly one opens with it (#934)."""
