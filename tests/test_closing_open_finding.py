@@ -75,6 +75,23 @@ def test_section_8_and_start_say_one_thing_about_when_it_is_closed():
         assert "once the edit's one round" in text, where
 
 
+def test_the_edit_s_round_closes_only_a_finding_whose_question_isn_t_the_owner_s():
+    # Round 1 of #1012, finding 7: the round's rule closed an owner's question
+    # before the batch asked it, so **Leave them open** left it closed. Both
+    # places' first sentence and §8 **An edit after publishing**'s close by the
+    # round take only a finding whose question isn't the owner's; the owner's
+    # closes at the save, as **Open findings** says.
+    for where, text in _places().items():
+        first = _sentence(text, "once the edit's one round")
+        assert "question isn't the owner's" in first, (where, first)
+    by_round = _sentence(_planning_para("An edit after publishing"), "confirms fixed")
+    assert "question isn't the owner's" in by_round, by_round
+    assert "**Open findings**" in by_round, by_round
+    # The owner's question left open keeps it open at the save.
+    for where, text in _places().items():
+        assert "unless they left it open or unanswered" in _sentence(text, CLOSED), where
+
+
 def test_an_ordinary_spec_s_finding_closes_at_the_save_after_the_one_read():
     # Case 1: one round, the batch, the one read, the save. The close names the
     # save, which comes after the one read (§8, **An edit after publishing**).

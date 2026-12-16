@@ -441,7 +441,7 @@ def test_start_closes_a_last_round_s_lost_findings_with_a_round():
     assert "no round after it" in lost
     assert "a round with no finding of the six kinds closes it" not in lost
     # The case still refused: any other finding closes only by an edit that fixes it.
-    assert "An open finding is closed by an edit to the spec that fixes it" in closing
+    assert "is closed by an edit to the spec that fixes it" in closing
 
 
 # --- the changelog -------------------------------------------------------------
