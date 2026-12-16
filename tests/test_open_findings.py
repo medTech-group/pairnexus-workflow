@@ -99,7 +99,8 @@ def test_start_says_how_a_finding_is_closed():
 def test_section_8_describes_the_one_read_and_its_checker_record():
     read = _lead("One read after the last round.")
     assert "`planning-checker` reads once what changed since the last round's body, and asks nothing" in read
-    assert "that round's fixes, and the notes it corrects" in read
+    # #965: the new "Decided for you" lines and the batch's answers too, and no re-read's fixes.
+    assert "that round's fixes, the notes it corrects" in read and "re-read" not in read
     assert "What it finds wrong the session fixes and lists in the handover, marked open" in read
     assert "`--reviewers checker`" in read and "`--clean` when the read found nothing wrong" in read
     assert "With nothing changed since the last round, there is no read and no extra record" in read

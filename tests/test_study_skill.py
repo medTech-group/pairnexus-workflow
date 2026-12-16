@@ -144,7 +144,8 @@ def test_the_intake_s_questions_are_decision_questions_checked_and_posted_on_the
     assert "decision questions (the flow's \"Decision questions\")" in s
     assert "checked before each round by `planning-checker`" in s
     assert "posted on the research issue as soon as it's answered" in s and "quoted word for word" in s
-    assert "only the one before each round: no end check or re-read" in s
+    # #965 (End check fix 11): "or re-read" goes; #505's clause for the end check stays, as the flow's.
+    assert "only the one before each round: no end check until spec #505's open question" in s
 
 
 def test_a_question_the_intake_doesnt_ask_goes_to_the_panel_or_grilling_never_dropped():

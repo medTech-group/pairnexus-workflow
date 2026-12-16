@@ -113,9 +113,10 @@ def test_a_batch_question_left_open_or_unanswered_is_an_open_finding():
 
 def test_records_send_a_batch_question_left_open_to_open_findings_not_further_notes():
     # Round 1's finding 12: Further Notes holds no ticket; an open finding does.
-    s = _sentence(_para("Records:"), "re-read")
-    assert "Further Notes" in s, s
-    assert re.search(r"batch question left open going to \*\*Open findings\*\* instead", s), s
+    # #965: the batch's re-read is gone; what it changes waits for the one read.
+    s = _sentence(_para("Records:"), "the batch, sent after that round")
+    assert "Further Notes" not in s, s
+    assert re.search(r"batch question left open goes to \*\*Open findings\*\*", s), s
 
 
 def test_start_s_step_3_holds_tickets_for_a_batch_question_left_open():

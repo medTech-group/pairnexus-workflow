@@ -144,14 +144,14 @@ def test_every_place_that_decides_a_batch_finding_is_open_says_a_dropped_one_is_
 
 
 def test_the_places_that_route_a_batch_question_route_only_one_left_open():
-    # The re-read and **Records** send a batch question left open to **Open
-    # findings**; a dropped one was never asked, so neither names it.
-    reread = _sentence(_para("The re-read:"), "List the fixes made")
-    assert "a spec's batch's going to **Open findings** instead" in reread, reread
-    records = _sentence(_para("Records:"), "The batch, sent after that round")
-    assert "a batch question left open going to **Open findings** instead" in records, records
-    for s in (reread, records):
-        assert "dropped" not in s, s
+    # **Records** and **Open findings** send a batch question left open to
+    # **Open findings**; a dropped one was never asked, so neither counts it
+    # (#965: **The re-read** that also did is gone).
+    records = _sentence(_para("Records:"), "the batch, sent after that round")
+    assert "a batch question left open goes to **Open findings**" in records, records
+    assert "dropped" not in records, records
+    s = _sentence(_para("Open findings."), "left open or unanswered")
+    assert "the batch's post names as dropped is not" in s, s
 
 
 @pytest.mark.parametrize("spec", ["ordinary", "under its safety rules"])

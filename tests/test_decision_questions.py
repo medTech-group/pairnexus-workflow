@@ -196,12 +196,13 @@ def test_a_study_s_intake_and_verdict_are_decision_questions_on_its_research_iss
 
 
 def test_a_study_s_intake_and_verdict_lose_only_checks_not_the_other_rules():
-    # #511 round 1: only the end check and the re-read are left out; the evidence rule, the layout
-    # and posting word for word still apply, so "only" is limited to the checks.
+    # #511 round 1: only the end check is left out (#965 drops "or re-read": none follows a
+    # spec's end check now); the evidence rule, the layout and posting word for word still
+    # apply, so "only" is limited to the checks.
     s = _sentence(_intro(), "before each round")
     assert "intake" in s and "verdict" in s
     assert "of the checks" in s.casefold()
-    assert "end check" in s and "re-read" in s
+    assert "end check" in s and "#505" in s and "re-read" not in s
 
 
 # --- what a recommendation carries ------------------------------------------
@@ -322,11 +323,13 @@ def test_each_read_s_fixes_are_listed_where_the_owner_can_object():
 
 def test_the_checks_are_named_and_are_not_the_planning_review():
     r = _rule("Not the planning review")
-    for check in ("before each round", "end check", "re-read", "breakdown check"):
+    # #965: the reads that stay, each reading once, the one read after the last round the
+    # only one with a spec record.
+    for check in ("before each round", "end check", "breakdown check", "one read after the last round"):
         assert check in r, check
     assert "`review-panel` §8's planning review" in r
-    assert "reads once" in r and "re-reads once" in r
-    assert "no spec record" in r
+    assert "reads once" in r and "re-reads once" not in r
+    assert "only the last posts a spec record" in r
     # A breakdown finding left open holds its tickets back, not the publish.
     s = _sentence(r, "stops the publish")
     assert "nothing it found" in s and "out of `ready-for-agent`" in s
@@ -340,7 +343,7 @@ def test_the_checks_are_named_with_the_checker_that_runs_them():
     s = _sentence(r, "marks each finding")
     assert "what an answer means" in s and "the owner decides" in s
     assert "**fix**" in s and "the session makes it" in s
-    for check in ("before the round is asked", "end check", "re-read"):
+    for check in ("before the round is asked", "end check"):
         assert check in r, check
     # The end check reads all the answers before the spec or the ADR is written.
     s = _sentence(r, "(the end check)")
@@ -351,11 +354,13 @@ def test_the_checks_are_named_with_the_checker_that_runs_them():
     # A check's own rounds (the end check's, the breakdown check's) aren't read first, and a round's own check isn't repeated.
     assert "except a check's own rounds" in s and "end check" in s and "breakdown check" in s
     assert "never repeats a round's own check" in s
-    s = _sentence(r, "(the re-read)")
-    assert "once" in s and "only what that round changed" in s and "stops" in s
-    # Rounds after a draft exists get one re-read against all earlier answers.
-    s = _sentence(r, "after a draft")
-    assert "one re-read" in s and "all earlier answers" in s
+    # #965: no re-read follows the end check's round, but for a map decision with no planning
+    # review, and no round after a draft exists gets one.
+    s = _sentence(r, "no re-read follows")
+    assert "planning review reads what it changed" in s
+    s = _sentence(r, "neither an ADR nor the glossary")
+    assert "only what that round changed" in s and "last read" in s
+    assert "after a draft" not in r
 
 
 def test_flow_2_names_the_breakdown_check_after_agree_these():

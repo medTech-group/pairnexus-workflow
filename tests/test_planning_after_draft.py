@@ -98,70 +98,55 @@ def test_a_question_round_after_publishing_goes_on_the_spec_s_issue():
     assert "edit" in s and "pull request" in s
 
 
-# --- one re-read, then stop ------------------------------------------------
+# --- no re-read, but the one read after the last round (#965) --------------
 
 
-def test_each_question_round_gets_one_re_read_by_the_planning_checker_against_all_earlier_answers_then_stops():
-    reread = _para("The re-read:")
-    assert "`planning-checker`" in reread
-    s = _sentence(reread, "`planning-checker`")
-    assert "after each question round" in s
-    assert "once" in s and "changed" in s
-    assert "all the earlier answers" in s
-    assert "stops" in s
-    # Before the next planning round reads the draft, and after the last, before publishing.
-    s = _sentence(reread, "before the next planning round")
-    assert "after the last" in s
-    assert "before the spec is published" in s and "pull request offered" in s
+def test_no_question_round_gets_a_re_read_its_answers_go_to_the_next_read():
+    # #965 (spec #956, "The reads"): **The re-read** after each question round is gone.
+    assert "\n**The re-read" not in _planning_raw()
+    s = _sentence(_para("Before each question round:"), "never repeated")
+    # The next planning round reads what the answers changed, or, after the last, the one read.
+    assert "next planning round" in s and "one read after it" in s
 
 
-def test_the_re_read_is_no_planning_round_and_nothing_reads_its_result_again():
-    reread = _para("The re-read:")
-    assert "isn't a planning round" in reread or "not a planning round" in reread
-    assert "nothing reads its result again" in reread.lower()
+def test_the_one_read_is_no_planning_round_and_nothing_reads_its_result_again():
+    read = _para("One read after the last round.")
+    assert "isn't a planning round" in read or "not a planning round" in read
+    assert "nothing reads its result again" in read.lower()
 
 
-def test_the_re_read_is_given_what_the_planning_checker_needs():
-    s = _sentence(_para("The re-read:"), "/tmp/plan-check-")
-    # The agent's own scratch directory, for a re-read.
-    assert "/tmp/plan-check-<issue>-reread-<n>/" in s
-    # #438: which read it follows, what that round changed, and the fixes made after it.
-    assert "follows" in s
-    # A planning round's question round, or an edit's (`agents/planning-checker.md`'s two cases).
-    assert "planning round" in s and "edit" in s
-    assert "fixes listed" in s
+def test_the_one_read_is_given_what_the_planning_checker_needs():
+    s = _sentence(_para("One read after the last round."), "/tmp/plan-check-")
+    # Its own scratch directory, never the round's.
+    assert "/tmp/plan-check-<issue>-after/" in s
+    # The whole body, the answers (the batch's post among them) and the last round's findings.
+    assert "whole body" in s and "`answers.md`" in s and "the batch's post" in s
+    assert "last round's findings" in s
 
 
-def test_the_re_read_makes_its_fixes_and_never_asks_its_ask_findings():
-    reread = _para("The re-read:")
-    assert "Make" in _sentence(reread, "**fix** findings")
-    s = _sentence(reread, "never asked")
-    assert "**ask** findings" in s
-    assert "left open" in s
+def test_the_one_read_makes_its_fixes_and_never_asks():
+    read = _para("One read after the last round.")
+    assert "asks nothing" in read
+    s = _sentence(read, "What it finds wrong")
+    assert "fixes" in s and "marked open" in s
+    assert "never asked" in _sentence(read, "replace the owner's own words")
 
 
-def test_what_the_re_read_leaves_goes_in_a_comment_and_where_the_flow_says():
-    reread = _para("The re-read:")
-    s = _sentence(reread, "in a comment")
-    assert "fixes" in s and "what it leaves" in s
-    assert "question round" in s and "posted on" in s
-    # No round follows a re-read, so its fixes have no round's post to go in (flow, **Each read's fixes**).
-    assert "no round follows a re-read" in s
-    s = _sentence(reread, "What's left")
-    # The flow's rule: Further Notes before publishing, a comment on the spec's issue after.
-    assert "Further Notes" in s
-    assert "comment on the spec's issue" in s
-    # A map decision's planning review leaves its open questions in the resolution comment.
-    assert "map decision" in s and "resolution comment" in s
+def test_what_an_edit_s_question_rounds_leave_goes_in_a_comment_and_where_the_flow_says():
+    s = _sentence(_para("An edit after publishing"), "no re-read")
+    assert "leave open" in s and "comment on the spec's issue" in s
+    # The flow's rule for what's left.
+    assert "**What's left**" in s
 
 
-def test_a_question_round_after_the_last_planning_round_gets_its_re_read_in_the_published_spec():
+def test_what_the_batch_changes_goes_into_the_published_spec_for_the_one_read():
     records = _para("Records:")
-    s = _sentence(records, "re-read")
+    s = _sentence(records, "the batch, sent after that round")
     assert "before the body is published" in s
     # An edit's body is saved, not published.
     assert "saved" in s
-    assert "Further Notes" in s and "`spec.md`" in s
+    assert "`spec.md`" in s and "**One read after the last round**" in s
+    assert "re-read" not in records
 
 
 # --- an edit after publishing ----------------------------------------------
@@ -179,11 +164,10 @@ def test_an_edit_after_publishing_posts_its_rounds_tagged_on_the_spec_s_issue():
     assert "First post the owner's words for the change" not in edit
 
 
-def test_an_edit_after_publishing_gets_one_re_read_before_its_planning_round():
-    edit = _para("An edit after publishing")
-    s = _sentence(edit, "re-read")
-    assert "before the planning round" in s
-    # What it leaves goes in a comment on the spec's issue.
+def test_an_edit_after_publishing_gets_no_re_read_before_its_round():
+    s = _sentence(_para("An edit after publishing"), "re-read")
+    assert "no re-read" in s and "reads what their answers changed" in s
+    # What they leave goes in a comment on the spec's issue.
     assert "comment on the spec's issue" in s
 
 
@@ -266,26 +250,24 @@ def test_a_review_after_publishing_reads_what_was_posted_on_the_spec_s_issue():
     assert "breakdown check's" in s and "not the spec's words" in s
 
 
-def test_an_edit_s_last_re_read_comes_before_any_tickets_are_written_from_it():
-    s = _sentence(_para("The re-read:"), "before the next planning round")
-    assert "edit after publishing" in s and "any tickets" in s
-    assert "saved" in s
-    assert "after the last planning round" in s
+def test_an_edit_s_one_read_comes_before_its_body_is_saved():
+    s = _sentence(_para("One read after the last round."), "reads once what changed")
+    assert "edit after publishing" in s and "before its body is saved" in s
+    assert "Before publishing" in s
 
 
-def test_the_re_read_s_comment_on_a_map_names_its_destination_item():
-    s = _sentence(_para("The re-read:"), "in a comment")
-    assert "map" in s and "Destination item" in s
+def test_the_one_read_lists_what_it_finds_in_the_handover():
+    s = _sentence(_para("One read after the last round."), "What it finds wrong")
+    assert "handover" in s and "marked open" in s
 
 
-def test_the_re_read_s_directory_counts_re_reads_on_its_issue():
-    s = _sentence(_para("The re-read:"), "/tmp/plan-check-")
-    assert "`<n>`" in s and "re-reads on that issue" in s
+def test_section_8_has_no_re_read_directory_left():
+    assert "-reread-" not in _planning_raw()
 
 
-def test_the_re_read_reads_every_earlier_answer_wherever_it_was_posted():
-    s = _sentence(_para("The re-read:"), "/tmp/plan-check-")
-    assert "every answer `answers.md` takes" in s and "wherever it was posted" in s
+def test_the_one_read_reads_the_owner_s_request_with_the_answers():
+    s = _sentence(_para("One read after the last round."), "/tmp/plan-check-")
+    assert "`answers.md`" in s and "the owner's request, tagged" in s
 
 
 # --- the changelog ---------------------------------------------------------

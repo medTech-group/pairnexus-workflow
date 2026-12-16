@@ -91,11 +91,12 @@ def test_a_question_round_without_a_recommendation_is_read_too():
     assert "options" in s
 
 
-def test_it_comes_between_fixes_and_the_re_read():
-    # Checked before it's asked, posted once answered, then re-read: in that order.
+def test_it_comes_between_fixes_and_the_one_read_after_the_last_round():
+    # Checked before it's asked, posted once answered, then the one read after the last
+    # round (#965: **The re-read** is gone): in that order.
     raw = _planning_raw()
-    fixes, check, reread = (raw.index(f"\n**{n}") for n in ("Fixes:", NAME, "The re-read:"))
-    assert fixes < check < reread
+    fixes, check, read = (raw.index(f"\n**{n}") for n in ("Fixes:", NAME, "One read after the last round."))
+    assert fixes < check < read
 
 
 def test_fixes_sends_each_question_round_to_its_check():
@@ -215,8 +216,8 @@ def test_then_the_round_is_asked_and_its_check_never_repeated():
     assert re.search(r"\bThen ask the question round\b", c)
     s = _sentence(c, "never repeated")
     assert "findings" in s and "on its own" in s
-    # The re-read after it reads the answers' changes, not the round again.
-    assert "re-read" in s
+    # A later read takes the answers' changes, not the round's check again (#965).
+    assert "never by this check again" in s and "re-read" not in s
 
 
 def test_a_check_that_fails_leaves_the_round_marked_not_checked():
