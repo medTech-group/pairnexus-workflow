@@ -10,20 +10,17 @@ A still applied, and an answer of **Leave them open** made it an open finding
 holding tickets. Now the check also gets the current draft, with every fix made
 so far: the draft as it will be published for an ordinary spec (its batch after
 the last round), or as its next round will read it for a spec under its safety
-rules (its batch before the next round). A waiting finding the current draft no
-longer contains is dropped from the batch, or its question reworded to the
-current text, before the batch is asked; the batch's post names each one dropped,
-so a session that carries on (#999) never asks it again. As the other planning
-text tests do, each test reads its part with `tests/kit_text.py`'s shared
-readers."""
+rules (its batch before the next round), and reads each batch question against
+it. Dropping or rewording a waiting finding the current draft no longer contains
+went to #1004, and the checker's mark for such a question about the owner's own
+words to #1005. As the other planning text tests do, each test reads its part
+with `tests/kit_text.py`'s shared readers."""
 
 import re
 
 from changelog_notes import entry
-from kit_text import _bullet, _checker_section, _flatten, _lead, _sentence, _sentences, _spec_path, _start_questions
+from kit_text import _bullet, _checker_section, _flatten, _lead, _sentence, _spec_path, _start_questions
 from kit_text import _planning_para as _para
-
-ID = "round <n>, finding <k>"
 
 
 def _inputs() -> str:
@@ -82,81 +79,12 @@ def test_a_finding_an_earlier_session_left_has_its_waiting_line_for_its_draft():
     assert "an earlier session left" in s and "`Waiting:` line" in s and "`/tmp`" in s, s
 
 
-# --- what the check does with a question the current draft no longer fits --------------------------
+# --- the checker reads each batch question against the current draft ------------------------------
 
 
 def test_the_checker_reads_each_batch_question_against_the_current_draft():
     s = _sentence(_checker_before_a_round(), "against the current draft")
     assert "each question" in s and "batch" in s, s
-
-
-def test_fixes_drops_or_rewords_a_waiting_finding_before_the_batch_is_asked():
-    s = _sentence(_para("Fixes:"), "no longer contains")
-    assert "waiting finding" in s and "the current draft" in s, s
-    # The case the ticket gives: a later round's fix rewrote the lines it quotes.
-    assert "a later round's fix" in s, s
-    assert "dropped from the batch" in s and "reworded to the current text" in s, s
-    assert "before the batch is asked" in s, s
-
-
-def test_only_the_check_drops_a_batch_question_and_one_that_fails_drops_none():
-    # Round 1 of #1003, findings 6 and 9: the session never takes from the
-    # questions, so a check that fails twice leaves each one asked as it stands.
-    s = _sentence(_para("Fixes:"), "no longer contains")
-    assert "only as its check says" in s, s
-    assert "when the check fails, none is dropped" in s, s
-    assert "unchecked" not in s and "as the session reads it" not in s, s
-    assert "never takes from them" in _para("Fixes:")
-    # Asked all the same, its post saying it wasn't checked.
-    failed = _sentence(_para("Before each question round"), "If the read fails")
-    assert "ask the question round all the same" in failed and "wasn't checked" in failed, failed
-
-
-def test_fixes_drop_holds_for_an_ordinary_spec_and_one_under_its_safety_rules():
-    # One rule for both: the ordinary spec's one batch after the last round and
-    # the safety spec's batch before its next round both go through it.
-    s = _sentence(_para("Fixes:"), "no longer contains")
-    assert "every batch" in s, s
-    i = _sentences(_para("Fixes:")).index(s)
-    before = " ".join(_sentences(_para("Fixes:"))[:i])
-    assert "after the last round and before the spec is published" in before
-    assert "A spec under its safety rules gets its batch with each round that raises one" in before
-
-
-# --- the batch's post names each one dropped, so it is never asked again ------------------------
-
-
-def test_fixes_post_names_each_finding_the_batch_dropped():
-    s = _sentence(_para("Fixes:"), "Each question round is posted")
-    assert f"`{ID}` it asks" in s, s
-    assert "each finding it dropped, with why" in s, s
-
-
-def test_a_batch_left_with_no_question_is_posted_all_the_same():
-    s = _sentence(_para("Fixes:"), "no question left")
-    assert "posted all the same" in s and "dropped" in s, s
-
-
-def test_the_count_names_the_dropped_ones_so_a_carried_on_session_never_asks_them():
-    s = _sentence(_para("The count across sessions."), "The batch's post names")
-    assert "beside each question" in s and f"`{ID}` it asks" in s, s
-    assert "each one it dropped" in s, s
-    assert "so it shows no round a line doesn't name" in s, s
-    # #999's rule then counts a dropped one as named: never asked again.
-    carry = _sentence(_para("The count across sessions."), "no posted question round names")
-    assert "never asks again one a posted question round names" in carry, carry
-
-
-def test_a_finding_the_batch_dropped_was_never_asked_and_is_not_open():
-    # Round 1 of #1003, finding 10: a later session reads a dropped one as never
-    # asked, not as unanswered, so it holds no ticket...
-    carry = _sentence(_para("The count across sessions."), "no posted question round names")
-    assert "left open or unanswered it is an open finding" in carry, carry
-    assert "one the batch's post names as dropped was never asked and is not open" in carry, carry
-    # ...and **Open findings** says the same, beside the questions that are.
-    s = _sentence(_para("Open findings."), "batch question left open or unanswered")
-    assert "is an open finding too" in s, s
-    assert "one the batch's post names as dropped is not" in s, s
 
 
 def test_a_later_round_still_never_reports_a_waiting_finding_and_says_the_check_reads_it():
