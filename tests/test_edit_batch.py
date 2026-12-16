@@ -195,8 +195,11 @@ def test_add_to_an_existing_issue_steps_run_in_section_8_s_order():
 
 
 def test_add_to_an_existing_issue_saves_the_edit_after_the_one_read():
-    step = _add_to_an_existing_issue_step(3)
-    _in_order(step, "its round", "its batch", "the one read")
+    # Round 1, finding 15: the save comes after all three, so "saved before its
+    # round, its batch and the one read" fails.
+    s = _sentence(_add_to_an_existing_issue_step(3), "is saved after")
+    after = s.split("is saved after", 1)[1]
+    _in_order(after, "its round", "its batch", "the one read")
 
 
 # --- closing an open finding: its owner's question waits for the batch ----------
