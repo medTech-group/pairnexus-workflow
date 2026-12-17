@@ -8,6 +8,7 @@ import re
 
 from changelog_notes import since_0110
 from conftest import KIT
+from kit_text import _checker_last_read
 
 from workflow import vendor
 
@@ -79,6 +80,8 @@ def test_its_description_says_which_reads_use_it():
     desc = _frontmatter()["description"]
     for read in ("before each round", "end check", "last read", "breakdown check"):
         assert read in desc, read
+    # #971: the re-reads it once named are gone.
+    assert "the re-reads" not in desc, desc
 
 
 def test_it_names_the_four_reads():
@@ -89,7 +92,7 @@ def test_it_names_the_four_reads():
     # The scratch directory's `<read>` names the same reads, the last reads' own directories beside it.
     assert "`round`, `end`, `breakdown` or `reread`" in _section("Your inputs")
     # A last read reads only what changed, against the rest, and doesn't report the rest again.
-    last = _bullet("The reads", "The last read")
+    last = _checker_last_read()
     assert "only what changed since the read or round it follows, against all the rest" in last
     # What changed includes the fixes the session made after that read (answer 22's "Wrong if").
     assert "the fixes the session made after that read" in last

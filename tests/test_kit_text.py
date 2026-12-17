@@ -1085,3 +1085,63 @@ def test_the_changelog_notes_1022_under_unreleased_with_version_unchanged():
     assert "_spec_step_4" in note and "tests/kit_text.py" in note
     assert "(#1022)" in kit_text._between(kit_text._read("CHANGELOG.md"), "## Unreleased\n", "\n## ")
     assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
+
+
+# --- #971 round 1: planning-checker's last read and sections as written, read once ---
+
+CHECKER_READS_USERS = ("test_checker_reads", "test_planning_checker")
+
+
+def _cuts(rel: str, words: str) -> list[int]:
+    """The lines of a tests file where a call is given a string opening with `words`."""
+    return [
+        node.lineno
+        for node in ast.walk(ast.parse(kit_text._read(rel)))
+        if isinstance(node, ast.Call)
+        and any(isinstance(a, ast.Constant) and str(a.value).startswith(words) for a in node.args)
+    ]
+
+
+def test_the_checker_reads_tests_read_the_checker_with_the_shared_readers():
+    """The overview's "Reuse, not copies" (#971 round 1, findings 1, 2 and 12):
+    `planning-checker`'s last read is one name in kit_text.py, which both files
+    that read it import rather than cutting it themselves, and
+    tests/test_checker_reads.py cuts no section, bold lead, frontmatter or
+    changelog bullet by hand, nor repeats test_planning_checker.py's list of
+    the reads."""
+    import importlib
+
+    assert {"_checker_last_read", "_checker_section_text"} <= _defined("tests/kit_text.py")
+    for user in CHECKER_READS_USERS:
+        defined = _defined(f"tests/{user}.py")
+        assert "_checker_last_read" not in defined and "_last_read" not in defined, f"a copy in {user}.py"
+        assert importlib.import_module(user)._checker_last_read is kit_text._checker_last_read, user
+        cuts = _cuts(f"tests/{user}.py", "The last read")
+        assert not cuts, f"{user}.py cuts the last read itself on lines {cuts}"
+    defined = _defined("tests/test_checker_reads.py")
+    for copy in ("_description", "_conflicts"):
+        assert copy not in defined, f"{copy}: a copy in test_checker_reads.py"
+    src = kit_text._read("tests/test_checker_reads.py")
+    assert "_between(" not in src and not re.search(r"\.split\(", src), "test_checker_reads.py cuts a part by hand"
+    assert '_lead(entry("#971"), "Words read:")' in src
+    assert '_lead(_checker_section_text("Ask or fix"), "The three kinds.**")' in src
+    assert '"The breakdown check:", "The last read:"' not in src, "test_checker_reads.py repeats the reads' list"
+
+
+def test_checker_section_text_is_one_checker_section_as_written_which_checker_section_flattens():
+    raw = kit_text._checker_section_text("Ask or fix")
+    assert raw == kit_text._between(kit_text._read(kit_text.CHECKER), "\n## Ask or fix\n", "\n## ")
+    assert "\n**The three kinds.**" in raw and "\n## " not in raw
+    assert kit_text._checker_section("Ask or fix") == kit_text._flatten(raw)
+
+
+def test_checker_last_read_is_the_checker_s_last_read_bullet_flattened():
+    s = kit_text._checker_last_read()
+    assert s == kit_text._bullet(kit_text._checker_section("The reads"), "The last read:")
+    assert "\n" not in s and "It asks nothing" in s and "Before a round:" not in s, s
+
+
+def test_the_tests_page_lists_the_checker_last_read_and_section_text_readers():
+    helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
+    for name in ("_checker_section_text", "_checker_last_read"):
+        assert re.search(rf"^- `{name}`: in `kit_text\.py`, \S.*#971", helpers, re.M), name
