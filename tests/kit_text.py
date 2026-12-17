@@ -129,6 +129,20 @@ def _add_to_an_existing_issue() -> str:
     return _flatten(_between(_read(START), "\n**Add to an existing issue:**\n", "\n## "))
 
 
+def _quick_ticket_step_1() -> str:
+    """`start`'s Quick ticket path, step 1 (the draft, its end check, its batch
+    and its one re-read, up to **Publish it**'s question), flattened, asserting
+    the path has steps 1 and 2 (#969)."""
+    quick = _between(_read(START), "\n**Quick ticket** (flow §2", "\n**Find the cause first:**")
+    assert "\n1. " in quick and "\n2. " in quick, "the Quick ticket path has steps 1 and 2"
+    return _flatten(quick.split("\n1. ", 1)[1].split("\n2. ", 1)[0])
+
+
+def _sorting() -> str:
+    """`start` §5, Sorting new issues, up to §6, flattened (#969)."""
+    return _flatten(_between(_read(START), "\n## 5. Sorting new issues\n", "\n## 6."))
+
+
 def _in_order(text: str, *words: str) -> None:
     """Asserts each of `words` is in `text`, after the one before it, as an
     edit's steps are ordered (#966; shared by #1013 and #967)."""

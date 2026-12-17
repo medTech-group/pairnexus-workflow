@@ -221,7 +221,8 @@ def test_one_re_read_in_all_of_what_the_answers_and_change_it_changed():
     r = _part("One re-read")
     assert "one re-read in all" in r.lower()
     s = _sentence(r, "since the end check")
-    assert "**ask**" in s and "**Change it**" in s and "changed" in s and "fixes" in s
+    # #969: only the batch (its **ask** findings of the three kinds) is answered.
+    assert "batch" in s and "**Change it**" in s and "changed" in s and "fixes" in s
     # On the draft as it stands when Publish it is last shown.
     s = _sentence(r, "last shown")
     assert "draft as it stands" in s and "**Publish it**" in s
@@ -303,15 +304,17 @@ def test_ready_to_build_drafts_the_ticket_and_runs_its_check_before_its_own_opti
     ready = _flatten(_between(_sorting(), "**Ready to build**", "\n- **"))
     s2 = _sentence(ready, "**Publish it**")
     assert "check" in s2 and re.search(r"\bthe one\b|\bno second\b|\bnot again\b", s2)
-    # Its ask findings are asked once Ready to build is picked, never before the options.
-    assert "**ask**" in s2 and re.search(r"\bnow\b", s2)
+    # Its batch (#969: its ask findings of the three kinds) is asked once Ready to build is
+    # picked, never before the options.
+    assert "batch" in s2 and re.search(r"\bnow\b", s2)
     # Its one re-read runs as the Quick ticket's step 1 says, never before the draft is shown.
     assert "re-read" in s2 and "step 1" in s2
 
 
 def test_needs_more_information_asks_for_what_the_check_found():
     s = _sentence(_flatten(_sorting()), "among what the comment asks")
-    assert "**Needs more information**" in s and "**ask**" in s
+    # #969: the batch, its ask findings of the three kinds.
+    assert "**Needs more information**" in s and "batch" in s
     assert "`profile.md`" in s and "left out" in s
 
 
