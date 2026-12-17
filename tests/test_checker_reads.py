@@ -87,6 +87,14 @@ def test_each_last_read_s_directory_is_the_one_the_skills_fill():
 # --- its inputs (criterion 2) ----------------------------------------------------
 
 
+def test_a_last_read_is_told_what_changed_since_the_read_it_follows_and_the_fixes_after_it():
+    # Round 1, findings 6 and 9: a quick ticket's or a map decision's last read
+    # (`reread`) has no `since.md`, so the session tells it what changed.
+    s = _sentence(_inputs(), "for a last read, which read or round it follows")
+    assert "what changed since it" in s, s
+    assert "the fixes the session made after that read" in s, s
+
+
 def test_its_inputs_take_the_decided_for_you_lines_kept_elsewhere():
     s = _sentence(_inputs(), '"Decided for you" lines kept outside')
     for where in ("a planning pull request's body", '"Breakdown to publish" post', "an earlier edit's"):
@@ -200,7 +208,7 @@ def test_the_changelog_states_item_5_s_sum_on_each_path_and_the_wording_pass():
     from changelog_notes import entry
 
     words = _lead(entry("#971"), "Words read:")
-    for before, after in (("+1,738", "+2,052"), ("+3,175", "+3,489"), ("+1,774", "+1,774"), ("+337", "+337")):
+    for before, after in (("+1,738", "+2,065"), ("+3,175", "+3,502"), ("+1,774", "+1,774"), ("+337", "+337")):
         assert before in words and after in words
     assert "#1027" in words and "item 5" in words
     assert "needs-human" not in words
