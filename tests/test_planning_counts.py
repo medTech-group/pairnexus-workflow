@@ -9,40 +9,17 @@ posted by the session, not computed by a command (the spec's "Not tested")."""
 
 import re
 
-from changelog_notes import since_0110
+from changelog_notes import entry, released, since_0110
 from conftest import KIT
-from kit_text import _spec_step_4
+from kit_text import _between, _flatten, _in_order, _quick_ticket_step_1, _sentence, _spec_step_4
 
 START = KIT / "skills/start/SKILL.md"
 NEXT = KIT / "skills/next/SKILL.md"
 NAME = '"Planning counts"'
 
 
-def _flatten(text: str) -> str:
-    return " ".join(text.split())
-
-
-def _between(text: str, start: str, end: str) -> str:
-    assert start in text, f"has {start!r}"
-    return text.split(start, 1)[1].split(end, 1)[0]
-
-
 def _start() -> str:
     return START.read_text(encoding="utf-8")
-
-
-def _sentences(text: str, word: str) -> list[str]:
-    # Unlike tests/test_before_each_round.py's, this also splits at a ":" that
-    # starts a new sentence (before a capital, a bold name, a quote, a backtick
-    # or a bracket), since the counts' rules list their parts after colons.
-    return [s for s in re.split(r"(?<=[.;:])\s+(?=[A-Z*\"`(])", text) if word in s]
-
-
-def _sentence(text: str, word: str) -> str:
-    """The one sentence of `text` that names `word`."""
-    found = _sentences(text, word)
-    assert len(found) == 1, f"one sentence names {word!r}: {found}"
-    return found[0]
 
 
 def _block(text: str) -> str:
@@ -120,13 +97,32 @@ def test_it_counts_the_checks_before_each_round_and_how_many_changed_a_recommend
     assert "\"not checked\"" in s
 
 
-def test_it_counts_the_ask_and_fix_findings_of_the_end_check_the_re_reads_and_the_breakdown_check():
+def test_it_counts_the_ask_and_fix_findings_of_each_read_that_stays():
+    # Spec #956, "The reads" (answers 9 and 15): the end check, the breakdown
+    # check and the one read after the last round stay, and the end check's
+    # re-read only for a map decision that changes neither an ADR nor the glossary.
     s = _sub("ask")
-    for read in ("end check", "re-read", "breakdown check"):
+    assert "**ask**" in s and "**fix**" in s and "own line" in s
+    for read in ("end check", "breakdown check", "one read", "\"One read\"", "one re-read", "old-rule read"):
         assert read in s, read
-    assert "**ask**" in s and "**fix**" in s
-    # The breakdown check's own re-read is counted too, not folded away.
-    assert re.search(r"breakdown check'?s? (and|with) its re-read|breakdown re-read", s), s
+    # Each one read: a draft's or an edit's, a pull request's and a quick ticket's.
+    one = _between(s, "the one read", ")")
+    for whose in ("edit", "pull request", "quick ticket"):
+        assert whose in one, whose
+    # The end check's re-read only where it stays.
+    kept = _sentence(s, "end check's re-read")
+    assert "map decision" in kept and "neither an ADR nor the glossary" in kept
+    _in_order(kept, "map decision", "end check's re-read")
+    # The old-rule read's findings, against what the rounds had found.
+    assert "had found" in _sentence(s, "old-rule read")
+
+
+def test_it_counts_no_read_that_is_gone():
+    # The re-reads after the draft and the breakdown check's re-read are gone
+    # (#965, #966, #967, #968): no line counts them.
+    rule = _rule()
+    for gone in ("re-reads after the draft", "each one after the draft", "breakdown check and its re-read", "Breakdown re-read"):
+        assert gone not in rule, gone
 
 
 def test_it_counts_the_answers_replaced_after_the_end_check():
@@ -139,9 +135,28 @@ def test_it_counts_the_answers_replaced_after_the_end_check():
     assert "only the lines its own rounds posted" in _sentence(s, "later edit")
 
 
-def test_it_counts_the_questions_sent_after_the_draft():
-    s = _sub("after the draft")
-    assert "questions" in s and "**Fixes**" in s
+def test_it_counts_the_batchs_questions():
+    # "The questions sent after the draft" became the batch's (answer 12): every
+    # batch, an edit's included, whose questions are now its batch (#966).
+    s = _sub("batch")
+    assert "questions" in s
+    for whose in ("spec", "edit", "pull request", "breakdown", "quick ticket"):
+        assert whose in s, whose
+    assert "after the draft" not in s
+
+
+def test_it_counts_the_decided_for_you_lines_and_the_one_reads_findings_never_their_text():
+    # Answer 12: their number, never their text.
+    s = _sub("\"Decided for you\"")
+    _in_order(s, "spec's", "tickets'")
+    assert "apart" in s
+    for whose in ("quick ticket", "pull request", "map decision"):
+        assert whose in s, whose
+    # A later edit's comment counts only the lines it added, never the
+    # spec's again, as with the answers replaced.
+    assert "only the lines it added" in _sentence(s, "later edit")
+    intro = _sentence(_rule(), "as a number")
+    assert "never the text" in intro
 
 
 def test_it_counts_each_planning_rounds_findings_by_reviewer():
@@ -163,13 +178,59 @@ def test_counts_come_from_the_posts_and_an_unknown_count_is_never_guessed():
     # issue or the map, not the spec's issue.
     for place in ("item's issue", "Destination item", "decision ticket", "spec's issue"):
         assert place in s, place
-    for head in ('"End check"', '"Re-read"', '"Breakdown check"', '"Breakdown re-read"'):
-        assert head in s, head
-    # What no post says is counted as it ran: §8's re-reads post no headed comment.
+    # The batch is a round post (`review-panel` §8, **Fixes**).
+    assert "the batch's among them" in s
+    # What no post says is counted as it ran: a draft's or an edit's one read
+    # posts only its record, its findings listed in the handover.
     s = _sentence(rule, "as you ran it")
-    assert "re-reads after the draft" in s and "planning rounds" in s
+    assert "one read" in s and "planning rounds" in s and "only its record" in s
     s = _sentence(rule, "\"not known\"")
     assert "never a guess" in s
+
+
+# Every post the kit heads (`headed "…"`) outside this rule is either a read's
+# post, which the counts read, or one of these, which holds no read's findings.
+NOT_A_READ = {
+    "Planning counts": "the counts' own comment",
+    "Planning counts so far": "what a session counted that no post says, added up into the counts",
+    "Open findings": "what the reads and rounds left open, counted where they were found",
+    "Breakdown to publish": "the breakdown as it will be published, after its check's own post",
+    "Decided for you": "a list in `planning-checker`'s report, never posted on its own",
+    "Safety rules this touches": "a list in `planning-checker`'s report, never posted on its own",
+}
+
+
+def _headed() -> set[str]:
+    """Every name the kit's flow, skills and agents head a post or list with,
+    outside the counts' own rule."""
+    names = set()
+    for f in [KIT / "docs/flow.md", *sorted((KIT / "skills").glob("*/SKILL.md")), *sorted((KIT / "agents").glob("*.md"))]:
+        text = f.read_text(encoding="utf-8")
+        if f == START:
+            text = text.replace(_rule_raw(), "")
+        names |= set(re.findall(r"headed (?:exactly )?\"([^\"]+)\"", text))
+    return names
+
+
+def _counted() -> set[str]:
+    s = _sentence(_rule(), "posts on GitHub")
+    return set(re.findall(r"\"([^\"]+)\"", _between(s, "the posts headed", ", and the confirmed")))
+
+
+def test_the_posts_it_counts_are_every_read_post_the_kit_makes():
+    # A post the kit no longer makes is never counted, and a read's new post
+    # (a pull request's "One read", #968) is never missed.
+    headed = _headed()
+    assert set(NOT_A_READ) <= headed, f"no longer headed anywhere: {set(NOT_A_READ) - headed}"
+    counted = _counted()
+    assert counted - headed == set(), f"counted, but no post is headed so: {counted - headed}"
+    assert headed - set(NOT_A_READ) - counted == set(), f"a read's post not counted: {headed - set(NOT_A_READ) - counted}"
+
+
+def test_the_posts_check_catches_a_gone_post_and_a_missing_one():
+    headed = {"End check", "One read"} | set(NOT_A_READ)
+    assert {"End check", "Breakdown re-read"} - headed == {"Breakdown re-read"}
+    assert headed - set(NOT_A_READ) - {"End check"} == {"One read"}
 
 
 # --- where and when it is posted ------------------------------------------------
@@ -181,7 +242,7 @@ def test_a_spec_posts_it_on_its_issue_once_its_tickets_are_published():
     assert "tickets are published" in s
     # After the session's ADR or glossary pull request's planning review
     # (flow §2 step 7), which comes after the tickets, so its rounds count.
-    first = _sentences(s, "tickets are published")[0]
+    first = _sentence(s, "tickets are published")
     assert "pull request" in first and "planning review" in first
     # A session with no such pull request still has its moment.
     assert "if it has one" in first
@@ -256,12 +317,20 @@ def test_a_later_edit_to_a_published_spec_adds_its_own():
     # Only when the spec owes none, so an edit's comment never stands in for
     # the spec's own (the carry-on row looks for a "Planning counts" comment).
     assert "made when the spec owes no \"Planning counts\" of its own" in s
+    # What it counts: its round, its batch and its one read (#966), no re-reads.
+    counts = _sentence(s, "counting that edit's")
+    for part in ("batch", "one read", "planning round"):
+        assert part in counts, part
+    assert "re-read" not in counts
 
 
 def test_a_quick_ticket_posts_it_on_the_ticket():
     s = _sub("a quick ticket", _where_raw())
     assert "on the ticket" in s and "published" in s
     assert "end check" in s and "re-read" in s
+    # Its end check's three kinds are its batch (#969), counted with the rest.
+    _in_order(s, "end check", "batch", "one re-read")
+    assert "batch" in _quick_ticket_step_1()
     # Each of the guided start's routes to a quick ticket ends there.
     assert "**File the fix as a ticket and build it**" in s and "**Ready to build**" in s
 
@@ -365,3 +434,9 @@ def test_the_changelog_has_a_note_and_version_is_untouched():
     end = log.index("\n## ", start + 1)
     released = log[end + 4:].split("\n", 1)[0].strip()
     assert (KIT / "VERSION").read_text().strip() == released
+
+
+def test_the_changelog_notes_970_under_unreleased_with_version_unchanged():
+    note = _flatten(entry("#970"))
+    assert "Words read:" in note and "tests/test_planning_counts.py" in note
+    assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
