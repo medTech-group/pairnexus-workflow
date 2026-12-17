@@ -31,6 +31,17 @@ def _defined(rel: str) -> set[str]:
     return names
 
 
+def _functions(rel: str) -> dict[str, str]:
+    """The top-level functions of the tests file `rel`, each name with its
+    source (#1028)."""
+    source = kit_text._read(rel)
+    return {
+        node.name: ast.get_source_segment(source, node)
+        for node in ast.parse(source).body
+        if isinstance(node, ast.FunctionDef)
+    }
+
+
 def _calls_given(rel: str, words: str, funcs: tuple[str, ...] = ()) -> list[int]:
     """The lines of the tests file `rel` where a call is given a string holding
     `words`, by position or keyword: only calls to `funcs` (a function's name,
@@ -1158,22 +1169,31 @@ def test_one_call_scanner_in_this_file():
     """The overview's "Reuse, not copies" (#1028, round 2 of #1026, finding 3):
     one scanner finds the calls given a string, for #930's, #1017's and the
     checker-reads tests, none walking a file's calls inline."""
-    source = kit_text._read("tests/test_kit_text.py")
-    tree = ast.parse(source)
+    functions = _functions("tests/test_kit_text.py")
     call = "ast." + "Call"  # split, so this test's own source doesn't hold it
-    walkers = [
-        node.name
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef) and call in ast.get_source_segment(source, node)
-    ]
+    walkers = [name for name, source in functions.items() if call in source]
     assert walkers == ["_calls_given"], walkers
     for test in (
         "test_the_known_defects_test_reads_its_items_with_the_shared_lead",
         "test_the_step_3_carrying_on_reader_is_shared_with_no_copy",
         "test_the_checker_reads_tests_read_the_last_read_and_ask_or_fix_with_the_shared_readers",
     ):
-        (node,) = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == test]
-        assert "_calls_given(" in ast.get_source_segment(source, node), test
+        assert "_calls_given(" in functions[test], test
+
+
+def test_functions_gives_a_tests_file_s_top_level_functions_with_their_source(monkeypatch):
+    src = (
+        "def a():\n"
+        "    return f(1)\n"
+        "\n\n"
+        "class B:\n"
+        "    def c(self):\n"
+        "        pass\n"
+        "\n\n"
+        "x = 1\n"
+    )
+    monkeypatch.setattr(kit_text, "_read", lambda rel: src)
+    assert _functions("x.py") == {"a": "def a():\n    return f(1)"}
 
 
 def test_calls_given_finds_a_call_given_the_words_by_position_or_keyword(monkeypatch):
