@@ -205,3 +205,16 @@ def test_the_changelog_has_a_note_with_the_words_read():
     assert "`planning-checker`" in e and "tests/test_checker_reads.py" in e
     assert "Words read:" in e and "answer 16" in e
     assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
+
+
+def test_the_changelog_states_item_5_s_sum_on_each_path_and_the_wording_pass():
+    # Criterion 6, at the owner's choice ("Merge and file a pass"): the sum of
+    # item 5's stated changes on each path, before this ticket and with it, the
+    # ceilings raised by it with the reason, and the pass filed as #1027.
+    from changelog_notes import entry
+
+    words = entry("#971").split("- **Words read:**", 1)[1].split("\n- ", 1)[0]
+    for before, after in (("+1,738", "+2,052"), ("+3,175", "+3,489"), ("+1,774", "+1,774"), ("+337", "+337")):
+        assert before in words and after in words
+    assert "#1027" in words and "item 5" in words
+    assert "needs-human" not in words
