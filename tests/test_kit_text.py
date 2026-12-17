@@ -31,6 +31,24 @@ def _defined(rel: str) -> set[str]:
     return names
 
 
+def _calls_given(rel: str, words: str, funcs: tuple[str, ...] = ()) -> list[int]:
+    """The lines of the tests file `rel` where a call is given a string holding
+    `words`, by position or keyword: only calls to `funcs` (a function's name,
+    or a method's, as `split`), when given. The one call scanner (#1028), for
+    the tests that no file reads a part by hand."""
+    found = []
+    for node in ast.walk(ast.parse(kit_text._read(rel))):
+        if not isinstance(node, ast.Call):
+            continue
+        name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+        if funcs and name not in funcs:
+            continue
+        given = [*node.args, *(k.value for k in node.keywords)]
+        if any(isinstance(a, ast.Constant) and isinstance(a.value, str) and words in a.value for a in given):
+            found.append(node.lineno)
+    return found
+
+
 # --- the module: one home, the kit's path from conftest ----------------------
 
 
@@ -222,14 +240,7 @@ def test_the_known_defects_test_reads_its_items_with_the_shared_lead():
     for name in HELPERS:
         assert name not in defined, f"{name}: a copy in test_known_defects.py"
     assert test_known_defects._lead is kit_text._lead
-    tree = ast.parse((KIT / "tests/test_known_defects.py").read_text(encoding="utf-8"))
-    cuts = [
-        node.lineno
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and getattr(node.func, "id", None) == "_between"
-        and any(isinstance(a, ast.Constant) and isinstance(a.value, str) and "- **" in a.value for a in node.args)
-    ]
+    cuts = _calls_given("tests/test_known_defects.py", "- **", funcs=("_between",))
     assert not cuts, f"list items cut by hand on lines {cuts}"
 
 
@@ -1003,12 +1014,7 @@ def test_the_step_3_carrying_on_reader_is_shared_with_no_copy():
         assert "_step_3_carrying_on" not in defined, f"a copy in {user}.py"
         assert "_carrying_on" not in defined, f"_carrying_on: a copy in {user}.py"
         assert importlib.import_module(user)._step_3_carrying_on is kit_text._step_3_carrying_on, user
-        cuts = [
-            node.lineno
-            for node in ast.walk(ast.parse(kit_text._read(f"tests/{user}.py")))
-            if isinstance(node, ast.Call)
-            and any(isinstance(a, ast.Constant) and a.value == "A session that carries on" for a in node.args)
-        ]
+        cuts = _calls_given(f"tests/{user}.py", "A session that carries on")
         assert not cuts, f"{user}.py cuts the bullet itself on lines {cuts}"
 
 
@@ -1084,4 +1090,159 @@ def test_the_changelog_notes_1022_under_unreleased_with_version_unchanged():
     note = entry("#1022")
     assert "_spec_step_4" in note and "tests/kit_text.py" in note
     assert "(#1022)" in kit_text._between(kit_text._read("CHANGELOG.md"), "## Unreleased\n", "\n## ")
+    assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
+
+
+# --- #1028: planning-checker's last read and its sections as written, read once ---
+
+CHECKER_READS_USERS = ("test_checker_reads", "test_planning_checker")
+
+
+def test_checker_section_text_is_one_checker_section_as_written_which_checker_section_flattens():
+    raw = kit_text._checker_section_text("Ask or fix")
+    assert raw == kit_text._between(kit_text._read(kit_text.CHECKER), "\n## Ask or fix\n", "\n## ")
+    assert "\n**The three kinds.**" in raw and "\n## " not in raw
+    assert kit_text._checker_section("Ask or fix") == kit_text._flatten(raw)
+
+
+def test_checker_section_text_asserts_its_heading_is_there():
+    with pytest.raises(AssertionError):
+        kit_text._checker_section_text("No such section")
+
+
+def test_checker_lead_reads_a_bullet_in_the_middle_up_to_the_next_bullet():
+    end = kit_text._checker_lead("The reads", "The end check:")
+    assert end.startswith("** all the answers together"), end[:40]
+    assert "\n" not in end and "The breakdown check:" not in end and "- **" not in end, end[-80:]
+    # It ends at the bullet's own last sentence, where the next bullet opens.
+    assert end.endswith("as well as any finding below."), end[-80:]
+    flat = kit_text._checker_section("The reads")
+    assert flat.split(end, 1)[1].startswith(" - **The breakdown check:**")
+
+
+def test_checker_last_read_ends_at_the_last_bullet_s_own_last_sentence():
+    """Round 2 of #1026, finding 5: the last bullet has no bullet after it, so
+    a cut at the next bullet ran on into "There is no other re-read."."""
+    last = kit_text._checker_last_read()
+    assert last == kit_text._checker_lead("The reads", "The last read:")
+    assert last.startswith("** the one read after a spec's or an edit's last round"), last[:60]
+    assert "There is no other re-read" not in last, last[-120:]
+    assert "\n" not in last and last.endswith("with its inputs and its rules."), last[-80:]
+    # The section's closing paragraph comes after it, and is all that does.
+    after = kit_text._checker_section("The reads").split(last, 1)[1]
+    assert after == " There is no other re-read.", after
+
+
+def test_checker_last_read_stops_at_the_list_s_end_on_a_bullet_of_more_lines(monkeypatch):
+    text = (
+        "## The reads\n\n- **Before a round:** one.\n- **The last read:** two,\n"
+        "  still two.\n\n  And two's own paragraph.\n\nAfter the list.\n\n## Next\n"
+    )
+    monkeypatch.setattr(kit_text, "_read", lambda rel: "\n" + text)
+    assert kit_text._checker_last_read() == "** two, still two. And two's own paragraph."
+    assert kit_text._checker_lead("The reads", "Before a round:") == "** one."
+
+
+def test_checker_lead_reads_a_bold_led_paragraph_with_its_list():
+    kinds = kit_text._checker_lead("Ask or fix", "The three kinds.**")
+    assert kinds.startswith("At the reads that mark them"), kinds[:40]
+    assert "1. it would change the owner's own words" in kinds and "mark it the third." in kinds
+    assert "In the breakdown check" not in kinds
+
+
+def test_checker_before_a_round_reads_through_checker_lead():
+    assert kit_text._checker_before_a_round() == kit_text._checker_lead("The reads", "Before a round:")
+
+
+def test_one_call_scanner_in_this_file():
+    """The overview's "Reuse, not copies" (#1028, round 2 of #1026, finding 3):
+    one scanner finds the calls given a string, for #930's, #1017's and the
+    checker-reads tests, none walking a file's calls inline."""
+    source = kit_text._read("tests/test_kit_text.py")
+    tree = ast.parse(source)
+    call = "ast." + "Call"  # split, so this test's own source doesn't hold it
+    walkers = [
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and call in ast.get_source_segment(source, node)
+    ]
+    assert walkers == ["_calls_given"], walkers
+    for test in (
+        "test_the_known_defects_test_reads_its_items_with_the_shared_lead",
+        "test_the_step_3_carrying_on_reader_is_shared_with_no_copy",
+        "test_the_checker_reads_tests_read_the_last_read_and_ask_or_fix_with_the_shared_readers",
+    ):
+        (node,) = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == test]
+        assert "_calls_given(" in ast.get_source_segment(source, node), test
+
+
+def test_calls_given_finds_a_call_given_the_words_by_position_or_keyword(monkeypatch):
+    src = (
+        'a = f(x, "The last read:")\n'
+        'b = g(lead="the The last read")\n'
+        'c = text.split("The last read")\n'
+        'd = h("other")\n'
+        'e = ["The last read"]\n'
+    )
+    monkeypatch.setattr(kit_text, "_read", lambda rel: src)
+    assert _calls_given("x.py", "The last read") == [1, 2, 3]
+    assert _calls_given("x.py", "The last read", funcs=("split", "g")) == [2, 3]
+    assert _calls_given("x.py", "other", funcs=("f",)) == []
+
+
+def test_the_checker_reads_tests_read_the_last_read_and_ask_or_fix_with_the_shared_readers():
+    """The overview's "Reuse, not copies" (#1028, split out of #971's pull
+    request #1026): `planning-checker`'s last read, its sections as written
+    and their bold-led parts are read by kit_text.py's readers, which both
+    files that read the checker import, keeping no reader and no cut of their
+    own."""
+    import importlib
+
+    assert {"_checker_section_text", "_checker_lead", "_checker_last_read"} <= _defined("tests/kit_text.py")
+    for user in CHECKER_READS_USERS:
+        rel = f"tests/{user}.py"
+        defined = _defined(rel)
+        for copy in (
+            "_checker_last_read", "_last_read", "_checker_section_text", "_checker_lead", "_checker_section",
+            "_raw_section", "_section", "_bullet", "_flatten", "CHECKER",
+        ):
+            assert copy not in defined, f"{copy}: a copy in {user}.py"
+        module = importlib.import_module(user)
+        assert module._checker_last_read is kit_text._checker_last_read, user
+        assert module._checker_lead is kit_text._checker_lead, user
+        # The last read is read only through its reader.
+        cuts = _calls_given(rel, "The last read")
+        assert not cuts, f"{user}.py reads the last read itself on lines {cuts}"
+        # **Ask or fix** is cut by no split, `_between` or `_bullet` of its own.
+        for words in ("ask**", "fix**", "On a quick ticket", "In the breakdown check", "The three kinds"):
+            cuts = _calls_given(rel, words, funcs=("split", "_between", "_bullet"))
+            assert not cuts, f"{user}.py cuts Ask or fix at {words!r} on lines {cuts}"
+
+
+def test_the_tests_page_lists_the_checker_readers_and_where_the_last_read_stops():
+    helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
+    lines = {}
+    for name in ("_checker_section_text", "_checker_lead", "_checker_last_read"):
+        line = re.search(rf"^- `{name}`: in `kit_text\.py`, \S.*#1028\)\.$", helpers, re.M)
+        assert line, f"the page lists {name}"
+        lines[name] = line[0]
+    assert "as written" in lines["_checker_section_text"] and "`_checker_section` flattens" in lines["_checker_section_text"]
+    last = lines["_checker_last_read"]
+    for words in ("**The last read:**", "its own last line", '"There is no other re-read."', "flattened"):
+        assert words in last, words
+    for user in CHECKER_READS_USERS:
+        assert f"`{user}.py`" in last, user
+    lead = lines["_checker_lead"]
+    for words in ("as `_lead` reads it", "the next line at its indent or less", "flattened"):
+        assert words in lead, words
+    # `_bullet` says where it stops on a list's last bullet, which `_checker_lead` is for.
+    bullet = re.search(r"^- `_bullet`: in `kit_text\.py`, .*$", helpers, re.M)[0]
+    assert "last bullet" in bullet and "`_checker_lead`" in bullet, bullet
+
+
+def test_the_changelog_notes_1028_under_unreleased_with_version_unchanged():
+    note = entry("#1028")
+    for name in ("_checker_last_read", "_checker_section_text", "_checker_lead", "tests/kit_text.py", "#1026"):
+        assert name in note, name
+    assert "(#1028)" in kit_text._between(kit_text._read("CHANGELOG.md"), "## Unreleased\n", "\n## ")
     assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
