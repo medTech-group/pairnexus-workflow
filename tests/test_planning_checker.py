@@ -77,24 +77,28 @@ def test_it_is_a_named_read_only_agent():
 
 def test_its_description_says_which_reads_use_it():
     desc = _frontmatter()["description"]
-    for read in ("before each round", "end check", "re-read", "breakdown check"):
+    for read in ("before each round", "end check", "last read", "breakdown check"):
         assert read in desc, read
+    # #971: the re-reads it once named are gone.
+    assert "the re-reads" not in desc, desc
 
 
 def test_it_names_the_four_reads():
     bullets = re.findall(r"^- \*\*([^*]+)\*\*", _raw_section("The reads"), re.M)
-    assert bullets == ["Before a round:", "The end check:", "A re-read:", "The breakdown check:"]
-    # The scratch directory's `<read>` names the same four.
-    assert "`round`, `end`, `reread` or `breakdown`" in _section("Your inputs")
-    # A re-read reads only what changed, against the rest, and doesn't report the rest again.
-    reread = _bullet("The reads", "A re-read")
-    assert "only what changed since the read it follows, against all the rest" in reread
+    # #971 (spec #956, answer 15): the re-reads go but a quick ticket's and a map
+    # decision's, which are last reads, as a spec's, an edit's and a pull request's one read is.
+    assert bullets == ["Before a round:", "The end check:", "The breakdown check:", "The last read:"]
+    # The scratch directory's `<read>` names the same reads, the last reads' own directories beside it.
+    assert "`round`, `end`, `breakdown` or `reread`" in _section("Your inputs")
+    # A last read reads only what changed, against the rest, and doesn't report the rest again.
+    last = _bullet("The reads", "The last read")
+    assert "only what changed since the read or round it follows, against all the rest" in last
     # What changed includes the fixes the session made after that read (answer 22's "Wrong if").
-    assert "the fixes the session made after that read" in reread
-    assert "Report only findings that involve what changed" in reread
+    assert "the fixes the session made after that read" in last
+    assert "Report only findings that involve what changed" in last
     # #967: the breakdown check has no re-read; a quick ticket's re-read reads as its check does.
-    assert "the breakdown check's round" not in reread
-    assert "A re-read of a quick ticket reads as that read does" in reread
+    assert "the breakdown check's round" not in last
+    assert "A re-read of a quick ticket reads as that read does" in last
     # A quick ticket's end check reads the draft against the item's issue (spec #436, "Quick tickets").
     end = _bullet("The reads", "The end check")
     assert "quick ticket" in end and "against the item's issue" in end and "Decided for you" in end
@@ -214,10 +218,12 @@ def test_a_quick_tickets_reread_gets_the_persons_replies_word_for_word():
         assert part in quick, part
 
 
-def test_a_reread_after_the_draft_follows_the_round_that_sent_its_questions():
+def test_a_last_read_is_told_which_read_or_round_it_follows():
+    # #971: no re-read follows a round of questions sent after the draft any more
+    # (spec #956); a last read follows a planning round or an end check.
     inputs = _section("Your inputs")
-    assert "A re-read after the draft follows the planning review's round or the edit after publishing" in inputs
-    assert "its fixes are the ones listed in that round's post" in inputs
+    assert "A re-read after the draft" not in inputs
+    assert "for a last read, which read or round it follows" in inputs
 
 
 def test_in_the_breakdown_check_only_wording_is_a_fix():
@@ -231,7 +237,7 @@ def test_in_the_breakdown_check_only_wording_is_a_fix():
 def test_an_ask_after_a_last_read_is_left_open_not_asked():
     # Spec #436: "A last read's findings ... are never asked: ... its ask findings are what's left."
     ask = _mark("ask")
-    assert re.search(r"nothing is asked after the read \(a last re-read\), keeps it as left open", ask), ask
+    assert re.search(r"nothing is asked after the read \(a last read\), keeps it as left open", ask), ask
     # #967: the breakdown check's re-read, once the exception, is gone.
     assert "breakdown check's re-read" not in ask
 
