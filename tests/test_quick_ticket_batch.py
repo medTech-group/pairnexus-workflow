@@ -152,6 +152,16 @@ def test_the_changelog_notes_969_under_unreleased_with_version_unchanged():
     assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
 
 
+def test_the_changelog_note_gives_a_true_reason_planning_checker_is_unchanged():
+    # Round 1 of #969, finding 2: `planning-checker` names the quick ticket's re-read
+    # (its inputs, how it reads), so the note doesn't say it names none.
+    checker = _flatten(_read("agents/planning-checker.md"))
+    assert "A re-read of a quick ticket reads as that read does" in checker
+    s = _sentence(_flatten(entry("#969")), "unchanged here")
+    assert "name neither the quick ticket's re-read" not in s, s
+    assert "`planning-checker`" in s and "re-read" in s and "hold as they are" in s, s
+
+
 def test_the_tests_page_lists_the_quick_ticket_readers():
     page = _read("docs/architecture/tests.md")
     for name, words in (("_quick_ticket_step_1", "Quick ticket path, step 1"), ("_sorting", "§5, Sorting new issues")):
