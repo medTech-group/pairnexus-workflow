@@ -8,9 +8,7 @@ from kit_text import (
     PANEL,
     START,
     _bullet,
-    _checker_last_read,
     _checker_section,
-    _checker_section_text,
     _flatten,
     _in_order,
     _lead,
@@ -43,7 +41,7 @@ def test_there_is_no_other_re_read():
 
 
 def test_the_last_read_is_a_spec_s_an_edit_s_a_pull_request_s_a_quick_ticket_s_and_the_kept_map_re_read():
-    s = _sentence(_checker_last_read(), "the one read after")
+    s = _sentence(_bullet(_reads(), "The last read:"), "the one read after")
     for read in ("a spec's or an edit's last round", "a pull request's one read", "a quick ticket's one re-read"):
         assert read in s, read
     # Answer 15: the end check's re-read stays only for a map decision with no planning round.
@@ -53,7 +51,7 @@ def test_the_last_read_is_a_spec_s_an_edit_s_a_pull_request_s_a_quick_ticket_s_a
 
 def test_the_last_read_says_what_changed_after_a_round_or_an_end_check_and_asks_nothing():
     # That it reads only what changed is test_planning_checker.py's `test_it_names_the_four_reads`.
-    last = _checker_last_read()
+    last = _bullet(_reads(), "The last read:")
     after_round = _sentence(last, "after a planning round")
     for part in ("fixes", 'the new "Decided for you" lines', "what the batch's answers changed"):
         assert part in after_round, part
@@ -123,25 +121,30 @@ def test_one_tag_name_the_owner_s_own_words_on_a_quick_ticket_too():
 # --- its marks of the three kinds (criterion 3) -----------------------------------
 
 
-def _three_kinds() -> str:
-    return _flatten(_lead(_checker_section_text("Ask or fix"), "The three kinds.**"))
+def _three_kinds_sentence(words: str) -> str:
+    """The one sentence of **Ask or fix** with `words`, asserting it is in
+    **The three kinds.**, the section's last paragraph."""
+    marks = _marks()
+    s = _sentence(marks, words)
+    _in_order(marks, "**The three kinds.**", s)
+    return s
 
 
 def test_it_marks_the_three_kinds_at_the_reads_that_mark_them():
-    k = _three_kinds()
-    where = _sentence(k, "At the reads that mark them")
+    where = _three_kinds_sentence("At the reads that mark them")
     for read in ("the check before a round once a draft exists", "a quick ticket's end check", "the breakdown check"):
         assert read in where, read
     assert "each **ask** finding" in where and "the session's to decide" in where, where
-    assert "would change the owner's own words" in k and "never only an accepted recommendation" in k
-    assert "touches one of the project's safety rules" in k
-    assert "no basis for a recommendation" in k
-    assert "When you can't tell" in k and "the third" in _sentence(k, "When you can't tell")
+    # The kinds are the list closing the same sentence.
+    assert "would change the owner's own words" in where and "never only an accepted recommendation" in where
+    assert "touches one of the project's safety rules" in where
+    assert "no basis for a recommendation" in where
+    assert "the third" in _three_kinds_sentence("When you can't tell whether it is one of them")
 
 
 def test_the_second_kind_points_to_the_safety_rules_where_they_are():
     # Round 1, findings 7 and 10: the safety rules' section comes before **Ask or fix**.
-    s = _sentence(_three_kinds(), "touches one of the project's safety rules")
+    s = _three_kinds_sentence("touches one of the project's safety rules")
     assert "the project's safety rules (above)" in s and "(below)" not in s, s
     _in_order(_read(CHECKER), "\n## The project's safety rules\n", "\n## Ask or fix\n")
 
