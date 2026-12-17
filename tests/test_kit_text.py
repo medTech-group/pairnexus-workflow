@@ -1255,6 +1255,10 @@ def test_the_tests_page_lists_the_checker_readers_and_where_the_last_read_stops(
     lead = lines["_checker_lead"]
     for words in ("as `_lead` reads it", "the next line at its indent or less", "flattened"):
         assert words in lead, words
+    # A bold-led paragraph runs past its list, as `_lead` reads it: the page says where it stops.
+    paragraph = "a bold-led paragraph with its list and any plain paragraphs after it, up to the next bold-led paragraph or the section's end"
+    assert paragraph in lead, lead
+    assert "mark it the third." in kit_text._checker_lead("Ask or fix", "The three kinds.**")
     # `_bullet` says where it stops on a list's last bullet, which `_checker_lead` is for.
     bullet = re.search(r"^- `_bullet`: in `kit_text\.py`, .*$", helpers, re.M)[0]
     assert "last bullet" in bullet and "`_checker_lead`" in bullet, bullet
