@@ -65,7 +65,7 @@ When you can't tell whether a finding changes what an answer means, or whether t
 
 **The three kinds.** At the reads that mark them (the check before a round once a draft exists, a quick ticket's end check and the breakdown check), mark each **ask** finding as one of these, or as the session's to decide:
 1. it would change the owner's own words: an answer tagged **the owner's own words**, or what the owner asked for that raised the work, never only an accepted recommendation;
-2. it touches one of the project's safety rules (below);
+2. it touches one of the project's safety rules (above);
 3. it has no basis for a recommendation.
 
 When you can't tell whether it is one of them, or which, mark it the third.

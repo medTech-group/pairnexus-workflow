@@ -139,6 +139,13 @@ def test_it_marks_the_three_kinds_at_the_reads_that_mark_them():
     assert "When you can't tell" in k and "the third" in _sentence(k, "When you can't tell")
 
 
+def test_the_second_kind_points_to_the_safety_rules_where_they_are():
+    # Round 1, findings 7 and 10: the safety rules' section comes before **Ask or fix**.
+    s = _sentence(_three_kinds(), "touches one of the project's safety rules")
+    assert "the project's safety rules (above)" in s and "(below)" not in s, s
+    _in_order(_read(CHECKER), "\n## The project's safety rules\n", "\n## Ask or fix\n")
+
+
 def test_its_report_carries_each_ask_finding_s_kind():
     report = _checker_section("How to report")
     s = _sentence(report, "**Mark:**")
