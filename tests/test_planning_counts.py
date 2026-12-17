@@ -152,6 +152,9 @@ def test_it_counts_the_decided_for_you_lines_and_the_one_reads_findings_never_th
     assert "apart" in s
     for whose in ("quick ticket", "pull request", "map decision"):
         assert whose in s, whose
+    # A later edit's comment counts only the lines it added, never the
+    # spec's again, as with the answers replaced.
+    assert "only the lines it added" in _sentence(s, "later edit")
     intro = _sentence(_rule(), "as a number")
     assert "never the text" in intro
 
