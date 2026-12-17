@@ -219,3 +219,15 @@ def test_the_changelog_states_item_5_s_sum_on_each_path_and_the_wording_pass():
         assert before in words and after in words
     assert "#1027" in words and "item 5" in words
     assert "needs-human" not in words
+
+
+def test_the_changelog_says_which_repeats_it_leaves_to_the_wording_pass():
+    # Round 1, finding 11: the repeats are sentences found twice or more,
+    # within one file or across the files, not only across two of them.
+    from changelog_notes import entry
+
+    s = _sentence(_lead(entry("#971"), "Words read:"), "the exact repeats found")
+    assert "twice or more" in s and "within a file or across them" in s, s
+    for name in ("`docs/flow.md`", "`start`", "`review-panel`", "`planning-checker`", "`correctness-reviewer`"):
+        assert name in s, name
+    assert "in two of the files" not in s, s
