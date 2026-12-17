@@ -86,6 +86,24 @@ def test_the_one_re_read_is_its_one_last_read_and_asks_nothing():
     assert "never asked" in _sentence(r, "**fix**")
 
 
+def test_the_last_read_reads_the_decisions_taken_of_the_other_ask_findings():
+    # Round 1 of #969, finding 1: a decision taken of an ask finding outside the batch is
+    # one no read has seen, so the last read reads it (spec #956, "The reads": "the new
+    # 'Decided for you' lines").
+    s = _sentence(_last_read(), "since the end check")
+    assert re.search(r"\bdecisions you made of its other \*\*ask\*\* findings\b", s), s
+
+
+def test_the_last_read_runs_on_a_decision_taken_of_an_ask_finding_but_not_on_the_check_s_own_list():
+    s = _sentence(_last_read(), "**Publish it** on a draft")
+    # What still calls for no read: only the check's own list written into the section,
+    # which the end check has read.
+    assert re.search(r"\bbeyond writing the check's own list into `## Decided for you`", s), s
+    # What now calls for it: anything else written there, a decision taken of an ask
+    # finding among it, is a change the read is run for.
+    assert "beyond writing its `## Decided for you`" not in s, s
+
+
 # --- §5 Sorting new issues follows the same rule ----------------------------------------
 
 
