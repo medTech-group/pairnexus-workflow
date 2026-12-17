@@ -9,6 +9,7 @@ from kit_text import (
     CHECKER,
     PANEL,
     START,
+    _between,
     _bullet,
     _checker_section,
     _flatten,
@@ -46,7 +47,7 @@ def _description() -> str:
 
 
 def test_its_reads_are_the_check_before_a_round_the_end_check_the_breakdown_check_and_the_last_read():
-    raw = _read(CHECKER).split("\n## The reads\n", 1)[1].split("\n## ", 1)[0]
+    raw = _between(_read(CHECKER), "\n## The reads\n", "\n## ")
     leads = re.findall(r"^- \*\*([^*]+)\*\*", raw, re.M)
     assert leads == ["Before a round:", "The end check:", "The breakdown check:", "The last read:"], leads
     assert "There is no other re-read" in _reads()
