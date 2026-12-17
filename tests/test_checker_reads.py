@@ -7,7 +7,8 @@ from kit_text import (
     CHECKER,
     PANEL,
     START,
-    _bullet,
+    _checker_last_read,
+    _checker_lead,
     _checker_section,
     _flatten,
     _in_order,
@@ -41,7 +42,7 @@ def test_there_is_no_other_re_read():
 
 
 def test_the_last_read_is_a_spec_s_an_edit_s_a_pull_request_s_a_quick_ticket_s_and_the_kept_map_re_read():
-    s = _sentence(_bullet(_reads(), "The last read:"), "the one read after")
+    s = _sentence(_checker_last_read(), "the one read after")
     for read in ("a spec's or an edit's last round", "a pull request's one read", "a quick ticket's one re-read"):
         assert read in s, read
     # Answer 15: the end check's re-read stays only for a map decision with no planning round.
@@ -51,7 +52,7 @@ def test_the_last_read_is_a_spec_s_an_edit_s_a_pull_request_s_a_quick_ticket_s_a
 
 def test_the_last_read_says_what_changed_after_a_round_or_an_end_check_and_asks_nothing():
     # That it reads only what changed is test_planning_checker.py's `test_it_names_the_four_reads`.
-    last = _bullet(_reads(), "The last read:")
+    last = _checker_last_read()
     after_round = _sentence(last, "after a planning round")
     for part in ("fixes", 'the new "Decided for you" lines', "what the batch's answers changed"):
         assert part in after_round, part
@@ -122,12 +123,8 @@ def test_one_tag_name_the_owner_s_own_words_on_a_quick_ticket_too():
 
 
 def _three_kinds_sentence(words: str) -> str:
-    """The one sentence of **Ask or fix** with `words`, asserting it is in
-    **The three kinds.**, the section's last paragraph."""
-    marks = _marks()
-    s = _sentence(marks, words)
-    _in_order(marks, "**The three kinds.**", s)
-    return s
+    """The one sentence of **Ask or fix**'s **The three kinds.** with `words`."""
+    return _sentence(_checker_lead("Ask or fix", "The three kinds.**"), words)
 
 
 def test_it_marks_the_three_kinds_at_the_reads_that_mark_them():
@@ -156,7 +153,7 @@ def test_its_report_carries_each_ask_finding_s_kind():
 
 
 def test_the_ask_mark_sends_only_the_three_kinds_once_a_draft_exists():
-    ask = _bullet(_marks(), "ask**:")
+    ask = _checker_lead("Ask or fix", "ask**")
     assert "only the three kinds" in ask and "decides the rest" in ask, ask
 
 

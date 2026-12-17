@@ -40,10 +40,16 @@ def _planning_para(lead: str) -> str:
     return _flatten(_lead(_planning(), lead))
 
 
+def _checker_section_text(heading: str) -> str:
+    """`planning-checker`'s `## <heading>` section, up to the next heading, as
+    written, asserting the heading is there (#1028)."""
+    return _between(_read(CHECKER), f"\n## {heading}\n", "\n## ")
+
+
 def _checker_section(heading: str) -> str:
     """`planning-checker`'s `## <heading>` section, up to the next heading,
     flattened, asserting the heading is there (#1000)."""
-    return _flatten(_between(_read(CHECKER), f"\n## {heading}\n", "\n## "))
+    return _flatten(_checker_section_text(heading))
 
 
 def _after_each_round() -> str:
@@ -158,10 +164,26 @@ def _bullet(text: str, lead: str) -> str:
     return text.split(start, 1)[1].split(" - **", 1)[0]
 
 
+def _checker_lead(heading: str, lead: str) -> str:
+    """The part of `planning-checker`'s `## <heading>` section after the bold
+    `lead`, as `_lead` reads it in the section as written, flattened: a list
+    item ends before the next line at its indent or less, so a list's last
+    item ends at its own last line, before the paragraph after the list
+    (#1028)."""
+    return _flatten(_lead(_checker_section_text(heading), lead))
+
+
 def _checker_before_a_round() -> str:
     """`planning-checker`'s **Before a round:** read, flattened (#1000; shared
     by #1005)."""
-    return _bullet(_checker_section("The reads"), "Before a round:")
+    return _checker_lead("The reads", "Before a round:")
+
+
+def _checker_last_read() -> str:
+    """`planning-checker`'s **The last read:** read, the last bullet of `## The
+    reads`, flattened, up to its own last line: never the section's "There is
+    no other re-read." after the list (#1028)."""
+    return _checker_lead("The reads", "The last read:")
 
 
 def _held_back_row() -> str:
