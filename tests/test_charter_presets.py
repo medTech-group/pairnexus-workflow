@@ -285,7 +285,7 @@ def test_a_charter_without_preset_or_review_stays_valid(tmp_path):
     p = _cli("state", "init", "--charter", _file(tmp_path, c), "--run-id", "r1", env=env)
     assert p.returncode == 0, p.stderr
     body = tmp_path / "b.md"
-    body.write_text("# Run\n")
+    body.write_text("# Run\n\n<!-- workflow-charter:begin -->\n## Run charter\n<!-- workflow-charter:end -->\n")
     st = tmp_path / "s.json"
     st.write_text(p.stdout)
     p = _cli("state", "put", "--body", str(body), "--state", str(st), env=env)
@@ -371,7 +371,7 @@ def test_a_running_runs_charter_from_before_presets_keeps_working(tmp_path):
     st = tmp_path / "s.json"
     st.write_text(json.dumps({"version": 1, "charter": c, "tickets": {}}))
     body = tmp_path / "b.md"
-    body.write_text("# Run\n")
+    body.write_text("# Run\n\n<!-- workflow-charter:begin -->\n## Run charter\n<!-- workflow-charter:end -->\n")
     p = _cli("state", "put", "--body", str(body), "--state", str(st), env=env)
     assert p.returncode == 0, p.stderr
 

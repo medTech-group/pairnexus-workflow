@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**`workflow state put` refuses a body without the run's charter, and records the run's issue** (#324, part 1 of #200). In a pair-drop run, a tracking issue's body was replaced by a placeholder, and for about a minute the run's charter and state were gone. `state put` now refuses a body without one charter section (one `<!-- workflow-charter:begin -->`, then one `<!-- workflow-charter:end -->`), in the words `charter splice` uses, and writes nothing to `--out`; it already refused an invalid state. `state init` and `state put` take `--issue <n>`, the tracking issue's number, and record it in `.workflow/run/issue` (git-ignored), where the guard will read which issue is the run's (#325); a number that isn't a whole number above 0 is refused. The conductor skill's "To write it" step now updates the issue only with the `--out` file `state put` wrote, never with a body typed into the tool call, and passes `--issue`; the kick-off's `state init` records the tracking issue's number the same way.
+
+- **For projects updating:** nothing to do. A run in progress records its issue at the conductor's next state write. `VERSION` is unchanged. Tests: `tests/test_state_put_charter.py`.
+
 **Doctor masks credentials in `gh`'s error text** (#326). A `gh` call that failed reached doctor's report with only the home directory and the checkout's path taken out, so a token in `gh`'s error message was shown in the terminal and in anything the report was pasted into. Doctor now masks it first, as `…`: a URL's `user:password@`, a token variable's value (`GH_TOKEN=…`), an `Authorization:` or `Bearer` header, and GitHub's tokens on their own (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` and `github_pat_`). It masks before cutting the text to length, so a token cut in half is still masked. The guard and doctor share one masking function, `scripts/workflow/masks.py`, so the guard's command to run by hand now masks GitHub's tokens on their own too.
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_masks.py`.

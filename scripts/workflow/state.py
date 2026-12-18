@@ -41,10 +41,12 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from typing import Any
 
 from . import charter as charter_mod
 from . import issues as issues_mod
+from . import profile as profile_mod
 
 BEGIN = "<!-- workflow-state:begin (written by the conductor; edit only through `workflow state`) -->"
 END = "<!-- workflow-state:end -->"
@@ -263,6 +265,37 @@ def put(body: str, state: dict) -> str:
             "move narrative to comments and finished tickets to the run report"
         )
     return new
+
+
+# The run's tracking issue, recorded where the guard reads it (#324, #325): its
+# number and a newline, under the project's git-ignored `.workflow/`.
+ISSUE_FILE = ".workflow/run/issue"
+
+
+def issue_number(text: Any) -> int | None:
+    """The number written as `text`, when it is a whole number above 0 written
+    one way only (digits, no sign, space or leading zero, at most 18), else None."""
+    return int(text) if isinstance(text, str) and _NUMBER.fullmatch(text) else None
+
+
+def recorded_issue(root: Path) -> int | None:
+    """The run's issue recorded under `root`, None when there is none or the
+    file can't be read as one number."""
+    text, _ = profile_mod.read_file(Path(root) / ISSUE_FILE)  # never raises, nor opens a folder or a pipe
+    return None if text is None else issue_number(text.removesuffix("\n"))
+
+
+def record_issue(root: Path, number: int) -> None:
+    """Record `number` as the run's issue under `root`: nothing written when it
+    is recorded already, else the file replaced. A StateError when it can't be."""
+    if recorded_issue(root) == number:
+        return
+    from . import research as research_mod  # the kit's file writer; here, so the guard reading the record never loads it
+
+    try:
+        research_mod.write_files([(Path(root) / ISSUE_FILE, f"{number}\n")])
+    except research_mod.WriteError as e:
+        raise StateError(f"can't record the run's issue in {ISSUE_FILE}: {e.why}") from None
 
 
 FIX_KINDS = ("old", "late", "split")

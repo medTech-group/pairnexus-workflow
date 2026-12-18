@@ -160,7 +160,7 @@ def _state(tmp_path, c):
     c["approved"] = {"by": "o", "at": "2026-10-12T11:55:00Z", "source": "chat"}
     s = state_mod.empty(c)
     s["run_id"], s["comments_read_through"] = "r1", 0
-    (tmp_path / "body.md").write_text(state_mod.put("The run.", s))
+    (tmp_path / "body.md").write_text(state_mod.put("The run.\n\n<!-- workflow-charter:begin -->\n## Run charter\n<!-- workflow-charter:end -->\n", s))
 
 
 @pytest.mark.parametrize("rule", [True, False])
