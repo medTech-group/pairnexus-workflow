@@ -10,7 +10,7 @@ import kit_text
 import pytest
 import test_planning_rounds
 import test_planning_six_kinds
-from changelog_notes import entry, released
+from changelog_notes import entry, released, since_0110
 from conftest import KIT
 
 HELPERS = ("_read", "_flatten", "_between", "_planning", "_lead")
@@ -42,11 +42,12 @@ def _functions(rel: str) -> dict[str, str]:
     }
 
 
-def _calls_given(rel: str, words: str, funcs: tuple[str, ...] = ()) -> list[int]:
+def _calls_given(rel: str, words: str, funcs: tuple[str, ...] = (), then: str | None = None) -> list[int]:
     """The lines of the tests file `rel` where a call is given a string holding
     `words`, by position or keyword: only calls to `funcs` (a function's name,
-    or a method's, as `split`), when given. The one call scanner (#1028), for
-    the tests that no file reads a part by hand."""
+    or a method's, as `split`), when given, and with `then`, only where the
+    next string the call is given is `then` exactly (#1030). The one call
+    scanner (#1028), for the tests that no file reads a part by hand."""
     found = []
     for node in ast.walk(ast.parse(kit_text._read(rel))):
         if not isinstance(node, ast.Call):
@@ -55,9 +56,19 @@ def _calls_given(rel: str, words: str, funcs: tuple[str, ...] = ()) -> list[int]
         if funcs and name not in funcs:
             continue
         given = [*node.args, *(k.value for k in node.keywords)]
-        if any(isinstance(a, ast.Constant) and isinstance(a.value, str) and words in a.value for a in given):
+        strings = [a.value for a in given if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+        if any(words in a and (then is None or b == then) for a, b in zip(strings, [*strings[1:], None])):
             found.append(node.lineno)
     return found
+
+
+def _reads_unreleased_alone(rel: str) -> list[int]:
+    """The lines of the tests file `rel` where a call is given a string naming
+    `## Unreleased` and then `"\n## "`: a read of the `## Unreleased` section
+    alone, up to the next heading, which a release empties by moving every note
+    under its version (#1030)."""
+    heading = "## " + "Unreleased"  # split, so this file's own source doesn't hold the read
+    return _calls_given(rel, heading, then="\n## ")
 
 
 # --- the module: one home, the kit's path from conftest ----------------------
@@ -1097,11 +1108,20 @@ def test_the_tests_page_lists_the_spec_step_4_reader():
         assert f"`{user}.py`" in line[0], user
 
 
-def test_the_changelog_notes_1022_under_unreleased_with_version_unchanged():
-    note = entry("#1022")
+def _check_note_1022(log: str) -> None:
+    """#1022's note in the changelog text `log`, found through `entry()` alone,
+    wherever a release has put it (#1030)."""
+    note = entry("#1022", since_0110(log))
     assert "_spec_step_4" in note and "tests/kit_text.py" in note
-    assert "(#1022)" in kit_text._between(kit_text._read("CHANGELOG.md"), "## Unreleased\n", "\n## ")
+
+
+def test_the_changelog_notes_1022_under_unreleased_with_version_unchanged():
+    _check_note_1022(kit_text._read("CHANGELOG.md"))
     assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
+
+
+def test_the_changelog_notes_1022_still_found_once_a_release_moves_them():
+    _check_note_1022(_released_log())
 
 
 # --- #1028: planning-checker's last read and its sections as written, read once ---
@@ -1264,9 +1284,82 @@ def test_the_tests_page_lists_the_checker_readers_and_where_the_last_read_stops(
     assert "last bullet" in bullet and "`_checker_lead`" in bullet, bullet
 
 
-def test_the_changelog_notes_1028_under_unreleased_with_version_unchanged():
-    note = entry("#1028")
+def _check_note_1028(log: str) -> None:
+    """#1028's note in the changelog text `log`, found through `entry()` alone,
+    wherever a release has put it (#1030)."""
+    note = entry("#1028", since_0110(log))
     for name in ("_checker_last_read", "_checker_section_text", "_checker_lead", "tests/kit_text.py", "#1026"):
         assert name in note, name
-    assert "(#1028)" in kit_text._between(kit_text._read("CHANGELOG.md"), "## Unreleased\n", "\n## ")
+
+
+def test_the_changelog_notes_1028_under_unreleased_with_version_unchanged():
+    _check_note_1028(kit_text._read("CHANGELOG.md"))
+    assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
+
+
+def test_the_changelog_notes_1028_still_found_once_a_release_moves_them():
+    _check_note_1028(_released_log())
+
+
+# --- #1030: a changelog note test passes after a release too ---
+
+
+def _released_log() -> str:
+    """The changelog as a release leaves it: a version heading straight under
+    `## Unreleased`, every note under that heading and `## Unreleased` empty
+    (CONTRIBUTING.md; #940's and #888's tests do the same)."""
+    log = kit_text._read("CHANGELOG.md").replace("## Unreleased\n", "## Unreleased\n\n## 0.1.99\n", 1)
+    assert "## Unreleased\n\n## 0.1.99\n" in log
+    return log
+
+
+def test_a_released_log_has_no_note_left_under_unreleased():
+    log = _released_log()
+    assert "(#1022)" in log and "(#1028)" in log
+    for ticket in ("#1022", "#1028"):
+        assert f"({ticket})" not in log.split("## Unreleased\n", 1)[1].split("\n## ", 1)[0], ticket
+    assert released(log) == "0.1.99"
+
+
+def test_reads_unreleased_alone_finds_a_section_read_and_only_that(monkeypatch):
+    sources = {
+        "bad.py": 'note = _between(_read("CHANGELOG.md"), "## Unreleased\\n", "\\n## ")\n',
+        "keyword.py": 'x = cut(log, start="## Unreleased", end="\\n## ")\n',
+        "fine.py": (
+            'log = text.replace("## Unreleased\\n", "## Unreleased\\n\\n## 0.1.24\\n", 1)\n'
+            'start = log.index("## Unreleased\\n")\n'
+            'end = log.index("\\n## ", start + 1)\n'
+            'notes = _between(log, "## Unreleased\\n", "\\n## 0.1.10\\n")\n'
+            'other = _between(log, "\\n## ", "## Unreleased\\n")\n'
+        ),
+    }
+    monkeypatch.setattr(kit_text, "_read", sources.__getitem__)
+    assert _reads_unreleased_alone("bad.py") == [1]
+    assert _reads_unreleased_alone("keyword.py") == [1]
+    assert _reads_unreleased_alone("fine.py") == []
+
+
+def test_no_test_reads_the_unreleased_section_alone():
+    """A release moves every note out of `## Unreleased` (#1030): a test finds
+    its ticket's note through `changelog_notes.entry()`, never in the
+    `## Unreleased` section alone, so it passes on the release commit too."""
+    files = sorted(p for p in (KIT / "tests").rglob("*.py") if "fixtures" not in p.relative_to(KIT).parts)
+    assert KIT / "tests" / "test_kit_text.py" in files
+    found = {
+        str(p.relative_to(KIT)): lines
+        for p in files
+        if (lines := _reads_unreleased_alone(str(p.relative_to(KIT))))
+    }
+    assert not found, f"reads `## Unreleased` alone: {found}"
+
+
+def _check_note_1030(log: str) -> None:
+    note = entry("#1030", since_0110(log))
+    for words in ("#1022", "#1028", "`entry()`", "`released()`", "`_calls_given`", "tests/test_kit_text.py"):
+        assert words in note, words
+
+
+def test_the_changelog_note_1030_with_version_unchanged():
+    _check_note_1030(kit_text._read("CHANGELOG.md"))
+    _check_note_1030(_released_log())
     assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
