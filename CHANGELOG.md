@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**The architecture page's line on getting a `project.repo` past the profile is fixed in #1045** (#1042). Found in Correctness pass 2 of #327's pull request #1038: `docs/architecture/scripts--workflow.md`'s `has_control` line says a test that needs a control character past the profile patches `issues.CC`, which since #327 no longer gets such a repo past `profile.REPO`. The page's fix was split out to #1045; this change leaves the page as it is.
+
+- **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_profile_repo_patch_doc.py`.
+
 **`workflow state put` refuses a body without the run's charter, and records the run's issue** (#324, part 1 of #200). In a pair-drop run, a tracking issue's body was replaced by a placeholder, and for about a minute the run's charter and state were gone. `state put` now refuses a body without one charter section (one `<!-- workflow-charter:begin -->`, then one `<!-- workflow-charter:end -->`), in the words `charter splice` uses, and writes nothing to `--out`; it already refused an invalid state. `state init` and `state put` take `--issue <n>`, the tracking issue's number, and record it in `.workflow/run/issue` (git-ignored), where the guard will read which issue is the run's (#325); a number that isn't a whole number above 0 is refused. The conductor skill's "To write it" step now updates the issue only with the `--out` file `state put` wrote, never with a body typed into the tool call, and passes `--issue`; the kick-off's `state init` records the tracking issue's number the same way.
 
 - **For projects updating:** nothing to do. A run in progress records its issue at the conductor's next state write. `VERSION` is unchanged. Tests: `tests/test_state_put_charter.py`.
