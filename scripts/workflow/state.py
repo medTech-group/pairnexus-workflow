@@ -290,14 +290,12 @@ def record_issue(root: Path, number: int) -> None:
     is recorded already, else the file replaced. A StateError when it can't be."""
     if recorded_issue(root) == number:
         return
-    f = Path(root) / ISSUE_FILE
+    from . import research as research_mod  # the kit's file writer; here, so the guard reading the record never loads it
+
     try:
-        f.parent.mkdir(parents=True, exist_ok=True)
-        tmp = f.with_name(f.name + ".tmp")
-        tmp.write_text(f"{number}\n", encoding="utf-8")
-        tmp.replace(f)
-    except OSError as e:
-        raise StateError(f"can't record the run's issue in {ISSUE_FILE}: {e.strerror or e}") from None
+        research_mod.write_files([(Path(root) / ISSUE_FILE, f"{number}\n")])
+    except research_mod.WriteError as e:
+        raise StateError(f"can't record the run's issue in {ISSUE_FILE}: {e.why}") from None
 
 
 FIX_KINDS = ("old", "late", "split")

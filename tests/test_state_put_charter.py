@@ -207,6 +207,20 @@ def test_a_record_that_cant_be_written_is_refused_and_nothing_written(project, c
     assert not (project / "out.md").exists()
 
 
+@pytest.mark.parametrize("shape", ["folder", "pipe"])
+def test_a_record_that_isnt_a_file_is_refused_and_leaves_nothing_beside_it(project, capsys, shape):
+    # Written through the kit's shared writer: a folder or a pipe at the path is refused, no temporary file left.
+    run = _record(project).parent
+    run.mkdir(parents=True)
+    _record(project).mkdir() if shape == "folder" else os.mkfifo(_record(project))
+    assert _put(project, GOOD, "--issue", "1037") == 1
+    err = capsys.readouterr().err
+    refusal = [line for line in err.splitlines() if "can't record the run's issue" in line]
+    assert len(refusal) == 1 and ".workflow/run/issue" in refusal[0] and "Traceback" not in err, err
+    assert [p.name for p in run.iterdir()] == ["issue"]
+    assert not (project / "out.md").exists()
+
+
 # ---------- git ignores the record ----------
 
 
