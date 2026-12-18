@@ -2,12 +2,14 @@ Covers: scripts/workflow/_old_python.py
 Covers: scripts/workflow/adopt.py
 Covers: scripts/workflow/charter.py
 Covers: scripts/workflow/cli.py
+Covers: scripts/workflow/doctor.py
 Covers: scripts/workflow/evidence.py
 Covers: scripts/workflow/fallback.sh
 Covers: scripts/workflow/fetch.py
 Covers: scripts/workflow/findings.py
 Covers: scripts/workflow/graph.py
 Covers: scripts/workflow/issues.py
+Covers: scripts/workflow/masks.py
 Covers: scripts/workflow/proc.py
 Covers: scripts/workflow/profile.py
 Covers: scripts/workflow/research.py
@@ -71,6 +73,7 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `_open_file`: in `_old_python.py`, a path opened as `open` opens it, or None when it isn't a file; `_experience_file` and `_profile_text` read through it.
 - `_decision`: in `_old_python.py`, the guard's PreToolUse decision object; `vendor.hook_command` builds its printed decisions through it.
 - `DEFAULT_TICKET_BRANCH`: in `_old_python.py`, `run.ticket_branch`'s default; the hook command's branch match falls back to it.
+- `mask`: in `masks.py`, text with each credential in it as `…`: a URL's `user:password@`, a token variable's value, an `Authorization:` or `Bearer` header (and git's `extraheader=`), and GitHub's token shapes on their own (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`). The kit's one masking function (#326): the guard's command to run by hand (`_hand_command`) and every piece of `gh` text doctor reports (`_run`'s error and `_scrubbed`) mask through it, rather than a copy of its regexes. Masking text already masked changes nothing.
 - `unnameable`: in `research.py`, why no key-source line could name a link (a space, a line break, a control character, `<` or `>`), else None. `ascii_link` and `link_problem` both refuse such a link with it.
 - `section_problem`: in `charter.py`, why a tracking issue's body has no one charter section (one `<!-- workflow-charter:begin -->`, then one `<!-- workflow-charter:end -->`), or None. `splice` and `workflow state put` refuse a body through it, in its words, rather than each counting the markers (#324).
 - `issue_number`: in `state.py`, a tracking issue's number written one way only (digits, no sign, space or leading zero, at most 18), or None. `workflow state`'s `--issue` and `recorded_issue` read a number through it.
@@ -87,6 +90,8 @@ A small page: only the lines changes have written so far. The rest of the folder
 
 - `evidence.py`: a run keeps a shard's result as the commit's only after checking, once the shard has ended, the working tree and then that HEAD hasn't moved. A moved head stops the run with nothing kept for that shard, so a later run on the commit runs it again (#671). A tracked or staged path changed since the last look (`tree_state`, inside submodules too, the repair's window included), or with `--allow-dirty` an untracked file that appeared or a file created or removed in a folder that isn't ignored (an ignored file too, even one gone again), makes the run a dirty one: it goes on, keeps that shard and every later one under `<sha>-dirty`, and its report carries the dirty marker. Untracked files that appear without `--allow-dirty` are left be (#704). The base branch's worktree, fresh from git, isn't checked at all (#703).
 - `evidence.py`: the report fits one GitHub comment (#958). Each line of a shard's "Likely cause" and tail over `LINE_MAX` characters keeps its start and says how many characters were cut (`_cut`). A report still over `REPORT_MAX` (GitHub's 65,536 less room for a footer, counted in UTF-8 bytes) loses its details blocks from the last, naming each and its log, then its lines from the end, saying so (`_fit`). Its first line, which `merge-check` reads, never changes.
+
+- `masks.py`: text is masked before it is cut to length, never after, so a credential cut in half is still masked; doctor masks a failing command's error in `_run`, before its 600-character cut, and again in `_scrubbed`, before its 120-character one (#326).
 
 - `profile.py`: every `git` call goes through `_git`, so through `proc.run`, and its timeout is a module-level seam (`GIT_TIMEOUT`, or `CODE_FILES_TIMEOUT` for the tracked files), never a literal at the call, so the Ctrl-C tests can raise it past their wait (#690).
 
