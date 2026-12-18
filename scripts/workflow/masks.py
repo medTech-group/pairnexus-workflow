@@ -1,0 +1,38 @@
+"""Masking credentials in text the kit shows.
+
+`mask` is the kit's one masking function (#326): the guard masks the command it
+asks someone to run by hand with it, and doctor masks every piece of `gh` text
+it reports with it, before cutting that text to length, so a token cut in half
+is still masked. Each credential becomes `…`:
+
+- a URL's `user:password@` (`https://…@github.com/…`);
+- a token variable's value (`GH_TOKEN=…`, `$env:API_KEY = …`);
+- an `Authorization:` or `Bearer` header's value, and git's `extraheader=`;
+- GitHub's token shapes on their own: `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`
+  and `github_pat_` followed by their characters.
+
+Masking text already masked changes nothing.
+"""
+
+from __future__ import annotations
+
+import re
+
+# A URL's user:password@ (or a token as the user).
+_URL_CREDENTIALS = re.compile(r"(?<=://)[^/\s@'\"]+@")
+# A token variable's value, quoted or not, shell's and PowerShell's.
+_SECRET_VARS = re.compile(r"(?i)\b(\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|CREDENTIALS?)\w*)([ \t]+=[ \t]*|=(?:[ \t]+(?=['\"]))?)(?:'[^']*'|\"[^\"]*\"|\S+)")
+# A header's value: `Authorization: [scheme] <value>`, `Bearer <value>`, git's `extraheader=<value>`.
+_SECRET_HEADERS = re.compile(r"(?i)(authorization:\s*(?:\w+\s+)?|bearer\s+|extraheader=)[^\s\"']+")
+# GitHub's token shapes, wherever they stand: a classic or app token
+# (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`) and a fine-grained one (`github_pat_`),
+# however many of their characters are there.
+_GITHUB_TOKENS = re.compile(r"(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+)")
+
+
+def mask(text: str) -> str:
+    """`text` with each credential in it as `…`."""
+    text = _URL_CREDENTIALS.sub("…@", text)
+    text = _SECRET_VARS.sub(r"\1\2…", text)
+    text = _SECRET_HEADERS.sub(r"\1…", text)
+    return _GITHUB_TOKENS.sub("…", text)

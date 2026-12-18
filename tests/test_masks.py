@@ -1,0 +1,138 @@
+"""Doctor masks credentials in `gh`'s error text before it reaches a report
+(#326): the guard's masks (a URL's `user:password@`, a token variable's value,
+an `Authorization`/`Bearer` header) and GitHub's token shapes on their own,
+through one masking function the guard and doctor share, applied before the
+text is cut to length. Seam: `workflow doctor` with a fake `gh` that fails, as
+doctor's other tests run it. The tokens here are made up."""
+
+import pytest
+
+from test_doctor import _bin, _doctor, _lines, _report, gh_routes
+from test_doctor_github import _protected
+
+from workflow import doctor, guard, masks
+
+# GitHub's token shapes: `ghp_` and the rest with 36 characters, a fine-grained
+# `github_pat_` with 82.
+TOKENS = {
+    "ghp_": "ghp_" + "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv1Wx2Y",
+    "gho_": "gho_" + "Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss2Rr1Qq0Pp9Oo8N",
+    "ghu_": "ghu_" + "Mm1Nn2Oo3Pp4Qq5Rr6Ss7Tt8Uu9Vv0Ww1Xx2Y",
+    "ghs_": "ghs_" + "Ll0Kk9Jj8Ii7Hh6Gg5Ff4Ee3Dd2Cc1Bb0Aa9Z",
+    "ghr_": "ghr_" + "Qa2Ws3Ed4Rf5Tg6Yh7Uj8Ik9Ol0Pz1Xc2Vb3N",
+    "github_pat_": "github_pat_" + "11ABCDEFG0" + "a1B2c3D4e5F6g7H8i9J0" * 3 + "_" + "k1L2m3N4o5P",
+}
+
+# (the error text `gh` prints, the secret in it that must never be shown)
+CASES = [
+    *((f"gh: Bad credentials for {tok} (HTTP 403)", tok) for tok in TOKENS.values()),
+    ("gh: fetch https://someone:Pa55w0rdHere@github.com/acme/demo.git failed (HTTP 403)", "Pa55w0rdHere"),
+    ("gh: GH_TOKEN=n0tAReal-Value123 was refused (HTTP 403)", "n0tAReal-Value123"),
+    ("gh: request with Authorization: token Xy7Secret9Value refused (HTTP 403)", "Xy7Secret9Value"),
+    ("gh: request with Authorization: Bearer Bz4Secret8Value refused (HTTP 403)", "Bz4Secret8Value"),
+]
+IDS = [*(f"token {k}" for k in TOKENS), "url credentials", "token variable", "authorization header", "bearer header"]
+
+
+def _failing_gh(stderr):
+    import fake_gh
+
+    routes = gh_routes()
+    routes["repos/acme/demo/rulesets"] = fake_gh.reply(exit=1, stderr=stderr)
+    return routes
+
+
+def _squashed(text):
+    """The text with all its whitespace taken out, so a token the text report
+    wrapped over two lines is still found."""
+    return "".join(text.split())
+
+
+@pytest.mark.parametrize("stderr, secret", CASES, ids=IDS)
+def test_a_failing_gh_never_shows_a_credential_in_the_json_report(tmp_path, stderr, secret):
+    path = _bin(tmp_path, gh=_failing_gh(stderr))
+    for experience in ("developer", "new"):
+        r = _report(tmp_path, _protected(tmp_path / experience), path=path, env={"WORKFLOW_EXPERIENCE": experience})
+        ln = _lines(r)["github.ruleset"]
+        assert ln["status"] == "cant_check", ln
+        if experience == "developer":
+            assert "…" in ln["message"], ln  # the error text is still shown, masked
+        for line in r["lines"]:
+            for value in line.values():
+                assert secret not in str(value), line
+
+
+@pytest.mark.parametrize("stderr, secret", CASES, ids=IDS)
+def test_a_failing_gh_never_shows_a_credential_in_the_text_report(tmp_path, stderr, secret):
+    p = _doctor(tmp_path, _protected(tmp_path), path=_bin(tmp_path, gh=_failing_gh(stderr)), env={"WORKFLOW_EXPERIENCE": "developer"})
+    assert p.returncode == 0, p.stderr
+    assert "HTTP 403" in p.stdout
+    assert secret not in _squashed(p.stdout + p.stderr)
+
+
+@pytest.mark.parametrize("kind", list(TOKENS))
+def test_a_token_across_the_cut_is_masked(tmp_path, kind):
+    tok = TOKENS[kind]
+    # The token starts a few characters before the 120th, so a cut before
+    # masking would leave its start in the report.
+    stderr = "gh: HTTP 403 " + "x" * 90 + " " + tok
+    assert stderr.index(tok) + len(kind) + 2 < 120 < stderr.index(tok) + len(tok)
+    r = _report(tmp_path, _protected(tmp_path), path=_bin(tmp_path, gh=_failing_gh(stderr)), env={"WORKFLOW_EXPERIENCE": "developer"})
+    msg = _lines(r)["github.ruleset"]["message"]
+    assert "x" * 50 in msg, msg  # the text is still there
+    assert tok[: len(kind) + 2] not in msg and kind not in msg, msg
+
+
+def test_a_url_password_across_the_cut_is_masked(tmp_path):
+    stderr = "gh: HTTP 403 " + "x" * 90 + " https://someone:Pa55w0rdHereAndMore@github.com/acme/demo.git"
+    r = _report(tmp_path, _protected(tmp_path), path=_bin(tmp_path, gh=_failing_gh(stderr)), env={"WORKFLOW_EXPERIENCE": "developer"})
+    msg = _lines(r)["github.ruleset"]["message"]
+    assert "Pa55" not in msg and "someone" not in msg, msg
+
+
+def test_error_text_without_secrets_reads_as_before(tmp_path):
+    stderr = "gh: Resource not accessible by integration (HTTP 403)"
+    r = _report(tmp_path, _protected(tmp_path), path=_bin(tmp_path, gh=_failing_gh(stderr)), env={"WORKFLOW_EXPERIENCE": "developer"})
+    assert stderr in _lines(r)["github.ruleset"]["message"]
+
+
+# ---------- the one masking function ----------
+
+
+@pytest.mark.parametrize("stderr, secret", CASES, ids=IDS)
+def test_mask_hides_each_shape(stderr, secret):
+    shown = masks.mask(stderr)
+    assert secret not in shown and "…" in shown
+
+
+def test_mask_leaves_plain_text_and_is_idempotent():
+    plain = "gh: Not Found (HTTP 404) for repos/acme/demo/rulesets; see ghp_ docs and github_pattern"
+    assert masks.mask(plain) == plain
+    for stderr, _ in CASES:
+        once = masks.mask(stderr)
+        assert masks.mask(once) == once
+
+
+def test_the_guard_and_doctor_share_the_one_function():
+    """No second copy: the guard's hand command and doctor's `gh` text mask
+    through `masks.mask`, and neither keeps the regexes of its own."""
+    import inspect
+
+    assert "masks.mask(" in inspect.getsource(guard._hand_command)
+    assert "masks.mask(" in inspect.getsource(doctor._scrubbed)
+    for mod in (guard, doctor):
+        for name in ("_URL_CREDENTIALS", "_SECRET_VARS", "_SECRET_HEADERS"):
+            assert not hasattr(mod, name), (mod.__name__, name)
+
+
+def test_a_url_password_across_the_first_cut_is_masked(tmp_path):
+    """Doctor keeps the last three lines of a failing command's error, cut to
+    600 characters, before it shows the last line: masking comes before that
+    cut too, so a URL whose `@` falls past it shows none of its password."""
+    last = "gh: HTTP 403 " + "x" * 50 + " https://someone:Pa55w0rdHereAndMore@github.com/acme/demo.git"
+    stderr = "a" * 300 + "\n" + "b" * 200 + "\n" + last
+    assert stderr.index("Pa55") < 600 < stderr.index("@github")
+    r = _report(tmp_path, _protected(tmp_path), path=_bin(tmp_path, gh=_failing_gh(stderr)), env={"WORKFLOW_EXPERIENCE": "developer"})
+    msg = _lines(r)["github.ruleset"]["message"]
+    assert "x" * 50 in msg, msg
+    assert "Pa55" not in msg and "someone" not in msg, msg
