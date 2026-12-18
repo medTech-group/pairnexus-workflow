@@ -26,8 +26,13 @@ _SECRET_VARS = re.compile(r"(?i)\b(\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|CR
 _SECRET_HEADERS = re.compile(r"(?i)(authorization:\s*(?:\w+\s+)?|bearer\s+|extraheader=)[^\s\"']+")
 # GitHub's token shapes, wherever they stand: a classic or app token
 # (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`) and a fine-grained one (`github_pat_`),
-# however many of their characters are there.
-_GITHUB_TOKENS = re.compile(r"(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+)")
+# however many of their characters are there; and one with at least 30 of
+# them, whatever stands straight before it (a colour code's `m`, an encoded
+# byte), while a short one after a letter or digit is a word's part, shown.
+_GITHUB_TOKENS = re.compile(
+    r"(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+)"
+    r"|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"
+)
 
 
 def mask(text: str) -> str:

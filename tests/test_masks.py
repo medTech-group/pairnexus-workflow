@@ -127,6 +127,46 @@ def test_mask_hides_a_token_variables_value_of_any_shape(text):
         assert shown.endswith("; git status"), shown
 
 
+# What can stand straight before a token in `gh`'s error text: a colour code,
+# whose `m` is a letter, and encoded bytes in a URL.
+GLUED = {"colour": "\x1b[31m", "encoded =": "a%3D", "encoded space": "Bearer%20", "encoded = after a name": "access_token%3D"}
+
+
+@pytest.mark.parametrize("kind", list(TOKENS))
+@pytest.mark.parametrize("before", list(GLUED.values()), ids=list(GLUED))
+def test_mask_hides_a_whole_token_glued_to_the_text_before_it(before, kind):
+    tok = TOKENS[kind]
+    shown = masks.mask(f"gh: GET /x?q={before}{tok}\x1b[0m refused (HTTP 403)")
+    assert tok[len(kind):] not in shown and kind not in shown, repr(shown)
+    assert f"{before}…" in shown, repr(shown)
+
+
+@pytest.mark.parametrize("text", ["gh: no branch laughs_x or weighs_more", "gh: no branch fix-nighr_fix", "gh: see xghp_abc123 and docghs_Notes"])
+def test_mask_leaves_a_short_token_shape_glued_to_a_word(text):
+    """A word that holds a token's start after a letter is shown as it is,
+    unless it is as long as a whole token."""
+    assert masks.mask(text) == text
+
+
+@pytest.mark.parametrize("kind", list(TOKENS))
+@pytest.mark.parametrize("before", list(GLUED.values()), ids=list(GLUED))
+def test_doctor_never_shows_a_token_glued_to_the_text_before_it(tmp_path, before, kind):
+    tok = TOKENS[kind]
+    stderr = f"gh: GET https://api.github.com/x?q={before}{tok}\x1b[0m refused (HTTP 403)"
+    start = tok[len(kind):][:12]  # within the 120-character cut, for every shape
+    assert stderr.index(start) + len(start) < 120
+    path = _bin(tmp_path, gh=_failing_gh(stderr))
+    for experience in ("developer", "new"):
+        r = _report(tmp_path, _protected(tmp_path / experience), path=path, env={"WORKFLOW_EXPERIENCE": experience})
+        assert _lines(r)["github.ruleset"]["status"] == "cant_check"
+        for line in r["lines"]:
+            for value in line.values():
+                assert start not in str(value), line
+        p = _doctor(tmp_path, _protected(tmp_path / f"{experience}-text"), path=path, env={"WORKFLOW_EXPERIENCE": experience})
+        assert p.returncode == 0, p.stderr
+        assert start not in _squashed(p.stdout + p.stderr)
+
+
 def test_mask_leaves_plain_text_and_is_idempotent():
     plain = "gh: Not Found (HTTP 404) for repos/acme/demo/rulesets; see ghp_ docs and github_pattern"
     assert masks.mask(plain) == plain
