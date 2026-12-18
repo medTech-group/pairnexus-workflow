@@ -2,20 +2,18 @@
 `project.repo` past the profile. Since #327, `profile.parse` checks the repo
 against `profile.REPO`, GitHub's `owner/name` rule, after `issues.has_control`,
 so `issues.CC` patched alone still leaves a repo holding a newline refused. A
-test that needs one past the profile patches both, as
-`tests/test_fetch_failure_repo.py`, `tests/test_status_fetch_numbers.py` and
-`tests/test_ready_fetch_numbers.py` do.
+test that needs one past the profile patches both, with the shared helper
+`past_the_profile` in `tests/profile_patches.py`.
 
 The page is read through `tests/kit_text.py`'s readers, never a copy of them.
 """
 
-import re
+import ast
 
+import profile_patches
 import pytest
-
 from changelog_notes import entry, released
 from kit_text import _read, _sentences
-from workflow import issues as issues_mod
 from workflow import profile as profile_mod
 
 PAGE = "docs/architecture/scripts--workflow.md"
@@ -36,15 +34,14 @@ def _parse(tmp_path):
 def test_issues_cc_alone_leaves_the_repo_refused(monkeypatch, tmp_path):
     """What the page said before: the control-character check passes, and the
     owner/name rule refuses the repo."""
-    monkeypatch.setattr(issues_mod, "CC", re.compile(r"(?!)"))
+    profile_patches.past_the_control_check(monkeypatch)
     with pytest.raises(profile_mod.ProfileError) as refused:
         _parse(tmp_path)
     assert str(refused.value) == "project.repo must be owner/repo"
 
 
 def test_patching_both_as_the_page_says_gets_the_repo_past(monkeypatch, tmp_path):
-    monkeypatch.setattr(issues_mod, "CC", re.compile(r"(?!)"))
-    monkeypatch.setattr(profile_mod, "REPO", re.compile(r"[^/]+/[^/]+"))  # any owner/name with one `/`, as before #327
+    profile_patches.past_the_profile(monkeypatch)
     assert _parse(tmp_path).repo == AWKWARD
 
 
@@ -72,3 +69,38 @@ def test_changelog_note_under_unreleased():
     assert "`VERSION` is unchanged" in note
     assert "tests/test_profile_repo_patch_doc.py" in note
     assert _read("VERSION").strip() == released()
+
+
+# --- round 1, finding 1: the two patches are one shared helper, not a copy ---
+
+
+def _setattr_calls(rel: str) -> list[str]:
+    """Each `….setattr(…)` a tests file makes itself, as written."""
+    source = _read(rel)
+    return [
+        ast.get_source_segment(source, node)
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "setattr"
+    ]
+
+
+def test_this_test_patches_through_the_shared_helpers():
+    """The overview's "Reuse, not copies": the patches are `tests/profile_patches.py`'s,
+    never a copy of the lines other tests already hold."""
+    assert _setattr_calls("tests/test_profile_repo_patch_doc.py") == []
+    assert {"past_the_control_check", "past_the_profile"} <= set(dir(profile_patches))
+
+
+def test_the_tests_page_lists_the_helpers():
+    page = _read("docs/architecture/tests.md")
+    assert "Covers: tests/profile_patches.py" in page.splitlines()
+    for helper in ("past_the_control_check", "past_the_profile"):
+        assert f"- `{helper}`: in `profile_patches.py`" in page, helper
+
+
+def test_the_page_names_the_shared_helper():
+    found = _how_to_get_past()
+    assert found, f"{PAGE} says how a test gets a repo past the profile"
+    for sentence in found:
+        assert "`past_the_profile`" in sentence and "`tests/profile_patches.py`" in sentence, sentence
+        assert "test_fetch_failure_repo.py" not in sentence, sentence
