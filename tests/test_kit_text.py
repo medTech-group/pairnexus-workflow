@@ -46,8 +46,17 @@ def _calls_given(rel: str, words: str, funcs: tuple[str, ...] = (), then: str | 
     """The lines of the tests file `rel` where a call is given a string holding
     `words`, by position or keyword: only calls to `funcs` (a function's name,
     or a method's, as `split`), when given, and with `then`, only where the
-    next string the call is given is `then` exactly (#1030). The one call
-    scanner (#1028), for the tests that no file reads a part by hand."""
+    next string the call is given is `then` exactly (#1030), two keywords'
+    strings in either order, or where the call is given `then` and is made on
+    a part of a call given `words`, as `log.split(words)[1].split(then)`
+    (round 1 of #1030). The one call scanner (#1028), for the tests that no
+    file reads a part by hand."""
+
+    def strings(call):
+        """The strings `call` is given, each with whether it is a keyword's."""
+        given = [*((a, False) for a in call.args), *((k.value, True) for k in call.keywords)]
+        return [(a.value, kw) for a, kw in given if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+
     found = []
     for node in ast.walk(ast.parse(kit_text._read(rel))):
         if not isinstance(node, ast.Call):
@@ -55,9 +64,20 @@ def _calls_given(rel: str, words: str, funcs: tuple[str, ...] = (), then: str | 
         name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
         if funcs and name not in funcs:
             continue
-        given = [*node.args, *(k.value for k in node.keywords)]
-        strings = [a.value for a in given if isinstance(a, ast.Constant) and isinstance(a.value, str)]
-        if any(words in a and (then is None or b == then) for a, b in zip(strings, [*strings[1:], None])):
+        given = strings(node)
+        if then is None:
+            if any(words in a for a, _ in given):
+                found.append(node.lineno)
+            continue
+        pairs = [(i, j) for i in range(len(given)) for j in range(len(given))
+                 if j == i + 1 or (i != j and given[i][1] and given[j][1])]
+        part = getattr(node.func, "value", None)
+        made_on = part.value if isinstance(part, ast.Subscript) and isinstance(part.value, ast.Call) else None
+        if any(words in given[i][0] and given[j][0] == then for i, j in pairs) or (
+            made_on is not None
+            and any(words in a for a, _ in strings(made_on))
+            and any(a == then for a, _ in given)
+        ):
             found.append(node.lineno)
     return found
 
@@ -1315,9 +1335,9 @@ def _released_log() -> str:
 
 def test_a_released_log_has_no_note_left_under_unreleased():
     log = _released_log()
-    assert "(#1022)" in log and "(#1028)" in log
+    empty = log.index("## Unreleased\n\n## 0.1.99\n")
     for ticket in ("#1022", "#1028"):
-        assert f"({ticket})" not in log.split("## Unreleased\n", 1)[1].split("\n## ", 1)[0], ticket
+        assert log.index(f"({ticket})") > empty, ticket
     assert released(log) == "0.1.99"
 
 
@@ -1336,6 +1356,26 @@ def test_reads_unreleased_alone_finds_a_section_read_and_only_that(monkeypatch):
     monkeypatch.setattr(kit_text, "_read", sources.__getitem__)
     assert _reads_unreleased_alone("bad.py") == [1]
     assert _reads_unreleased_alone("keyword.py") == [1]
+    assert _reads_unreleased_alone("fine.py") == []
+
+
+def test_reads_unreleased_alone_finds_a_split_chain_and_keywords_in_any_order(monkeypatch):
+    """Round 1 of #1030, finding 1: a section read by a chain of two calls, or
+    with its keywords in the other order, is found too."""
+    sources = {
+        "chain.py": 'notes = log.split("## Unreleased\\n", 1)[1].split("\\n## ", 1)[0]\n',
+        "keywords.py": 'x = _between(log, end="\\n## ", start="## Unreleased\\n")\n',
+        "fine.py": (
+            'notes = log.split("## Unreleased\\n", 1)[1].split("\\n## 0.1.10\\n", 1)[0]\n'
+            'version = log.split("\\n## ")[2].split()[0]\n'
+            'head = log.split("# Changelog\\n", 1)[1].split("\\n## ", 1)[0]\n'
+            'other = _between(log, "\\n## ", "## Unreleased\\n")\n'
+            'released = log[log.index("\\n## ", log.index("## Unreleased") + 1) + 4:]\n'
+        ),
+    }
+    monkeypatch.setattr(kit_text, "_read", sources.__getitem__)
+    assert _reads_unreleased_alone("chain.py") == [1]
+    assert _reads_unreleased_alone("keywords.py") == [1]
     assert _reads_unreleased_alone("fine.py") == []
 
 
