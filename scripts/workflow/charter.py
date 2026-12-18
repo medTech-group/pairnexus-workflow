@@ -770,19 +770,30 @@ class SpliceError(ValueError):
     pass
 
 
+def section_problem(body: str) -> str | None:
+    """Why the tracking issue's body has no one charter section (one
+    SECTION_BEGIN, then one SECTION_END), or None when it has. `splice` and
+    `workflow state put` refuse a body by it (#324)."""
+    body = body or ""
+    begins, ends = body.count(SECTION_BEGIN), body.count(SECTION_END)
+    if begins != 1 or ends != 1:
+        return (
+            f"the body needs exactly one {SECTION_BEGIN} and one {SECTION_END} around its charter section "
+            f"(it has {begins} and {ends}); add them around the charter, as templates/tracking-issue.md has them"
+        )
+    if body.index(SECTION_END) < body.index(SECTION_BEGIN) + len(SECTION_BEGIN):
+        return f"{SECTION_END} comes before {SECTION_BEGIN}; put the charter section between them"
+    return None
+
+
 def splice(body: str, markdown: str) -> str:
     """The tracking issue's body with its charter section (between the two
     markers) replaced by `markdown`; the rest of the body as it was."""
     body = body or ""
-    begins, ends = body.count(SECTION_BEGIN), body.count(SECTION_END)
-    if begins != 1 or ends != 1:
-        raise SpliceError(
-            f"the body needs exactly one {SECTION_BEGIN} and one {SECTION_END} around its charter section "
-            f"(it has {begins} and {ends}); add them around the charter, as templates/tracking-issue.md has them"
-        )
+    problem = section_problem(body)
+    if problem:
+        raise SpliceError(problem)
     start, end = body.index(SECTION_BEGIN) + len(SECTION_BEGIN), body.index(SECTION_END)
-    if end < start:
-        raise SpliceError(f"{SECTION_END} comes before {SECTION_BEGIN}; put the charter section between them")
     return body[:start] + "\n" + markdown.strip("\n") + "\n" + body[end:]
 
 
