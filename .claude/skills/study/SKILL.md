@@ -165,7 +165,7 @@ Grilling, still uncapped, comes after a verdict of build it or prototype first, 
 
 The intake frames the study: who it's for, what problem, what success looks like, and any hard limits. It has no question cap: it ends once the study is framed, never at a count of questions.
 
-- Its questions are decision questions (the flow's "Decision questions"): each with its recommendation and evidence, checked before each round by `planning-checker`, and posted on the research issue as soon as it's answered, each answer quoted word for word and tagged. Of the checks, it gets only the one before each round: no end check or re-read.
+- Its questions are decision questions (the flow's "Decision questions"): each with its recommendation and evidence, checked before each round by `planning-checker`, and posted on the research issue as soon as it's answered, each answer quoted word for word and tagged. Of the checks, it gets only the one before each round: no end check until spec #505's open question on it is settled.
 - A question the intake doesn't ask goes to the panel (into the gatherer's or the question writer's brief) or to grilling, and the intake's last post lists each with where it went. None is dropped.
 
 ## 7. The panel
