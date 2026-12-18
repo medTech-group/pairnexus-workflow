@@ -24,7 +24,7 @@ The [branch](#branch) holding your project's finished version; some projects ren
 
 ### Commit
 
-One saved step of a change on a [branch](#branch), with a note of what it does.
+One saved step of a change on a [branch](#branch), noting what it does.
 
 **Why it matters to you:** each step can be undone on its own.
 
@@ -38,7 +38,7 @@ A request to bring a [branch](#branch)'s changes into [`main`](#main). Each one 
 
 Tests that run by themselves (CI, continuous integration) on each [pull request](#pull-request-pr): green if they pass, red if not.
 
-**Why it matters to you:** red means something is broken: never [merge](#merge) until they're green.
+**Why it matters to you:** red means something is broken: don't [merge](#merge) yet.
 
 ### Merge
 
@@ -48,9 +48,9 @@ Bringing a [pull request](#pull-request-pr)'s changes into [`main`](#main): ask 
 
 ### Merge queue
 
-GitHub [merging](#merge) [pull requests](#pull-request-pr) in turn, each tested with [`main`](#main) and those ahead. "Use a merge queue" turns it on.
+GitHub [merging](#merge) [pull requests](#pull-request-pr) in turn, each tested with [`main`](#main) and those ahead.
 
-**Why it matters to you:** a green pull request never goes stale while `main` moves.
+**Why it matters to you:** a green pull request never goes stale as `main` moves.
 
 ### Revert
 
@@ -62,13 +62,13 @@ Undoing a [merged](#merge) change with a new [pull request](#pull-request-pr): a
 
 A [pull request](#pull-request-pr)'s link to a working copy of the change, to try before you [merge](#merge). "Add try-it links" turns them on.
 
-**Why it matters to you:** you see the change itself, not only its code.
+**Why it matters to you:** you see the change, not only its code.
 
 ### Cloud session
 
-Claude Code on Anthropic's computers, from the Claude app or claude.ai/code.
+Claude Code on Anthropic's computers, via the Claude app or claude.ai/code.
 
-**Why it matters to you:** nothing to install on your computer.
+**Why it matters to you:** nothing to install.
 
 ## The kit's words
 
@@ -76,7 +76,7 @@ Claude Code on Anthropic's computers, from the Claude app or claude.ai/code.
 
 How a session begins: Claude asks "What are we working on?" with choices; type `/start` any time.
 
-**Why it matters to you:** you never need to remember a command.
+**Why it matters to you:** you never need to recall a command.
 
 ### Experience level
 
@@ -88,19 +88,31 @@ How a session begins: Claude asks "What are we working on?" with choices; type `
 
 One small piece of work as a GitHub issue: what to build and how to tell it's done.
 
-**Why it matters to you:** each ticket is built in its own session and [pull request](#pull-request-pr).
+**Why it matters to you:** each is built in its own session and [pull request](#pull-request-pr).
 
 ### Spec
 
 A bigger feature written down with its decisions and tests, then split into [tickets](#ticket).
 
-**Why it matters to you:** you agree what gets built before code is written.
+**Why it matters to you:** you agree what gets built first.
+
+### Decided for you
+
+What Claude settled while planning, with reasons, in a [spec](#spec) or [ticket](#ticket).
+
+**Why it matters to you:** you're asked only what's yours; object to any line.
+
+### The batch
+
+Questions only you can answer on a [spec](#spec) draft, asked together, once.
+
+**Why it matters to you:** you answer in one sitting.
 
 ### Map
 
-A plan for work too big or unclear for one [spec](#spec), decided one question at a time.
+A plan for work too big for one [spec](#spec), decided one question at a time.
 
-**Why it matters to you:** a big idea is settled step by step.
+**Why it matters to you:** a big idea is settled in steps.
 
 ### Study
 
@@ -134,42 +146,42 @@ One issue listing, a comment each, lesser problems reviews find outside a change
 
 ### Architecture
 
-How your code is laid out, in `docs/architecture/`: an overview of shared rules, a page per part, and the pages list, built by the kit, of their interfaces and helpers.
+Your code's layout, in `docs/architecture/`: an overview of shared rules, a page per part, and the pages list, built by the kit, of their interfaces and helpers.
 
-**Why it matters to you:** each session and [review panel](#review-panel) reads the pages a change touches, so new code follows your rules.
+**Why it matters to you:** each [review panel](#review-panel) reads the pages a change touches, so new code follows your rules.
 
 ### Solo mode
 
 A project before GitHub protects [`main`](#main): the kit refuses Claude's changes straight to `main`.
 
-**Why it matters to you:** Claude's changes reach `main` only when you [merge](#merge), on GitHub's free plan too.
+**Why it matters to you:** Claude's changes reach `main` only when you [merge](#merge).
 
 ### Protect `main`
 
-GitHub's own rules (a ruleset), ending [solo mode](#solo-mode): every change to [`main`](#main) goes through a [pull request](#pull-request-pr), and "Require these checks" stops a [merge](#merge) while [checks](#checks-ci) fail.
+GitHub's rules (a ruleset), ending [solo mode](#solo-mode): every change to [`main`](#main) goes through a [pull request](#pull-request-pr); "Require these checks" stops a [merge](#merge) while [checks](#checks-ci) fail.
 
 **Why it matters to you:** GitHub itself then stops mistakes reaching `main`.
 
 ### Unattended run
 
-Claude building ready [tickets](#ticket) while you're away, each in its own [cloud session](#cloud-session). "Set up unattended runs" prepares it.
+Claude building ready [tickets](#ticket) while you're away, each in a [cloud session](#cloud-session).
 
-**Why it matters to you:** work moves on; you come back to a report.
+**Why it matters to you:** work goes on; you come back to a report.
 
 ### Conductor
 
-The session running an [unattended run](#unattended-run): it hands out [tickets](#ticket), moves [pull requests](#pull-request-pr) on and reports.
+The session running an [unattended run](#unattended-run): it hands out [tickets](#ticket) and reports.
 
 **Why it matters to you:** you talk to it about a run.
 
 ### Profile
 
-Your project's kit settings in `.claude/workflow/profile.toml`: which is [`main`](#main), test commands and more.
+Your project's kit settings in `.claude/workflow/profile.toml`, like its test commands.
 
 **Why it matters to you:** Claude reads it instead of guessing.
 
 ### Check the set-up
 
-Ask Claude to "check the set-up" for what's missing, each with its fix, like [Protect `main`](#protect-main).
+Ask Claude to "check the set-up" for what's missing, each with its fix.
 
-**Why it matters to you:** you see what's set up and what's left.
+**Why it matters to you:** you see what's left to set up.
