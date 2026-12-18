@@ -151,6 +151,28 @@ def test_an_issue_that_isnt_a_positive_whole_number_is_refused(project, capsys, 
     assert not _record(project).exists() and not (project / "out.md").exists()
 
 
+# Each other action with what it needs, so `--issue` is the one thing wrong.
+OTHER_ACTIONS = {
+    "get": [],
+    "patch": ["--patch", "p.json"],
+    "drop": ["--ticket", "7", "--head", "a" * 40, "--answer", state.DROP_ANSWERS[0], "--out", "out.md"],
+    "queue": ["--queue", "on", "--out", "out.md"],
+    "join": ["--fetch", "--out", "out.md"],
+    "joined": [],
+}
+
+
+@pytest.mark.parametrize("action", sorted(OTHER_ACTIONS))
+def test_issue_is_refused_on_the_other_state_actions(project, capsys, action):
+    (project / "body.md").write_text(GOOD)
+    (project / "p.json").write_text("{}")
+    with pytest.raises(SystemExit) as e:
+        cli.main(["state", action, "--body", "body.md", *OTHER_ACTIONS[action], "--issue", "12"])
+    assert e.value.code == 2
+    assert "--issue is for state init and state put" in capsys.readouterr().err
+    assert not _record(project).exists() and not (project / "out.md").exists()
+
+
 def _approved():
     c = _charter()
     c["approved"] = {"by": "o", "at": "2026-10-11T10:00:00Z", "source": "go"}
