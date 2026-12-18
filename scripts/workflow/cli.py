@@ -2805,10 +2805,13 @@ def main(argv: list[str] | None = None) -> int:
         p.error("state join needs --out, and --issues and --permissions (or --fetch)")
     if a.cmd == "state" and a.action == "join" and a.fetch and (a.issues or a.permissions):
         p.error("state join: give --fetch or --issues and --permissions, not both")
-    out, sys.stdout = sys.stdout, _Stdout(sys.stdout)
+    out = sys.stdout
+    if out is not None:  # None: descriptor 1 was closed at start, and `print` writes nothing
+        sys.stdout = _Stdout(out)
     try:
         code = a.fn(a)
-        sys.stdout.flush()  # what the buffer holds meets a closed pipe here, not at exit
+        if out is not None:
+            sys.stdout.flush()  # what the buffer holds meets a closed pipe here, not at exit
         return code
     except _OutputError as e:
         _drop(out)  # so the rest isn't written again at exit

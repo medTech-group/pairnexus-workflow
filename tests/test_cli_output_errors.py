@@ -113,6 +113,33 @@ def test_ready_into_a_closed_pipe_as_a_subprocess(tmp_path):
     assert p.returncode == 141
 
 
+def _no_stdout(root, *args, stdin=None) -> subprocess.CompletedProcess:
+    """The command run with file descriptor 1 closed, so Python's `sys.stdout` is None."""
+    return subprocess.run([sys.executable, "-B", str(CLI), *args], cwd=root, env=_subenv(root), input=stdin,
+                          stderr=subprocess.PIPE, timeout=120, preexec_fn=lambda: os.close(1))
+
+
+def test_no_standard_output_is_left_alone(monkeypatch, capsys, tmp_path):
+    """A descriptor 1 closed at start leaves `sys.stdout` None: `print` writes nothing, and `main` neither wraps it nor flushes it."""
+    _env(monkeypatch, tmp_path)
+    monkeypatch.setattr(sys, "stdout", None)
+    assert cli.main(["version", "--repo"]) == 0
+    assert sys.stdout is None
+    assert capsys.readouterr().err == ""
+
+
+def test_no_standard_output_as_a_subprocess(tmp_path):
+    p = _no_stdout(tmp_path, "version")
+    assert p.stderr.decode() == ""
+    assert p.returncode == 0
+
+
+def test_no_standard_output_in_a_hook_as_a_subprocess(tmp_path):
+    p = _no_stdout(tmp_path, "hook", "guard", stdin=b"{}")
+    assert b"Traceback" not in p.stderr, p.stderr
+    assert p.returncode == 0, p.stderr
+
+
 def test_a_closed_pipe_elsewhere_is_not_taken_for_the_output(monkeypatch, tmp_path):
     """A `BrokenPipeError` a command meets on its own pipe isn't standard output's: it isn't hidden as one."""
     _env(monkeypatch, tmp_path)
