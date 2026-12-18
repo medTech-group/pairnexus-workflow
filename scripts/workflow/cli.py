@@ -2447,6 +2447,8 @@ def cmd_hook(a) -> int:
         event = {}  # the guard decides what a malformed event means
     try:
         return _hook_guard(event, raw) if a.name == "guard" else HOOKS[a.name](event)
+    except _OutputError:
+        raise  # standard output's, not the hook's: `main` says it
     except Exception as e:  # a bug in a hook must not stop the session; say so
         if a.name == "guard":
             firm = roles.env_role()

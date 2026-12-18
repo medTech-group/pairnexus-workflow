@@ -200,6 +200,42 @@ class _RawRefusing(io.RawIOBase):
         return len(b)
 
 
+def _hook(monkeypatch, tmp_path, stdout, name="repair"):
+    """`cli.main(["hook", name])` in a ticket session of a set-up project, the event `{}` on standard input."""
+    _env(monkeypatch, tmp_path)
+    monkeypatch.setenv("WORKFLOW_ROLE", "ticket")
+    (tmp_path / ".claude/workflow").mkdir(parents=True)
+    (tmp_path / ".claude/workflow/profile.toml").write_text('[project]\nname = "demo"\nrepo = "acme/demo"\n', encoding="utf-8")
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"{}"), encoding="utf-8"))
+    monkeypatch.setattr(sys, "stdout", stdout)
+    return cli.main(["hook", name])
+
+
+def test_a_hooks_full_disk_is_one_line_on_stderr(monkeypatch, capsys, tmp_path):
+    """A hook catches its own failures, but not standard output's: they reach `main`."""
+    code = _hook(monkeypatch, tmp_path, _Refusing(OSError(errno.ENOSPC, "No space left on device")))
+    assert code == 1
+    assert capsys.readouterr().err == "workflow: couldn't write the output: No space left on device\n"
+
+
+def test_a_hooks_closed_pipe_ends_quietly(monkeypatch, capsys, tmp_path):
+    code = _hook(monkeypatch, tmp_path, _Refusing(BrokenPipeError(errno.EPIPE, "Broken pipe")))
+    assert code == 141
+    assert capsys.readouterr().err == ""
+
+
+def test_a_hooks_own_failure_is_still_its_own_line(monkeypatch, capsys, tmp_path):
+    """The other side: a hook's own error is still caught and named, as before."""
+
+    def boom(event):
+        raise RuntimeError("boom")
+
+    monkeypatch.setitem(cli.HOOKS, "repair", boom)
+    code = _hook(monkeypatch, tmp_path, io.StringIO())
+    assert code == 1
+    assert capsys.readouterr().err == "workflow repair hook failed (RuntimeError: boom); it did nothing this time\n"
+
+
 # An output that can't take a character.
 
 
