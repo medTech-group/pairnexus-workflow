@@ -23,7 +23,7 @@ _URL_CREDENTIALS = re.compile(r"(?<=://)[^/\s@'\"]+@")
 # A token variable's value, quoted or not, shell's and PowerShell's.
 _SECRET_VARS = re.compile(r"(?i)\b(\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|CREDENTIALS?)\w*)([ \t]+=[ \t]*|=(?:[ \t]+(?=['\"]))?)(?:'[^']*'|\"[^\"]*\"|\S+)")
 # A header's value: `Authorization: [scheme] <value>`, `Bearer <value>`, git's `extraheader=<value>`.
-_SECRET_HEADERS = re.compile(r"(?i)(authorization:\s*(?:\w+\s+)?|bearer\s+|extraheader=)[^\s\"']+")
+_SECRET_HEADERS = re.compile(r"(?i)(?:(authorization:\s*)(?:[a-z]+\s+)?|(bearer\s+|extraheader=))[^\s\"']+")
 # GitHub's token shapes, wherever they stand: a classic or app token
 # (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`) and a fine-grained one (`github_pat_`),
 # however many of their characters are there; and one with at least 30 of
@@ -39,5 +39,5 @@ def mask(text: str) -> str:
     """`text` with each credential in it as `…`."""
     text = _URL_CREDENTIALS.sub("…@", text)
     text = _SECRET_VARS.sub(r"\1\2…", text)
-    text = _SECRET_HEADERS.sub(r"\1…", text)
+    text = _SECRET_HEADERS.sub(r"\1\2…", text)
     return _GITHUB_TOKENS.sub("…", text)

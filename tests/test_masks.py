@@ -212,3 +212,51 @@ def test_the_page_with_the_masking_rule_covers_doctor():
     assert "Covers: scripts/workflow/doctor.py" in lines
     covers = [line for line in lines if line.startswith("Covers: ")]
     assert covers == sorted(covers)
+
+
+# ---------- doctor, round 2 ----------
+
+# (the error text `gh` prints, the secret in it that must never be shown)
+DOCTOR_HEADERS = [
+    ("gh: request with Authorization: S3cretValueX9q refused (HTTP 403)", "S3cretValueX9q"),
+    ("gh: Authorization:S3cretValueX9q (HTTP 403)", "S3cretValueX9q"),
+    ("gh: request with Authorization: OnlyLettersSecret refused (HTTP 403)", "OnlyLettersSecret"),
+    ("gh: request with Authorization: Negotiate Ng9SecretValue refused (HTTP 403)", "Ng9SecretValue"),
+    ("gh: request with Authorization: S3cretValueX9q\nrefused (HTTP 403)", "S3cretValueX9q"),
+]
+# The same, with three more.
+DOCTOR_HEADERS_KEPT = [
+    ("gh: request with Authorization: token Xy7Secret9Value refused (HTTP 403)", "Xy7Secret9Value"),
+    ("gh: request with Authorization: Bearer Bz4Secret8Value refused (HTTP 403)", "Bz4Secret8Value"),
+    ("gh: request with Authorization: Basic QmFzaWM6U2VjcmV0== refused (HTTP 403)", "QmFzaWM6U2VjcmV0"),
+    *DOCTOR_HEADERS,
+]
+
+
+@pytest.mark.parametrize("stderr, secret", DOCTOR_HEADERS_KEPT, ids=[f"doctor {n}" for n in range(len(DOCTOR_HEADERS_KEPT))])
+def test_doctor_mask_round_2_headers(stderr, secret):
+    shown = masks.mask(stderr)
+    assert secret not in shown and "Authorization:" in shown and "…" in shown, repr(shown)
+    assert "(HTTP 403)" in shown, repr(shown)
+    assert masks.mask(shown) == shown
+
+
+@pytest.mark.parametrize("stderr, secret", DOCTOR_HEADERS, ids=[f"doctor {n}" for n in range(len(DOCTOR_HEADERS))])
+def test_doctor_reports_round_2_headers(tmp_path, stderr, secret):
+    path = _bin(tmp_path, gh=_failing_gh(stderr))
+    for experience in ("developer", "new"):
+        r = _report(tmp_path, _protected(tmp_path / experience), path=path, env={"WORKFLOW_EXPERIENCE": experience})
+        assert _lines(r)["github.ruleset"]["status"] == "cant_check"
+        for line in r["lines"]:
+            for value in line.values():
+                assert secret not in str(value), line
+        p = _doctor(tmp_path, _protected(tmp_path / f"{experience}-text"), path=path, env={"WORKFLOW_EXPERIENCE": experience})
+        assert p.returncode == 0, p.stderr
+        assert secret not in _squashed(p.stdout + p.stderr)
+
+
+def test_doctor_round_2_headers_in_the_guard(tmp_path):
+    from test_guard_solo_github import API, act, on_disk
+
+    r = act(on_disk(tmp_path, False), f"curl -X DELETE -H 'Authorization: S3cretValueX9q x' {API}/rulesets/42").reason
+    assert "S3cretValueX9q" not in r and f"{API}/rulesets/42" in r, r
