@@ -25,6 +25,17 @@ def released(text: str | None = None) -> str:
     return text.split("\n## ")[2].split()[0].lstrip("v")
 
 
+def released_log(version: str = "0.1.99", text: str | None = None) -> str:
+    """The changelog as a release leaves it: `version`'s heading straight
+    under "## Unreleased", every note under that heading and "## Unreleased"
+    empty, so a test checks a ticket's note is found after a release too
+    (#1030)."""
+    text = (KIT / "CHANGELOG.md").read_text() if text is None else text
+    log = text.replace("## Unreleased\n", f"## Unreleased\n\n## {version}\n", 1)
+    assert f"## Unreleased\n\n## {version}\n" in log
+    return log
+
+
 def entry(ticket: str, notes: str | None = None) -> str:
     """The note whose heading ends with `(<ticket>).`, from that heading down
     to the next note's (#717), never an earlier note naming the ticket in its
