@@ -321,3 +321,13 @@ def test_the_changelog_notes_it_and_version_is_not_bumped():
     assert "`VERSION` is unchanged" in note
     assert "tests/test_cli_output_errors.py" in note
     assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
+
+
+def test_the_architecture_page_gives_one_rule_for_printing():
+    """The `_print_text` line and the `_Stdout` line agree: inside `main` a command prints as it likes."""
+    lines = (KIT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8").splitlines()
+    text = next(l for l in lines if l.startswith("- `_print_text`: in `cli.py`"))
+    stdout = next(l for l in lines if l.startswith("- `_Stdout`: in `cli.py`"))
+    assert "calls it rather than printing directly" not in text
+    assert "`_Stdout`" in text and "a stream `main` doesn't wrap" in text
+    assert "A command prints as it likes" in stdout
