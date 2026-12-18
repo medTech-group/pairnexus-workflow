@@ -66,7 +66,7 @@ def _charter():
 def test_a_charter_change_gives_loads_words_then_its_context(tmp_path, capsys, said):
     s = state.empty(_charter())
     s["run_id"] = "2026-11-13-unreadable"
-    (tmp_path / "body.md").write_text(state.put("## Run\n", s), encoding="utf-8")
+    (tmp_path / "body.md").write_text(state.put("## Run\n\n<!-- workflow-charter:begin -->\n## Run charter\n<!-- workflow-charter:end -->\n", s), encoding="utf-8")
     changed = json.loads(json.dumps(s))
     changed["charter"]["limits"]["ends_at"] = "2099-10-14T03:30:00Z"
     assert charter.validate(changed["charter"]) == []
