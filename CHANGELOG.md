@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**`workflow state put` refuses a body without the run's charter, and records the run's issue** (#324, part 1 of #200). In a pair-drop run, a tracking issue's body was replaced by a placeholder, and for about a minute the run's charter and state were gone. `state put` now refuses a body without one charter section (one `<!-- workflow-charter:begin -->`, then one `<!-- workflow-charter:end -->`), in the words `charter splice` uses, and writes nothing to `--out`; it already refused an invalid state. `state init` and `state put` take `--issue <n>`, the tracking issue's number, and record it in `.workflow/run/issue` (git-ignored), where the guard will read which issue is the run's (#325); a number that isn't a whole number above 0 is refused. The conductor skill's "To write it" step now updates the issue only with the `--out` file `state put` wrote, never with a body typed into the tool call, and passes `--issue`; the kick-off's `state init` records the tracking issue's number the same way.
+
+- **For projects updating:** nothing to do. A run in progress records its issue at the conductor's next state write. `VERSION` is unchanged. Tests: `tests/test_state_put_charter.py`.
+
 ## 0.1.26
 
 **ADR 0003's item 5: once a draft exists, your questions come in one batch.**

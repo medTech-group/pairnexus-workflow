@@ -258,7 +258,7 @@ def _put(tmp_path, at):
     s = state.empty(c)
     s["tickets"] = {"12": {"status": "merged", "pr": 40, "settled_at": at}}
     (tmp_path / "s.json").write_text(json.dumps(s))
-    (tmp_path / "body.md").write_text("# Run\n")
+    (tmp_path / "body.md").write_text("# Run\n\n<!-- workflow-charter:begin -->\n## Run charter\n<!-- workflow-charter:end -->\n")
     env = {**os.environ, "CLAUDE_PROJECT_DIR": str(tmp_path)}
     return subprocess.run(
         [sys.executable, str(CLI), "state", "put", "--body", "body.md", "--state", "s.json", "--out", "out.md"],
