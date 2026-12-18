@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 0.1.26
+
+**ADR 0003's item 5: once a draft exists, your questions come in one batch.**
+- **What you are asked:** once a spec's draft exists, a question a planning round's fix raises goes to you only when it is one of three kinds. It would change your own words, it touches a safety rule, or there is no basis for a recommendation.
+- **What the session decides:** every other question, written as a numbered "Decided for you" line with what it rests on, what it gives up and what would make it wrong. A spec's lines go last in its body, a breakdown's in its tickets, and a pull request's in its body. One that replaces a recommendation you accepted names it, and stands unless you object.
+- **When they are asked:** the questions of the three kinds wait for one batch after the last planning round, checked against the current draft first. For a spec under its safety rules, a batch comes with each round that raises one.
+- **Leaving one open:** on a spec, a batch question you leave open or don't answer is now an open finding, not a Further Notes question. It holds the tickets it touches, or all of the spec's tickets when it touches none.
+- **Elsewhere:** an edit after publishing, a map decision's or a spec session's pull request, the breakdown and a quick ticket each ask the three kinds together, in one batch (the breakdown's and a quick ticket's with no check before it). A pull request lists a question left open in its body, and the breakdown holds its tickets with "Open:" lines. The breakdown check now runs before you see the breakdown, so you agree it once.
+- **The reads:** the re-reads after a draft's question rounds, an edit's and the breakdown check's are gone. One read after the last round reads the fixes, the new "Decided for you" lines and what the batch's answers changed, and asks nothing. A quick ticket keeps its one re-read, and so does a map decision that changes no ADR or glossary; neither asks anything.
+
+**Words a session reads:** these rules are new text, so sessions read more: 2,065 words more on a quick ticket, 3,502 on a spec, 1,774 on building a ticket and 337 on a run. A wording pass to take them back without changing a rule is filed as #1027. The notes below that say item 5's last ticket brings the sum to 0 or below predate the owner's choice recorded in #971's note.
+
+- **For projects updating to 0.1.26:**
+  - **Planning in progress when you update** (a spec draft, an edit to a published spec, a map decision or a planning pull request): questions already asked stand. From now on its fix questions follow the new rule (ADR 0003): only the three kinds wait for the batch, and the session decides the rest as "Decided for you" lines.
+  - **A breakdown begun before you update:** a session that carries it on keeps every round's answers and fixes, then shows it and asks you to agree it once more.
+  - Nothing else to do.
+
 **Two changelog-note tests pass after a release too** (#1030). On the 0.1.26 release commit, #1022's and #1028's note tests in `tests/test_kit_text.py` failed: besides finding their note through `changelog_notes.entry()`, each also looked for it in the `## Unreleased` section alone, which a release empties by moving every note under its version. Each now finds its note through `entry()` only, as #969's and #970's do, still checks `VERSION` against `released()`, and is run again on the changelog as a release leaves it (a version heading straight under `## Unreleased`, every note under it). A new test fails when any test file in `tests/` reads the `## Unreleased` section alone (a call given `"## Unreleased\n"` then `"\n## "`), through `_calls_given`, the file's one call scanner, which now takes the string that must come next.
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_kit_text.py`.
@@ -1252,7 +1269,6 @@ The overview (`docs/architecture/README.md`) is never a page: its `Covers:` line
 - **The `upgrade-setup` skill,** at `queue` `null` with neither the `github.merge_queue` nor the `github.up_to_date` line (no ruleset in force), says the `github.ruleset` line's message instead.
 - Tests: `tests/test_doctor_merge_queue.py`.
 - **For projects updating:** nothing to do. A conductor that read a whole null as "can't tell" now reads `queue: null` as on and `queue: false` as off in these cases, as it already did where the rulesets could be placed. `workflow doctor --strict` now fails, with the can't-tell line, where the default branch is unknown and a ruleset excluding it has a merge-queue rule: it used to read the queue as off there. `merge-check` no longer reports a ruleset whose exclude names the base branch as one it can't place (`required_unknown`, `queue_unsure`), so its required checks no longer hold a pull request back.
-
 
 **The conductor never builds a ticket named to it: "build #12" becomes a run for #12** (#308).
 
