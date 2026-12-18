@@ -10,7 +10,7 @@ import kit_text
 import pytest
 import test_planning_rounds
 import test_planning_six_kinds
-from changelog_notes import entry, released, since_0110
+from changelog_notes import entry, released, released_log, since_0110
 from conftest import KIT
 
 HELPERS = ("_read", "_flatten", "_between", "_planning", "_lead")
@@ -1141,7 +1141,7 @@ def test_the_changelog_notes_1022_under_unreleased_with_version_unchanged():
 
 
 def test_the_changelog_notes_1022_still_found_once_a_release_moves_them():
-    _check_note_1022(_released_log())
+    _check_note_1022(released_log())
 
 
 # --- #1028: planning-checker's last read and its sections as written, read once ---
@@ -1318,23 +1318,31 @@ def test_the_changelog_notes_1028_under_unreleased_with_version_unchanged():
 
 
 def test_the_changelog_notes_1028_still_found_once_a_release_moves_them():
-    _check_note_1028(_released_log())
+    _check_note_1028(released_log())
 
 
 # --- #1030: a changelog note test passes after a release too ---
 
 
-def _released_log() -> str:
-    """The changelog as a release leaves it: a version heading straight under
-    `## Unreleased`, every note under that heading and `## Unreleased` empty
-    (CONTRIBUTING.md; #940's and #888's tests do the same)."""
-    log = kit_text._read("CHANGELOG.md").replace("## Unreleased\n", "## Unreleased\n\n## 0.1.99\n", 1)
-    assert "## Unreleased\n\n## 0.1.99\n" in log
-    return log
+def test_the_released_log_comes_from_the_shared_helper():
+    """The overview's "Reuse, not copies" (round 1 of #1030, finding 2): the
+    changelog as a release leaves it is `released_log` in `changelog_notes.py`,
+    listed on its architecture page, never rewritten here."""
+    import changelog_notes
+
+    log = "# Changelog\n\n## " + "Unreleased\n\n**A note** (#1).\n\n## 0.1.9\n"
+    moved = changelog_notes.released_log("0.2.0", log)
+    assert moved == "# Changelog\n\n## " + "Unreleased\n\n## 0.2.0\n\n**A note** (#1).\n\n## 0.1.9\n"
+    assert released(moved) == "0.2.0"
+    assert "_released_log" not in _defined("tests/test_kit_text.py")
+    cuts = _calls_given("tests/test_kit_text.py", "## " + "Unreleased", funcs=("replace",))
+    assert not cuts, f"the changelog rewritten by hand on lines {cuts}"
+    helpers = kit_text._between(kit_text._read(PAGE), "\n## Helpers\n", "\n## ")
+    assert "- `released_log`: in `changelog_notes.py`" in helpers
 
 
 def test_a_released_log_has_no_note_left_under_unreleased():
-    log = _released_log()
+    log = released_log()
     empty = log.index("## Unreleased\n\n## 0.1.99\n")
     for ticket in ("#1022", "#1028"):
         assert log.index(f"({ticket})") > empty, ticket
@@ -1401,5 +1409,5 @@ def _check_note_1030(log: str) -> None:
 
 def test_the_changelog_note_1030_with_version_unchanged():
     _check_note_1030(kit_text._read("CHANGELOG.md"))
-    _check_note_1030(_released_log())
+    _check_note_1030(released_log())
     assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
