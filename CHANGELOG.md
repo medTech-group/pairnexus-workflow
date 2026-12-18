@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**The architecture page says how a test gets an awkward `project.repo` past the profile** (#1042). Found in Correctness pass 2 of #327's pull request #1038. `docs/architecture/scripts--workflow.md`'s `has_control` line said a test that needs a control character past the profile patches `issues.CC`; since #327, `profile.parse` also checks the repo against `profile.REPO`, GitHub's `owner/name` rule, so `issues.CC` alone leaves a repo such as `acme/de\nmo` refused ("project.repo must be owner/repo"). The line now says such a test patches both `issues.CC` and `profile.REPO`, with the shared test helper `past_the_profile` in `tests/profile_patches.py` (listed in `docs/architecture/tests.md`), and the `REPO` line points to it.
+**The architecture page says how a test gets an awkward `project.repo` past the profile** (#1042). Found in Correctness pass 2 of #327's pull request #1038. `docs/architecture/scripts--workflow.md`'s `has_control` line said a test that needs a control character past the profile patches `issues.CC`; since #327, `profile.parse` also checks the repo against `profile.REPO`, GitHub's `owner/name` rule, so `issues.CC` alone leaves a repo such as `acme/de\nmo` refused ("project.repo must be owner/repo"). The line now says such a test patches both `issues.CC` and `profile.REPO`, with the shared test helper `past_the_profile` in `tests/profile_patches.py` (listed in `docs/architecture/tests.md`), and that the repo still holds exactly one `/`, since `profile.parse` refuses `acme/de/mo` before either check; the `REPO` line points to it.
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_profile_repo_patch_doc.py`.
 

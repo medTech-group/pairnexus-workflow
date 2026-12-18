@@ -104,3 +104,22 @@ def test_the_page_names_the_shared_helper():
     for sentence in found:
         assert "`past_the_profile`" in sentence and "`tests/profile_patches.py`" in sentence, sentence
         assert "test_fetch_failure_repo.py" not in sentence, sentence
+
+
+# --- round 1, finding 3: a repo without exactly one `/` stays refused ---
+
+
+@pytest.mark.parametrize("repo", ["acme/de/mo", "acme", ""])
+def test_a_repo_without_one_slash_stays_refused_with_both_patched(monkeypatch, tmp_path, repo):
+    """`profile.parse` counts the `/` before either patched check."""
+    profile_patches.past_the_profile(monkeypatch)
+    with pytest.raises(profile_mod.ProfileError) as refused:
+        profile_mod.parse({"project": {"name": "demo", "repo": repo}}, tmp_path)
+    assert str(refused.value) == "project.repo must be owner/repo"
+
+
+def test_the_page_says_the_repo_still_holds_one_slash():
+    line = next(l for l in _read(PAGE).splitlines() if l.startswith("- `has_control`: in `issues.py`"))
+    said = [s for s in _sentences(line) if "exactly one `/`" in s]
+    assert len(said) == 1, said
+    assert "before either check" in said[0] and "`acme/de/mo`" in said[0], said[0]
