@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import issues as issues_mod
-from .profile import _FENCE, PROFILE_PATH, ProfileError, parse
+from .profile import _FENCE, LOGIN, PROFILE_PATH, REPO, ProfileError, parse
 
 # Where GitHub looks for CODEOWNERS, in its order: it reads the first it finds.
 CODEOWNERS_PATHS = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
@@ -38,9 +38,6 @@ WORKER_NAME_MAX = 63  # a Worker's name is a DNS label; the package's is cut the
 
 # GitHub's rules: a login of letters, digits and single inner hyphens; a
 # repository name of letters, digits, `.`, `_` and `-`, but not `.` or `..`.
-_LOGIN = r"(?=.{1,39}/|.{1,39}$)[A-Za-z0-9](?:-?[A-Za-z0-9])*"
-LOGIN = re.compile(rf"^{_LOGIN}$")
-REPO = re.compile(rf"^{_LOGIN}/(?!\.\.?$)(?!.*\.[Gg][Ii][Tt]$)[A-Za-z0-9._-]{{1,100}}$")  # `x.git` is a clone URL's ending
 _TABLE = re.compile(r"^\s*\[")
 _PROJECT_TABLE = re.compile(r"^\s*\[\s*project\s*\]\s*(#.*)?$")
 # `key = "value"` or `key = 'value'`, then anything (a comment) after it.
