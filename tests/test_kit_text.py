@@ -1407,6 +1407,16 @@ def _check_note_1030(log: str) -> None:
         assert words in note, words
 
 
+def test_the_changelog_note_1030_cites_contributing_only_where_it_says_so():
+    """Round 1 of #1030, finding 3: a reader following the note's or the
+    helper's citation to learn how a release treats `## Unreleased` finds it."""
+    import changelog_notes
+
+    says_so = "Unreleased" in kit_text._read("CONTRIBUTING.md")
+    for text in (entry("#1030"), changelog_notes.released_log.__doc__):
+        assert says_so or "CONTRIBUTING.md" not in text, text[:80]
+
+
 def test_the_changelog_note_1030_with_version_unchanged():
     _check_note_1030(kit_text._read("CHANGELOG.md"))
     _check_note_1030(released_log())
