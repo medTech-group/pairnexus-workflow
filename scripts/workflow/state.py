@@ -46,6 +46,7 @@ from typing import Any
 
 from . import charter as charter_mod
 from . import issues as issues_mod
+from . import profile as profile_mod
 
 BEGIN = "<!-- workflow-state:begin (written by the conductor; edit only through `workflow state`) -->"
 END = "<!-- workflow-state:end -->"
@@ -280,11 +281,8 @@ def issue_number(text: Any) -> int | None:
 def recorded_issue(root: Path) -> int | None:
     """The run's issue recorded under `root`, None when there is none or the
     file can't be read as one number."""
-    try:
-        text = (Path(root) / ISSUE_FILE).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None
-    return issue_number(text.removesuffix("\n"))
+    text, _ = profile_mod.read_file(Path(root) / ISSUE_FILE)  # never raises, nor opens a folder or a pipe
+    return None if text is None else issue_number(text.removesuffix("\n"))
 
 
 def record_issue(root: Path, number: int) -> None:

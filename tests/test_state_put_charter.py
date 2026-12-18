@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 
 import pytest
 
@@ -180,6 +181,21 @@ def test_a_record_that_isnt_a_number_reads_as_none(project, text):
 def test_a_record_that_is_a_folder_reads_as_none(project):
     _record(project).mkdir(parents=True)
     assert state.recorded_issue(project) is None
+
+
+def test_a_record_that_is_a_pipe_reads_as_none_without_opening_it(project):
+    # Read through the kit's shared file read, which never opens a pipe: opened, it would block.
+    _record(project).parent.mkdir(parents=True)
+    os.mkfifo(_record(project))
+    got = []
+    reader = threading.Thread(target=lambda: got.append(state.recorded_issue(project)), daemon=True)
+    reader.start()
+    reader.join(10)
+    if reader.is_alive():  # blocked opening the pipe: release it, then fail
+        os.close(os.open(_record(project), os.O_WRONLY | os.O_NONBLOCK))
+        reader.join(10)
+        pytest.fail("recorded_issue opened the pipe and blocked")
+    assert got == [None]
 
 
 def test_a_record_that_cant_be_written_is_refused_and_nothing_written(project, capsys):
