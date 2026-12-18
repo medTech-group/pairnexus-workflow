@@ -19,7 +19,7 @@ Read first: the flow, `DOCS/charter.md`, `DOCS/enforcement.md` and the profile.
 
 **The run's state** lives in the tracking issue's body.
 - To read it: save the body to `.workflow/run/body.md` (`issue_read`, or `gh api repos/<repo>/issues/<n> --jq .body > .workflow/run/body.md`), then run `WF state get --body .workflow/run/body.md`.
-- To write it: re-read the body first, merge your change into whatever is there now, then run `WF state put --body .workflow/run/body.md --state .workflow/run/state.json --out .workflow/run/body.md --issue <n>` and update the issue with that file, the `--out` file `state put` wrote, never with a body typed into the tool call. `--issue` records the run's issue in `.workflow/run/issue` for the guard. You are its only writer, but the owner may have edited the issue.
+- To write it: re-read the body first, merge your change into whatever is there now, then run `WF state put --body .workflow/run/body.md --state .workflow/run/state.json --out .workflow/run/body.md --issue <n>` and update the issue with that file, the `--out` file `state put` wrote, never with a body typed into the tool call: `gh api -X PATCH repos/<repo>/issues/<n> -F body=@.workflow/run/body.md`, or `issue_write` with that file's exact text. `--issue` records the run's issue in `.workflow/run/issue` for the guard. You are its only writer, but the owner may have edited the issue.
 
 **Your posts carry the marker.** Everything you post on GitHub (comments, issues, the tracking issue's body) goes out under the owner's account, as the ticket sessions' posts do. End every body with this line, which tells agents' posts from the owner's own words; the guard refuses a post without it:
 

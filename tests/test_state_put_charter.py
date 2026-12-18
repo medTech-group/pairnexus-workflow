@@ -280,6 +280,15 @@ def test_the_conductor_writes_the_body_only_from_the_out_file_with_issue():
     assert "`.workflow/run/issue`" in step, step
 
 
+def test_the_conductor_names_how_to_update_the_issue_from_the_out_file():
+    # A session with `gh` sends the file itself; one with only the GitHub MCP tools has no way to
+    # send a file, so it gives `issue_write` the file's text, never one of its own.
+    text = _conductor()
+    step = text.split("- To write it:", 1)[1].split(" - ", 1)[0]
+    assert "`gh api -X PATCH repos/<repo>/issues/<n> -F body=@.workflow/run/body.md`" in step, step
+    assert "or `issue_write` with that file's exact text" in step, step
+
+
 def test_the_kick_off_records_the_tracking_issue_with_state_init():
     text = _conductor()
     assert (
