@@ -385,3 +385,46 @@ def test_doctor_reports_round_3_headers(tmp_path, stderr, secret):
         p = _doctor(tmp_path, _protected(tmp_path / f"{experience}-text"), path=path, env={"WORKFLOW_EXPERIENCE": experience})
         assert p.returncode == 0, p.stderr
         assert secret not in _squashed(p.stdout + p.stderr)
+
+
+# (the text, the secret in it that must never be shown)
+DOCTOR_CONFIG = [
+    ("http.https://github.com/.extraheader=AUTHORIZATION: basic eC1hY2Nlc3MtdG9rZW46c2VjcmV0", "eC1hY2Nlc3MtdG9rZW46c2VjcmV0"),
+    ("git -c http.extraheader=Authorization: token S3cretX9 fetch", "S3cretX9"),
+    ("git -c http.extraheader=AUTHORIZATION:basic S3cretX9 fetch", "S3cretX9"),
+    ('git -c "http.extraheader=AUTHORIZATION: basic S3cretX9" fetch', "S3cretX9"),
+    ("git -c http.extraheader=Authorization:S3cretX9 fetch", "S3cretX9"),
+    ("git -c http.extraheader=Bearer S3cretValueX9q fetch", "S3cretValueX9q"),
+    ("git -c http.extraheader=S3cretValueX9q fetch", "S3cretValueX9q"),
+]
+
+
+@pytest.mark.parametrize("text, secret", DOCTOR_CONFIG, ids=[f"doctor {n}" for n in range(len(DOCTOR_CONFIG))])
+def test_doctor_mask_round_3_config(text, secret):
+    shown = masks.mask(text)
+    assert secret not in shown and "…" in shown, repr(shown)
+    assert masks.mask(shown) == shown
+    if text.endswith(" fetch") and "Authorization:S3cretX9" not in text:  # a known scheme word: the rest reads as before
+        assert shown.endswith(" fetch"), repr(shown)
+
+
+DOCTOR_CONFIG_REPORTED = [
+    ("gh: git -c http.extraheader=AUTHORIZATION: basic eC1hY2Nlc3MtdG9rZW46U2VjcmV0VmFsdWU5OQ failed (HTTP 403)", "eC1hY2Nlc3MtdG9rZW46U2VjcmV0VmFsdWU5OQ"),
+    ("gh: git -c http.extraheader=Authorization: token S3cretValueX9q failed (HTTP 403)", "S3cretValueX9q"),
+    ("gh: git -c http.extraheader=Bearer S3cretValueX9q failed (HTTP 403)", "S3cretValueX9q"),
+    ("gh: git -c http.https://github.com/.extraheader=AUTHORIZATION: basic eC1hY2Nlc3MtdG9rZW46U2Vj failed (HTTP 403)", "eC1hY2Nlc3MtdG9rZW46U2Vj"),
+]
+
+
+@pytest.mark.parametrize("stderr, secret", DOCTOR_CONFIG_REPORTED, ids=[f"doctor {n}" for n in range(len(DOCTOR_CONFIG_REPORTED))])
+def test_doctor_reports_round_3_config(tmp_path, stderr, secret):
+    path = _bin(tmp_path, gh=_failing_gh(stderr))
+    for experience in ("developer", "new"):
+        r = _report(tmp_path, _protected(tmp_path / experience), path=path, env={"WORKFLOW_EXPERIENCE": experience})
+        assert _lines(r)["github.ruleset"]["status"] == "cant_check"
+        for line in r["lines"]:
+            for value in line.values():
+                assert secret not in str(value), line
+        p = _doctor(tmp_path, _protected(tmp_path / f"{experience}-text"), path=path, env={"WORKFLOW_EXPERIENCE": experience})
+        assert p.returncode == 0, p.stderr
+        assert secret not in _squashed(p.stdout + p.stderr)

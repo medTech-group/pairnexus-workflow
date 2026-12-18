@@ -27,13 +27,14 @@ _SECRET_VARS = re.compile(r"(?i)\b(\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|CR
 # guard's command by hand knows what to put back. Any other first word becomes
 # `…` with the word after it (one a credential can start with: not `(HTTP 403)`,
 # nor on the next line) and any `name=value` words after those. A value
-# already `…` is left as it is.
+# already `…` is left as it is. A header after git's `extraheader=` is masked
+# as that header.
 _SCHEMES = r"(?:token|bearer|basic|digest|negotiate)"
 _VALUE = r"[^\s\"']+"
 _SECRET_HEADERS = re.compile(
     rf"(?i)(?:(authorization:\s*)(?:({_SCHEMES}\s+){_VALUE}"
     rf"|(?!…){_VALUE}(?:[ \t]+[\w$.~+/-][^\s\"']*)?(?:[ \t]+[\w-]+=[^\s\"']*)*)"
-    rf"|(bearer\s+|extraheader=){_VALUE})"
+    rf"|(bearer\s+|extraheader=(?![\"']?(?:authorization:|bearer\s))){_VALUE})"
 )
 # GitHub's token shapes, wherever they stand: a classic or app token
 # (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`) and a fine-grained one (`github_pat_`),
