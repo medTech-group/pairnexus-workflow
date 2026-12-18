@@ -213,6 +213,8 @@ RECOVER = (
 )
 _BEGIN_MARK = "<!-- workflow-state:begin"
 _END_MARK = "<!-- workflow-state:end -->"
+# Either marker inside the charter section is refused (`charter.section_problem`, #1046).
+MARKERS = (_BEGIN_MARK, _END_MARK)
 
 
 def _find(body: str) -> re.Match | None:
