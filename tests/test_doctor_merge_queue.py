@@ -459,10 +459,17 @@ def test_a_queue_rule_in_a_ruleset_that_excludes_the_base_is_off(tmp_path, proje
     assert lines["github.up_to_date"]["status"] == "gap"
 
 
-def test_a_base_written_as_a_ref_still_gets_the_settings_first_fix(tmp_path):
+def test_a_base_written_as_a_ref_is_refused_and_the_github_lines_wait_on_it(tmp_path):
+    # The profile refuses `refs/heads/main` (#327): the profile line names the
+    # field, and the GitHub lines wait on it rather than read a branch.
     root = _checkout(tmp_path, {"ci.yml": CI_YML}, profile=PROFILE.replace('[project]\n', '[project]\nbase_branch = "refs/heads/main"\n', 1))
-    lines, _ = _github(tmp_path, root, rulesets=(_on_main(True), OTHERS), settings=NO_DEFAULT)
-    assert lines["github.merge_queue"]["fix"].startswith("Ask Claude to fetch the repository's settings"), lines["github.merge_queue"]
+    r = _doc(tmp_path, root, rulesets=(_on_main(True), OTHERS), settings=NO_DEFAULT)
+    prof = next(ln for ln in r["lines"] if ln["id"] == "kit.profile")
+    assert prof["status"] == "gap" and "project.base_branch" in prof["message"], prof
+    lines = {ln["id"]: ln for ln in r["lines"] if ln["group"] == "GitHub"}
+    assert _no_queue_lines(lines), lines
+    for name in ("github.ruleset", "github.up_to_date"):
+        assert lines[name]["status"] == "cant_check" and lines[name]["fix"].startswith("First correct the kit's profile"), lines[name]
 
 
 def test_a_ruleset_named_like_the_reason_never_asks_for_the_default_branch(tmp_path, project):
