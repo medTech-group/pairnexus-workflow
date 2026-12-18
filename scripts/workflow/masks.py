@@ -29,9 +29,10 @@ _SECRET_HEADERS = re.compile(r"(?i)(?:(authorization:\s*)(?:[a-z]+\s+)?|(bearer\
 # however many of their characters are there; and one with at least 30 of
 # them, whatever stands straight before it (a colour code's `m`, an encoded
 # byte), while a short one after a letter or digit is a word's part, shown.
+_GH_CHAR = r"(?:(?!gh[pousr]_|github_pat_)[A-Za-z0-9])"
 _GITHUB_TOKENS = re.compile(
-    r"(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+)"
-    r"|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"
+    rf"(?<![A-Za-z0-9])(?:gh[pousr]_{_GH_CHAR}+|github_pat_[A-Za-z0-9_]+)"
+    rf"|gh[pousr]_{_GH_CHAR}{{30,}}|github_pat_[A-Za-z0-9_]{{30,}}"
 )
 
 

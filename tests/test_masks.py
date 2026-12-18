@@ -260,3 +260,48 @@ def test_doctor_round_2_headers_in_the_guard(tmp_path):
 
     r = act(on_disk(tmp_path, False), f"curl -X DELETE -H 'Authorization: S3cretValueX9q x' {API}/rulesets/42").reason
     assert "S3cretValueX9q" not in r and f"{API}/rulesets/42" in r, r
+
+
+PAIRS = [(a, b) for a in TOKENS for b in TOKENS]
+
+
+@pytest.mark.parametrize("before", ["", "m", "gh: x ", "\x1b[31m"], ids=["bare", "m", "words", "colour"])
+@pytest.mark.parametrize("first, second", PAIRS, ids=[f"doctor {n}" for n in range(len(PAIRS))])
+def test_doctor_mask_round_2_tokens(before, first, second):
+    a, b = TOKENS[first], TOKENS[second]
+    shown = masks.mask(f"{before}{a}{b} (HTTP 403)")
+    for tok, kind in ((a, first), (b, second)):
+        body = tok[len(kind):]
+        for i in range(0, len(body) - 8, 4):
+            assert body[i : i + 8] not in shown, repr(shown)
+    assert shown.endswith(" (HTTP 403)") and masks.mask(shown) == shown, repr(shown)
+
+
+def test_doctor_mask_round_2_tokens_after_a_dash():
+    body = "11ABCDEFG0a1B2c3D4e5F6g7H8i9J0"
+    assert body not in masks.mask(f"x -gho_github_pat_{body}")
+
+
+DOCTOR_TOKENS = [
+    ("\x1b[31m", "ghs_", "ghu_"),
+    ("", "ghp_", "gho_"),
+    ("m", "ghp_", "github_pat_"),
+]
+
+
+@pytest.mark.parametrize("before, first, second", DOCTOR_TOKENS, ids=[f"doctor {n}" for n in range(len(DOCTOR_TOKENS))])
+def test_doctor_reports_round_2_tokens(tmp_path, before, first, second):
+    a, b = TOKENS[first], TOKENS[second]
+    stderr = f"gh: bad {before}{a}{b} (HTTP 403)"
+    start = b[len(second):][:12]  # within the 120-character cut
+    assert stderr.index(start) + len(start) < 120
+    path = _bin(tmp_path, gh=_failing_gh(stderr))
+    for experience in ("developer", "new"):
+        r = _report(tmp_path, _protected(tmp_path / experience), path=path, env={"WORKFLOW_EXPERIENCE": experience})
+        assert _lines(r)["github.ruleset"]["status"] == "cant_check"
+        for line in r["lines"]:
+            for value in line.values():
+                assert start not in str(value), line
+        p = _doctor(tmp_path, _protected(tmp_path / f"{experience}-text"), path=path, env={"WORKFLOW_EXPERIENCE": experience})
+        assert p.returncode == 0, p.stderr
+        assert start not in _squashed(p.stdout + p.stderr)
