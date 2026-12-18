@@ -6,6 +6,15 @@
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_masks.py`.
 
+**The profile refuses a malformed `project.repo` and a `base_branch` or environment that isn't text** (#327). `workflow profile check`, and every command that reads the profile, now refuse:
+- a `project.repo` that isn't a GitHub `owner/name` (`a/b?x`, `a/..`, `-a/b`, `a/b.git`, a backtick or a letter outside ASCII), by the rule `workflow adopt` already used for `--repo`, now one rule in `profile.py`, in the words "project.repo must be owner/repo";
+- a `project.base_branch`, `run.ticket_environment` or `run.conductor_environment` that isn't text (`base_branch = 5`, a list or a table), which was read as its text before;
+- a `project.base_branch` written as `refs/heads/main` (from #319), with a message naming the field, as the profile refuses `project.owner` written with its `@` rather than stripping it.
+
+The experience warning now says "neither new nor developer".
+
+- **For projects updating:** a profile that `workflow profile check` passed before can now be refused for one of these; write the value as the refusal says. `VERSION` is unchanged. Tests: `tests/test_profile_values.py`, and `tests/test_profile_repo_control.py`, whose backtick, right-to-left override and accented names, left to this ticket, are now refused.
+
 ## 0.1.26
 
 **ADR 0003's item 5: once a draft exists, your questions come in one batch.**

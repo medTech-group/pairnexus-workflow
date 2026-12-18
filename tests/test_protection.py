@@ -477,11 +477,14 @@ def test_a_base_that_is_not_a_branch_name_is_an_error(repo, inp, base):
     assert p.returncode == 2 and p.stdout == "" and "branch name" in p.stderr
 
 
-def test_the_profiles_base_branch_is_read_as_a_branch_name(repo, inp):
+def test_a_profiles_base_branch_written_as_a_ref_is_refused(repo, inp):
+    """The profile refuses `refs/heads/main` (#327): the command names the
+    field and asks for --base, and prints no verdict."""
     path = repo / ".claude/workflow/profile.toml"
     path.write_text(path.read_text().replace("[project]", '[project]\nbase_branch = "refs/heads/main"', 1))
-    out = json.loads(run(repo, inp, [_ruleset()], "--json").stdout)
-    assert out["base_branch"] == "main" and out["protected"] is True
+    p = run(repo, inp, [_ruleset()], "--json")
+    assert p.returncode == 2 and p.stdout == "", p
+    assert "project.base_branch" in p.stderr and "--base" in p.stderr, p.stderr
 
 
 @pytest.mark.parametrize("flag", ["--rulesets", "--repo"])

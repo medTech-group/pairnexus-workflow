@@ -1043,13 +1043,19 @@ def test_a_remote_through_insteadof_keeps_its_tracking_refs(proj, tmp_path, monk
     assert hook(monkeypatch, capsys, proj, "git push origin feature") == ("allow", "")
 
 
-def test_a_repo_written_with_git_is_still_project_repo(tmp_path, monkeypatch, capsys):
+def test_a_repo_written_with_git_makes_the_profile_invalid_and_the_push_is_never_allowed(tmp_path, monkeypatch, capsys):
+    """`project.repo = "acme/demo.git"` is refused by the profile (#327;
+    `profile check`'s test is in test_profile_values.py), so the guard can't
+    read it: it asks in an attended session and refuses in a ticket session."""
     root = _clone(tmp_path)
     profile = root / ".claude/workflow/profile.toml"
     profile.write_text(profile.read_text().replace('repo = "acme/demo"', 'repo = "acme/demo.git"'))
     _code_commit(root)
     d, why = hook(monkeypatch, capsys, root, "git push origin feature")
-    assert d == "deny" and "src/app.py" in why, why
+    assert d == "ask" and "project.repo must be owner/repo" in why, why
+    git(root, "checkout", "-q", "-b", "claude/build-1")  # a branch a ticket session may push
+    d, why = hook(monkeypatch, capsys, root, "git push origin claude/build-1", role="ticket")
+    assert d == "deny" and "project.repo must be owner/repo" in why, why
 
 
 def test_pushes_elsewhere_beside_other_settings_decide_as_today(proj, tmp_path, monkeypatch, capsys):

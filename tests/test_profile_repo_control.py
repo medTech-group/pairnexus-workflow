@@ -4,7 +4,7 @@ so no command reaches `gh` with it (a NUL ended `workflow status --fetch` in
 `ValueError: embedded null byte`). Through `cli.main`: `workflow profile
 check` and `workflow status --fetch`, with the fake `gh` on the PATH.
 
-The rest of #327's `owner/name` rule is #327's, not this ticket's.
+The rest of the `owner/name` rule is #327's: `tests/test_profile_values.py`.
 """
 
 import pytest
@@ -152,17 +152,28 @@ def test_the_refusal_is_the_profile_s_own(repo_toml, tmp_path):
 
 @pytest.mark.parametrize(
     "repo_toml",
-    ['"acme/demo"', '"medTech-group/pairnexus-workflow"', '"acme/de`mo"', '"acme/de\\u202Emo"', '"acme/démo"'],
-    ids=["ordinary", "this-kit", "backtick", "right-to-left-override", "accented"],
+    ['"acme/demo"', '"medTech-group/pairnexus-workflow"'],
+    ids=["ordinary", "this-kit"],
 )
 def test_a_repo_without_control_characters_is_still_taken(monkeypatch, capsys, tmp_path, repo_toml):
-    """An ordinary repo passes; so do the characters that aren't control
-    characters (#792's backtick and U+202E, shown escaped when `gh` fails):
-    the rest of the `owner/name` rule is #327's."""
+    """An ordinary repo passes."""
     _project(monkeypatch, tmp_path, repo_toml)
     assert cli.main(["profile", "check"]) == 0
     out = capsys.readouterr()
     assert '"ok": true' in out.out
+
+
+@pytest.mark.parametrize(
+    "repo_toml",
+    ['"acme/de`mo"', '"acme/de\\u202Emo"', '"acme/démo"'],
+    ids=["backtick", "right-to-left-override", "accented"],
+)
+def test_other_characters_are_refused_by_327_s_owner_name_rule(monkeypatch, capsys, tmp_path, repo_toml):
+    """The characters that aren't control characters (#792's backtick and
+    U+202E) passed #821's check; #327's `owner/name` rule refuses them in
+    the one-slash refusal's words, not in the control-character one's."""
+    _project(monkeypatch, tmp_path, repo_toml)
+    assert _refused(capsys, "profile", "check") == ["workflow: project.repo must be owner/repo"]
 
 
 def test_one_slash_is_still_required(monkeypatch, capsys, tmp_path):
