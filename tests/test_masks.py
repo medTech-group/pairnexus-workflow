@@ -333,3 +333,55 @@ def test_the_guards_authorization_header_mask_keeps_the_scheme_word(tmp_path):
 def test_the_authorization_header_mask_keeps_a_known_scheme_word(text, shown):
     assert masks.mask(text) == shown
     assert masks.mask(shown) == shown
+
+
+# (the text, the secret in it that must never be shown)
+GUARD_HEADERS = [
+    ("curl -H 'Authorization: Token2 S3cretVal' https://api.github.com/x", "S3cretVal"),
+    ("curl -H 'Authorization: api_key S3cretVal' https://api.github.com/x", "S3cretVal"),
+]
+
+
+@pytest.mark.parametrize("text, secret", GUARD_HEADERS, ids=[f"guard {n}" for n in range(len(GUARD_HEADERS))])
+def test_guard_mask_round_3_headers(tmp_path, text, secret):
+    from test_guard_solo_github import API, act, on_disk
+
+    shown = masks.mask(text)
+    assert secret not in shown and "Authorization: …" in shown and "https://api.github.com/x" in shown, repr(shown)
+    assert masks.mask(shown) == shown
+    cmd = text.replace("https://api.github.com/x", f"{API}/rulesets/42").replace("curl ", "curl -X DELETE ")
+    r = act(on_disk(tmp_path, False), cmd).reason
+    assert secret not in r and f"{API}/rulesets/42" in r, r
+
+
+DOCTOR_HEADERS_3 = [
+    ("gh: request with Authorization: OAuth2 S3cretValueX9q refused (HTTP 403)", "S3cretValueX9q"),
+    ("gh: request with Authorization: AWS4-HMAC-SHA256 Credential=… Signature=SigSecret123 refused (HTTP 403)", "SigSecret123"),
+    (
+        "gh: Authorization: AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/iam/aws4_request, "
+        "SignedHeaders=host;x-amz-date, Signature=5d672d79c15b13162d9279b0855cfba6 (HTTP 403)",
+        "5d672d79c15b",
+    ),
+    ("gh: request with Authorization: SCRAM-SHA-256 data=ScramSecret99 refused (HTTP 403)", "ScramSecret99"),
+]
+
+
+@pytest.mark.parametrize("stderr, secret", DOCTOR_HEADERS_3, ids=[f"doctor {n}" for n in range(len(DOCTOR_HEADERS_3))])
+def test_doctor_mask_round_3_headers(stderr, secret):
+    shown = masks.mask(stderr)
+    assert secret not in shown and "Authorization: …" in shown and "(HTTP 403)" in shown, repr(shown)
+    assert masks.mask(shown) == shown
+
+
+@pytest.mark.parametrize("stderr, secret", DOCTOR_HEADERS_3[:1] + DOCTOR_HEADERS_3[3:], ids=["doctor 0", "doctor 3"])
+def test_doctor_reports_round_3_headers(tmp_path, stderr, secret):
+    path = _bin(tmp_path, gh=_failing_gh(stderr))
+    for experience in ("developer", "new"):
+        r = _report(tmp_path, _protected(tmp_path / experience), path=path, env={"WORKFLOW_EXPERIENCE": experience})
+        assert _lines(r)["github.ruleset"]["status"] == "cant_check"
+        for line in r["lines"]:
+            for value in line.values():
+                assert secret not in str(value), line
+        p = _doctor(tmp_path, _protected(tmp_path / f"{experience}-text"), path=path, env={"WORKFLOW_EXPERIENCE": experience})
+        assert p.returncode == 0, p.stderr
+        assert secret not in _squashed(p.stdout + p.stderr)

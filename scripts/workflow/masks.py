@@ -24,9 +24,17 @@ _URL_CREDENTIALS = re.compile(r"(?<=://)[^/\s@'\"]+@")
 _SECRET_VARS = re.compile(r"(?i)\b(\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|CREDENTIALS?)\w*)([ \t]+=[ \t]*|=(?:[ \t]+(?=['\"]))?)(?:'[^']*'|\"[^\"]*\"|\S+)")
 # A header's value: `Authorization: [scheme] <value>`, `Bearer <value>`, git's `extraheader=<value>`.
 # A known scheme word stays (`Authorization: token …`), so whoever runs the
-# guard's command by hand knows what to put back.
+# guard's command by hand knows what to put back. Any other first word becomes
+# `…` with the word after it (one a credential can start with: not `(HTTP 403)`,
+# nor on the next line) and any `name=value` words after those. A value
+# already `…` is left as it is.
 _SCHEMES = r"(?:token|bearer|basic|digest|negotiate)"
-_SECRET_HEADERS = re.compile(rf"(?i)(?:(authorization:\s*)(?:({_SCHEMES}\s+)|(?:[a-z]+\s+)?)|(bearer\s+|extraheader=))[^\s\"']+")
+_VALUE = r"[^\s\"']+"
+_SECRET_HEADERS = re.compile(
+    rf"(?i)(?:(authorization:\s*)(?:({_SCHEMES}\s+){_VALUE}"
+    rf"|(?!…){_VALUE}(?:[ \t]+[\w$.~+/-][^\s\"']*)?(?:[ \t]+[\w-]+=[^\s\"']*)*)"
+    rf"|(bearer\s+|extraheader=){_VALUE})"
+)
 # GitHub's token shapes, wherever they stand: a classic or app token
 # (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`) and a fine-grained one (`github_pat_`),
 # however many of their characters are there; and one with at least 30 of
