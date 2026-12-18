@@ -105,6 +105,28 @@ def test_mask_hides_each_shape(stderr, secret):
     assert secret not in shown and "…" in shown
 
 
+# A token variable's value with no GitHub token shape, so only the token
+# variable's mask can hide it: quoted with a space in it, after `=` with spaces
+# round it, shell's and PowerShell's.
+VARIABLES = [
+    "$env:API_KEY = 'n0tAReal Value'; git status",
+    '$env:GH_TOKEN = "n0tAReal Value"; git status',
+    "$env:API_KEY='n0tAReal Value'; git status",
+    'GH_TOKEN= "n0tAReal Value"',
+    "GH_TOKEN= 'n0tAReal Value'",
+    'GH_TOKEN="n0tAReal Value"',
+    "API_KEY = n0tARealValue",
+]
+
+
+@pytest.mark.parametrize("text", VARIABLES)
+def test_mask_hides_a_token_variables_value_of_any_shape(text):
+    shown = masks.mask(text)
+    assert "n0tAReal" not in shown and "Value" not in shown and "…" in shown, shown
+    if "git status" in text:
+        assert shown.endswith("; git status"), shown
+
+
 def test_mask_leaves_plain_text_and_is_idempotent():
     plain = "gh: Not Found (HTTP 404) for repos/acme/demo/rulesets; see ghp_ docs and github_pattern"
     assert masks.mask(plain) == plain
