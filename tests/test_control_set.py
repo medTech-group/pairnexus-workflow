@@ -44,12 +44,17 @@ def test_the_profile_keeps_no_control_set_of_its_own():
 
 def test_the_profile_s_repo_check_calls_the_shared_helper(monkeypatch, tmp_path):
     """With the shared helper told to find nothing, a newline in project.repo
-    gets past the profile: the check has no other copy behind it."""
+    gets past the profile's control-character check: the check has no other
+    copy behind it. The newline is then refused only by the owner/name rule
+    (#327), in its own words."""
     data = tomllib.loads('[project]\nname = "demo"\nrepo = "acme/de\\nmo"\n')
-    with pytest.raises(profile_mod.ProfileError):
+    with pytest.raises(profile_mod.ProfileError) as e:
         profile_mod.parse(data, tmp_path)
+    assert str(e.value) == profile_mod.REPO_CONTROL
     monkeypatch.setattr(issues_mod, "CC", issues_mod.re.compile(r"(?!)"))
-    assert profile_mod.parse(data, tmp_path).repo == "acme/de\nmo"
+    with pytest.raises(profile_mod.ProfileError) as e:
+        profile_mod.parse(data, tmp_path)
+    assert str(e.value) == "project.repo must be owner/repo"
 
 
 def test_the_architecture_page_lists_the_helper_and_its_callers():
