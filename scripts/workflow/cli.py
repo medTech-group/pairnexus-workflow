@@ -238,11 +238,11 @@ def _print_text(text: str, file=None) -> None:
 
 
 def _escaped(text, encoding):
-    if isinstance(text, str) and encoding:
+    if encoding:
         try:
-            return text.encode(encoding, "backslashreplace").decode(encoding)
+            text = text.encode(encoding, "backslashreplace").decode(encoding)
         except (LookupError, UnicodeError):
-            return text.encode("ascii", "backslashreplace").decode("ascii")
+            text = text.encode("ascii", "backslashreplace").decode("ascii")
     return text
 
 
