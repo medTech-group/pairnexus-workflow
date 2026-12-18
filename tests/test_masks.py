@@ -136,3 +136,17 @@ def test_a_url_password_across_the_first_cut_is_masked(tmp_path):
     msg = _lines(r)["github.ruleset"]["message"]
     assert "x" * 50 in msg, msg
     assert "Pa55" not in msg and "someone" not in msg, msg
+
+
+def test_the_page_with_the_masking_rule_covers_doctor():
+    """The architecture page's rule that masking comes before the cut binds
+    doctor's `_run` and `_scrubbed`, so the page covers `doctor.py`: a later
+    change to doctor is pointed to the rule."""
+    from conftest import KIT
+
+    lines = (KIT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8").splitlines()
+    (rule,) = [line for line in lines if line.startswith("- `masks.py`: text is masked before")]
+    assert "doctor" in rule and "`_run`" in rule
+    assert "Covers: scripts/workflow/doctor.py" in lines
+    covers = [line for line in lines if line.startswith("Covers: ")]
+    assert covers == sorted(covers)

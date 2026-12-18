@@ -1,6 +1,7 @@
 Covers: scripts/workflow/_old_python.py
 Covers: scripts/workflow/adopt.py
 Covers: scripts/workflow/cli.py
+Covers: scripts/workflow/doctor.py
 Covers: scripts/workflow/evidence.py
 Covers: scripts/workflow/fallback.sh
 Covers: scripts/workflow/fetch.py
