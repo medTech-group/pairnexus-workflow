@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**The architecture page says how a test gets an awkward `project.repo` past the profile** (#1042). Found in Correctness pass 2 of #327's pull request #1038. `docs/architecture/scripts--workflow.md`'s `has_control` line said a test that needs a control character past the profile patches `issues.CC`; since #327, `profile.parse` also checks the repo against `profile.REPO`, GitHub's `owner/name` rule, so `issues.CC` alone leaves a repo such as `acme/de\nmo` refused ("project.repo must be owner/repo"). The line now says such a test patches both `issues.CC` and `profile.REPO`, as the tests #327 fixed do, and the `REPO` line points to it.
+
+- **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_profile_repo_patch_doc.py`.
+
 **The profile refuses a malformed `project.repo` and a `base_branch` or environment that isn't text** (#327). `workflow profile check`, and every command that reads the profile, now refuse:
 - a `project.repo` that isn't a GitHub `owner/name` (`a/b?x`, `a/..`, `-a/b`, `a/b.git`, a backtick or a letter outside ASCII), by the rule `workflow adopt` already used for `--repo`, now one rule in `profile.py`, in the words "project.repo must be owner/repo";
 - a `project.base_branch`, `run.ticket_environment` or `run.conductor_environment` that isn't text (`base_branch = 5`, a list or a table), which was read as its text before;
