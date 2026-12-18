@@ -305,3 +305,31 @@ def test_doctor_reports_round_2_tokens(tmp_path, before, first, second):
         p = _doctor(tmp_path, _protected(tmp_path / f"{experience}-text"), path=path, env={"WORKFLOW_EXPERIENCE": experience})
         assert p.returncode == 0, p.stderr
         assert start not in _squashed(p.stdout + p.stderr)
+
+
+# ---------- round 3 ----------
+
+
+def test_the_guards_authorization_header_mask_keeps_the_scheme_word(tmp_path):
+    """The guard's command to run by hand reads as before: a known scheme word
+    stays, so whoever runs it knows what to put back; only the value is `…`."""
+    from test_guard_solo_github import API, act, on_disk
+
+    solo = on_disk(tmp_path, False)
+    r = act(solo, f"curl -X DELETE -H 'Authorization: token abc123' {API}/rulesets/42").reason
+    assert "Authorization: token …" in r and "abc123" not in r, r
+    r = act(solo, f'curl -X DELETE -H "Authorization: Bearer $GITHUB_TOKEN" {API}/rulesets/42').reason
+    assert "Authorization: Bearer …" in r and "GITHUB_TOKEN" not in r, r
+
+
+@pytest.mark.parametrize(
+    "text, shown",
+    [
+        ("curl -H 'Authorization: Basic QmFzaWM6U2VjcmV0==' x", "curl -H 'Authorization: Basic …' x"),
+        ('git -c http.extraHeader="Authorization: Bearer tok_abcdef123456" fetch', 'git -c http.extraHeader="Authorization: Bearer …" fetch'),
+        ("curl -H 'authorization: TOKEN abc123' x", "curl -H 'authorization: TOKEN …' x"),
+    ],
+)
+def test_the_authorization_header_mask_keeps_a_known_scheme_word(text, shown):
+    assert masks.mask(text) == shown
+    assert masks.mask(shown) == shown
