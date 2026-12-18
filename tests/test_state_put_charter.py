@@ -265,3 +265,21 @@ def test_the_kick_off_records_the_tracking_issue_with_state_init():
         "tracking issue, or 0> [--queue <on|off>] --issue <the tracking issue's number>"
     ) in text
     assert "`--issue` records the number of the tracking issue step 7 created" in text
+
+
+def _body_files(step):
+    return re.findall(r"(\S*)body\.md", step)
+
+
+def test_reading_writing_and_the_kick_off_use_one_body_file():
+    # "To read it" saves the body "To write it" then puts the state into, and the kick-off's splices
+    # work on that same file: never an older copy written over the body just re-read.
+    text = _conductor()
+    read = text.split("- To read it:", 1)[1].split(" - To write it:", 1)[0]
+    write = text.split("- To write it:", 1)[1].split(" - ", 1)[0]
+    created = text.split("7. Create the **tracking issue**", 1)[1].split(" 8. ", 1)[0]
+    spliced = text.split("13. Write the state to the issue", 1)[1].split(" 14. ", 1)[0]
+    assert "--jq .body > .workflow/run/body.md`" in read and "`WF state get --body .workflow/run/body.md`" in read, read
+    for step in (read, write, created, spliced):
+        files = _body_files(step)
+        assert files and all(f.endswith(".workflow/run/") for f in files), step

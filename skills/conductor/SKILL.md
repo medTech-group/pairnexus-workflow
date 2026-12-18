@@ -18,7 +18,7 @@ You orchestrate. Ticket sessions build the tickets; you start them, watch them t
 Read first: the flow, `DOCS/charter.md`, `DOCS/enforcement.md` and the profile.
 
 **The run's state** lives in the tracking issue's body.
-- To read it: save the body to `body.md` (`issue_read`, or `gh api repos/<repo>/issues/<n> --jq .body > body.md`), then run `WF state get --body body.md`.
+- To read it: save the body to `.workflow/run/body.md` (`issue_read`, or `gh api repos/<repo>/issues/<n> --jq .body > .workflow/run/body.md`), then run `WF state get --body .workflow/run/body.md`.
 - To write it: re-read the body first, merge your change into whatever is there now, then run `WF state put --body .workflow/run/body.md --state .workflow/run/state.json --out .workflow/run/body.md --issue <n>` and update the issue with that file, the `--out` file `state put` wrote, never with a body typed into the tool call. `state put` refuses a body without its charter section, and `--issue` records the tracking issue's number in `.workflow/run/issue` (git-ignored), where the guard reads which issue is the run's. You are its only writer, but the owner may have edited the issue.
 
 **Your posts carry the marker.** Everything you post on GitHub (comments, issues, the tracking issue's body) goes out under the owner's account, as the ticket sessions' posts do. End every body with this line, which tells agents' posts from the owner's own words; the guard refuses a post without it:
@@ -208,7 +208,7 @@ Then:
 4. Run `WF charter validate charter.json --queue <on|off>` and ask again about anything it reports.
 5. Choose the run id (`yyyy-mm-dd-word`).
 6. Create the **by-hand issue** from `TEMPLATES/by-hand-issue.md`, filling in `RUN_ID`. Both templates already end with the marker.
-7. Create the **tracking issue** from `TEMPLATES/tracking-issue.md`, label `workflow:run`, filling in `RUN_ID` and `BY_HAND_ISSUE`, and its charter section with `WF charter splice --body body.md --charter charter.json --tickets "<n>:<area>,…" --estimate estimate.json --out body.md`, so the one page carries the estimate. Then link it from the by-hand issue.
+7. Create the **tracking issue** from `TEMPLATES/tracking-issue.md`, label `workflow:run`, filling in `RUN_ID` and `BY_HAND_ISSUE`, and its charter section with `WF charter splice --body .workflow/run/body.md --charter charter.json --tickets "<n>:<area>,…" --estimate estimate.json --out .workflow/run/body.md`, so the one page carries the estimate. Then link it from the by-hand issue.
 8. Show the owner the rendered charter and ask "Go / Change something". Its "Tickets filed during the run" line says that tickets to fix old bugs, tickets to fix late findings and split tickets filed by this run's sessions join it (check-in step 1), so the go approves that too; an owner who doesn't want one built names it in `scope.exclude`.
    - **If the kick-off is abandoned** (the owner says stop, or never answers before this session ends), close the tracking and by-hand issues as not planned, with a comment saying the run never started. An open `workflow:run` issue counts as a run in progress for `workflow status` and the guided start.
 9. Record the go:
@@ -224,7 +224,7 @@ Then:
     Leave out `--queue` when doctor couldn't tell (step 1's "The merge queue"). `--issue` records the number of the tracking issue step 7 created, as "To write it" does. Add `ticket_environment`, `kickoff_tickets` (the plan), `ci_minutes_at_start`, `estimate` (the contents of `estimate.json`) and `status: "running"`.
 12. **The wake routine.** Create a routine that only wakes you: `create_trigger` with no `cron_expression` and no `run_once_at` (poke-only), bound to this session (no `persistent_session_id`, `create_new_session_on_fire` false), `initiation: own_followup`, name "conductor wake <run id>", prompt `conductor: wake (a ticket session finished)`. Record its id in the state as `wake_trigger`; every briefing passes it, and a ticket session fires it when its ticket ends.
     - **If `create_trigger` fails,** record `wake_trigger: null`, pass `none` in every briefing's `wake_trigger` slot, and tell the owner while the kick-off is still open (and in the tracking issue's first comment): the run goes on, and ticket endings are seen at the next scheduled check-in instead of at once.
-13. Write the state to the issue, and replace the issue's charter section with the approved one: `WF charter splice --body body.md --charter charter.json --tickets "<n>:<area>,…" --estimate estimate.json --out body.md` (the estimate for the charter approved). Splice it again after every amendment that changes the charter; never edit that section by hand.
+13. Write the state to the issue, and replace the issue's charter section with the approved one: `WF charter splice --body .workflow/run/body.md --charter charter.json --tickets "<n>:<area>,…" --estimate estimate.json --out .workflow/run/body.md` (the estimate for the charter approved). Splice it again after every amendment that changes the charter; never edit that section by hand.
 14. **Start now:** run check-in steps 5, 8 and 9 below at once, then arm the first check-in with `send_later` (`limits.check_in_minutes`).
 
 Nothing starts before the charter is approved.
