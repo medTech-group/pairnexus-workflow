@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**The CLI never ends in a traceback because of where its output goes** (#328, with #838, #843 and #876). Every command's standard output now goes through one path in `workflow`'s `main`: into a closed pipe (`workflow doctor | head -1`), the command ends quietly with exit 141, as a shell reports a command a closed pipe stopped; a write that fails otherwise (a full disk) is one line on standard error, `workflow: couldn't write the output: <why>`, exit 1; and a character the output's encoding can't take (`PYTHONIOENCODING=ascii`) is written as Python's backslash escape (`\u2192`), the exit code unchanged. This covers `workflow doctor`, `workflow ready`'s line-by-line text (#838), `workflow merge-check`'s text (#843) and `workflow adopt`'s summary (#876), and every other command.
+
+- **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_cli_output_errors.py`.
+
 **Doctor masks credentials in `gh`'s error text** (#326). A `gh` call that failed reached doctor's report with only the home directory and the checkout's path taken out, so a token in `gh`'s error message was shown in the terminal and in anything the report was pasted into. Doctor now masks it first, as `…`: a URL's `user:password@`, a token variable's value (`GH_TOKEN=…`), an `Authorization:` or `Bearer` header, and GitHub's tokens on their own (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` and `github_pat_`). It masks before cutting the text to length, so a token cut in half is still masked. The guard and doctor share one masking function, `scripts/workflow/masks.py`, so the guard's command to run by hand now masks GitHub's tokens on their own too.
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_masks.py`.
