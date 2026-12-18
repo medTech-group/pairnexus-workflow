@@ -231,6 +231,45 @@ def test_out_under_strict_ascii_escapes(monkeypatch, capsys, tmp_path):
     assert raw.getvalue().decode("ascii") == "a \\u2026 b \\u2192 .claude/\\xe9\\U0001f600\\u4e2d.md\n"
 
 
+MERGE_NAME = ".claude/\u00e9\U0001f600\u4e2d.md"
+MERGE_ESCAPED = ".claude/\\xe9\\U0001f600\\u4e2d.md"
+
+
+def _merge_check_args(root) -> list[str]:
+    """merge-check's files for a pull request that changes the kit file `MERGE_NAME`, every other rule holding."""
+    import test_merge_check as mc
+
+    (root / ".claude/workflow").mkdir(parents=True)
+    (root / ".claude/workflow/profile.toml").write_text(
+        mc.PROFILE.format(owner="owner", checks='["tests"]', none="false", ruleset=""), encoding="utf-8")
+    data = mc.inputs()
+    data["files"] = [{"filename": "src/app.py"}, {"filename": MERGE_NAME}]
+    args = ["merge-check"]
+    for name in mc.FLAGS:
+        (root / f"{name}.json").write_text(json.dumps(data[name]), encoding="utf-8")
+        args += [f"--{name}", str(root / f"{name}.json")]
+    return args
+
+
+def test_merge_check_under_strict_ascii_escapes(monkeypatch, capsys, tmp_path):
+    """#843: merge-check's text, naming a kit file ASCII can't take, through `cli.main`."""
+    out, raw = _ascii(monkeypatch, tmp_path)
+    monkeypatch.setenv("WORKFLOW_EXPERIENCE", "developer")
+    assert cli.main(_merge_check_args(tmp_path)) == 0
+    out.flush()
+    err = capsys.readouterr().err
+    assert "Traceback" not in err and "UnicodeEncodeError" not in err
+    assert MERGE_ESCAPED in raw.getvalue().decode("ascii")
+
+
+def test_merge_check_under_pythonioencoding_ascii_as_a_subprocess(tmp_path):
+    p = subprocess.run([sys.executable, "-B", str(CLI), *_merge_check_args(tmp_path)], cwd=tmp_path, capture_output=True,
+                       timeout=120, env=_subenv(tmp_path, PYTHONIOENCODING="ascii", WORKFLOW_EXPERIENCE="developer"))
+    assert b"Traceback" not in p.stderr, p.stderr
+    assert p.returncode == 0, p.stderr
+    assert MERGE_ESCAPED in p.stdout.decode("ascii")
+
+
 def test_utf8_output_is_unchanged(monkeypatch, capsys, tmp_path):
     _env(monkeypatch, tmp_path)
     raw = io.BytesIO()
