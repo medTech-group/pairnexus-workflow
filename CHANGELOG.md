@@ -6,6 +6,10 @@
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_profile_repo_patch_doc.py`.
 
+**Doctor masks credentials in `gh`'s error text** (#326). A `gh` call that failed reached doctor's report with only the home directory and the checkout's path taken out, so a token in `gh`'s error message was shown in the terminal and in anything the report was pasted into. Doctor now masks it first, as `…`: a URL's `user:password@`, a token variable's value (`GH_TOKEN=…`), an `Authorization:` or `Bearer` header, and GitHub's tokens on their own (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` and `github_pat_`). It masks before cutting the text to length, so a token cut in half is still masked. The guard and doctor share one masking function, `scripts/workflow/masks.py`, so the guard's command to run by hand now masks GitHub's tokens on their own too.
+
+- **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_masks.py`.
+
 **The profile refuses a malformed `project.repo` and a `base_branch` or environment that isn't text** (#327). `workflow profile check`, and every command that reads the profile, now refuse:
 - a `project.repo` that isn't a GitHub `owner/name` (`a/b?x`, `a/..`, `-a/b`, `a/b.git`, a backtick or a letter outside ASCII), by the rule `workflow adopt` already used for `--repo`, now one rule in `profile.py`, in the words "project.repo must be owner/repo";
 - a `project.base_branch`, `run.ticket_environment` or `run.conductor_environment` that isn't text (`base_branch = 5`, a list or a table), which was read as its text before;
