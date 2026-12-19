@@ -222,8 +222,7 @@ class _Words(collections.namedtuple("_Words", "new developer")):
 # profile loads, so for a config only below the root, a profile whose text
 # reads as loading but that TOML or the profile's check refuses (a key or a
 # table given twice, a value the check refuses) gives the full doctor's line
-# and not this one, and one that loads with `[project]` written as dotted
-# keys or an inline table gives this one and not the full doctor's;
+# and not this one;
 # "architecture": only with a `docs/architecture/` folder, #615; "overview":
 # only in plugin mode with a profile whose `project.rules`, read as text,
 # doesn't list the architecture overview, #639), and what it checks.
@@ -264,23 +263,27 @@ WRANGLER_SKIPPED = ("node_modules",)
 _PREVIEWS_TABLE = re.compile(r"^[ \t]*\[[ \t]*[\"']?previews[\"']?[ \t]*[\].]", re.M)
 _PREVIEWS_KEY = re.compile(r"^[ \t]*[\"']?previews[\"']?[ \t]*[.=]", re.M)
 _FIRST_TABLE = re.compile(r"^[ \t]*\[", re.M)
-# The profile's text read as TOML, roughly (`_reads_as_toml`, #1144): a key
-# (bare, or quoted), dotted; a table's header, `[t]` or `[[t]]`; `key =`; how
-# a value starts; and a line holding nothing, or only a comment.
-_KEY = r"""(?:[A-Za-z0-9_-]+|"(?:[^"\\\n]|\\.)*"|'[^'\n]*')"""
+# The profile's text read as TOML, roughly (`_statements`, #1144): a key
+# (bare, or quoted), dotted, and each of its parts; a table's header, `[t]` or
+# `[[t]]`; `key =`; how a value starts; a line holding nothing, or only a
+# comment; and the comma between an inline table's keys.
+_KEY = r"""(?:[A-Za-z0-9_-]+|"(?:[^"\\\n]|\\(?:[btnfr"\\]|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}))*"|'[^'\n]*')"""
+_KEY_PART = re.compile(_KEY)
 _DOTTED = _KEY + r"(?:[ \t]*\.[ \t]*" + _KEY + r")*"
 _LINE_END = r"[ \t]*(?:#[^\n]*)?\r?(?=\n|$)"
-_HEADER = re.compile(r"[ \t]*(?:\[\[[ \t]*" + _DOTTED + r"[ \t]*\]\]|\[[ \t]*" + _DOTTED + r"[ \t]*\])" + _LINE_END)
-_ASSIGN = re.compile(r"[ \t]*" + _DOTTED + r"[ \t]*=[ \t]*")
+_HEADER = re.compile(r"[ \t]*(?:\[\[[ \t]*(?P<array>" + _DOTTED + r")[ \t]*\]\]|\[[ \t]*(?P<table>" + _DOTTED + r")[ \t]*\])"
+                     + _LINE_END)
+_ASSIGN = re.compile(r"[ \t]*(?P<key>" + _DOTTED + r")[ \t]*=[ \t]*")
 _VALUE_START = re.compile(r"""["'\[{0-9+-]|(?:true|false|inf|nan)\b""")
 _NOTHING = re.compile(_LINE_END)
-# What the profile's check needs (`profile.parse`), read in its [project]
-# table: a `name`, and a `repo` that is owner/repo; and `[sensitive]`'s
-# `patterns`.
-_PROJECT_NAME = re.compile(r"""^[ \t]*["']?name["']?[ \t]*=[ \t]*(?:"[^"\n]+"|'[^'\n]+')""" + _LINE_END, re.M)
-_PROJECT_REPO = re.compile(r"""^[ \t]*["']?repo["']?[ \t]*=[ \t]*(["'])[A-Za-z0-9-]+/[A-Za-z0-9._-]+\1""" + _LINE_END, re.M)
-_SENSITIVE_TABLE = re.compile(r"^[ \t]*\[[ \t]*[\"']?sensitive[\"']?[ \t]*\][ \t]*(?:#.*)?$", re.M)
-_PATTERNS = re.compile(r"^[ \t]*[\"']?patterns[\"']?[ \t]*=[ \t]*\[", re.M)
+_COMMA = re.compile(r"[ \t]*,")
+# A TOML basic string's escapes (#1144): a short one, `\uXXXX`, `\UXXXXXXXX`,
+# and a multi-line string's line-ending backslash, which drops the line break
+# and the whitespace after it.
+_ESCAPE = re.compile(r"\\(?:([btnfr\"\\])|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|([ \t]*\r?\n[ \t\r\n]*))")
+_SHORT_ESCAPES = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r", '"': '"', "\\": "\\"}
+# An owner/repo `project.repo`, as the profile's check needs it.
+_OWNER_REPO = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+\Z")
 # The architecture documents (architecture.DIR and OVERVIEW, which this module
 # can't import), and `rules = [...]` in the profile's [project] table.
 _ARCH_DIR = "docs/architecture"
@@ -572,8 +575,13 @@ def _overview_unlisted(root):
 def _lists_overview(text):
     """The profile's `project.rules`, read as text, lists the architecture
     overview (a `#heading` and a leading `./` left out), as doctor reads it."""
-    body = _table_body(text, _PROJECT_TABLE)
-    rules = _RULES.search(body) if body is not None else None
+    m = _PROJECT_TABLE.search(text)
+    if not m:
+        return False
+    start = m.end()
+    following = _FIRST_TABLE.search(text, start)
+    body = text[start:following.start() if following else len(text)]
+    rules = _RULES.search(body)
     if not rules:
         return False
     for rule in _array_strings(body, rules.end()) or ():
@@ -581,16 +589,6 @@ def _lists_overview(text):
         if part and posixpath.normpath(part) == _OVERVIEW:
             return True
     return False
-
-
-def _table_body(text, header):
-    """The text of the table whose header `header` finds first, up to the
-    next line starting a table, or None without one."""
-    m = header.search(text)
-    if not m:
-        return None
-    following = _FIRST_TABLE.search(text, m.end())
-    return text[m.end():following.start() if following else len(text)]
 
 
 def _previews_line(root):
@@ -614,87 +612,150 @@ def _previews_line(root):
 def _loads(text):
     """Whether a profile with this text (`_profile_text`'s, read strictly)
     loads, as far as a text read can tell (#1144): it is there, as UTF-8 with
-    no byte-order mark, reads as TOML (`_reads_as_toml`), and its [project]
-    table gives a `name` and an owner/repo `repo`, as the profile's check
-    needs. A key given twice or a value the check refuses it can't see, nor
-    [project] written as dotted keys or an inline table: the known difference
-    the `_DOCTOR_LINES` comment names. Never raises."""
-    if not text or text.startswith("\ufeff") or not _reads_as_toml(text):
+    no byte-order mark, reads as TOML (`_statements`), and gives a
+    `project.name` that isn't empty and an owner/repo `project.repo`, as the
+    profile's check needs, in a [project] table, as dotted keys or in an
+    inline table. A key or a table given twice, or a value the check refuses,
+    it can't see: the known difference the `_DOCTOR_LINES` comment names.
+    Never raises."""
+    if not text or text.startswith("\ufeff"):
         return False
-    body = _table_body(text, _PROJECT_TABLE)
-    return body is not None and bool(_PROJECT_NAME.search(body) and _PROJECT_REPO.search(body))
+    values = _statements(text)
+    if values is None:
+        return False
+    got = dict((path, _value(text, at)) for path, at in values if path in (("project", "name"), ("project", "repo")))
+    name, repo = got.get(("project", "name")), got.get(("project", "repo"))
+    return isinstance(name, str) and bool(name) and isinstance(repo, str) and bool(_OWNER_REPO.match(repo))
 
 
 def _lists_patterns(text):
-    """The profile's [sensitive] table, read as text, lists a pattern."""
-    body = _table_body(text or "", _SENSITIVE_TABLE)
-    m = _PATTERNS.search(body) if body is not None else None
-    return bool(m and _array_strings(body, m.end()))
+    """The profile's `sensitive.patterns`, read as TOML roughly
+    (`_statements`), in a [sensitive] table, as dotted keys or in an inline
+    table, lists a pattern: a string that isn't empty, or an array holding a
+    string, as `profile.parse` reads it."""
+    values = _statements(text or "") or ()
+    return any(path == ("sensitive", "patterns") and bool(_value(text, at)) for path, at in values)
 
 
-def _reads_as_toml(text):
-    """Whether `text` reads as TOML, roughly, without tomllib (#1144): each
-    line outside a value holds nothing (or only a comment), a table's header
-    or `key = value`; each value starts as a TOML value does; and every
-    string, array and inline table in it ends. What only parsing sees (a key
-    given twice, a value of the wrong form) it misses. Never raises."""
-    at, n = 0, len(text)
+def _statements(text):
+    """The values in `text` read as TOML, roughly, without tomllib (#1144),
+    each as its key's full path and where it starts: its table's path (from
+    the header above it, `[[t]]`'s with None after it), then its own dotted
+    key's, quoted parts read, and an inline table's keys followed into. None
+    when it doesn't read as TOML: each line outside a value holds nothing (or
+    only a comment), a table's header or `key = value`; each value starts as
+    a TOML value does and ends (`_value_end`), with at most a comment after
+    it on its line. What only parsing sees (a key or a table given twice, a
+    value of the wrong form) it misses. Never raises."""
+    out, table, at, n = [], (), 0, len(text)
     while at < n:
-        m = _NOTHING.match(text, at) or _HEADER.match(text, at)
+        m = _NOTHING.match(text, at)
+        if not m:
+            m = _HEADER.match(text, at)
+            if m:
+                table = _key_path(m.group("table")) if m.group("table") else _key_path(m.group("array")) + (None,)
         if m:
             at = m.end() + 1
             continue
         m = _ASSIGN.match(text, at)
         if not m or not _VALUE_START.match(text, m.end()):
-            return False
-        at = _value_end(text, m.end())
-        if at < 0:
-            return False
-    return True
+            return None
+        out.extend(_entries(text, m.end(), table + _key_path(m.group("key"))))
+        end = _value_end(text, m.end())
+        m = _NOTHING.match(text, end) if end >= 0 else None
+        if not m:
+            return None
+        at = m.end() + 1
+    return out
+
+
+def _entries(text, at, path):
+    """The value that starts at `at`, its key's full path `path`, as
+    (path, where it starts): itself, or, for an inline table, each of its
+    keys' values, followed into, their paths after `path`. A loop, never
+    recursion, so a deep inline table never exhausts the stack."""
+    out, left = [], [(path, at)]
+    while left:
+        path, at = left.pop()
+        if not text.startswith("{", at):
+            out.append((path, at))
+            continue
+        m = _ASSIGN.match(text, at + 1)
+        while m and _VALUE_START.match(text, m.end()):
+            left.append((path + _key_path(m.group("key")), m.end()))
+            end = _value_end(text, m.end())
+            comma = _COMMA.match(text, end) if end >= 0 else None
+            m = _ASSIGN.match(text, comma.end()) if comma else None
+    return out
+
+
+def _key_path(key):
+    """A dotted TOML key (`_DOTTED`'s) as the tuple of its parts, a quoted
+    part read: `a . "b c"` is ("a", "b c")."""
+    return tuple(_basic(p[1:-1]) if p[0] == '"' else p[1:-1] if p[0] == "'" else p for p in _KEY_PART.findall(key))
+
+
+def _value(text, at):
+    """The TOML value that starts at `at`: a string's text (`_string`), an
+    array's strings (`_array_strings`), else None."""
+    c = text[at]
+    if c in "\"'":
+        end = _string_end(text, at)
+        return _string(text, at, end) if end >= 0 else None
+    return _array_strings(text, at + 1) if c == "[" else None
 
 
 def _value_end(text, at):
-    """Where the line holding the TOML value that starts at `at` ends (after
-    its line break), its strings (`_string_end`), arrays and inline tables
-    followed across lines, a comment skipped (`_comment_end`); -1 when one of
-    them doesn't end, or closes one never opened."""
+    """Where the TOML value that starts at `at` ends: after its string's
+    closing quotes (`_string_end`), or its array's or inline table's closing
+    bracket, followed across lines, a comment in it skipped (`_comment_end`);
+    a bare value (a number, a date, `true`) at the next `,`, `]`, `}`, `#` or
+    line break. -1 when a string, array or inline table in it doesn't end."""
     depth, n = 0, len(text)
     while at < n:
         c = text[at]
-        if c == "\n" and not depth:
-            return at + 1
         if c in "\"'":
             at = _string_end(text, at)
-            if at < 0:
-                return -1
+            if at < 0 or not depth:
+                return at
             continue
-        if c == "#":
+        if c == "#" and depth:
             at = _comment_end(text, at)
             continue
         if c in "[{":
             depth += 1
         elif c in "]}":
+            if not depth:
+                return at
             depth -= 1
-            if depth < 0:
-                return -1
+            if not depth:
+                return at + 1
+        elif not depth and c in ",#\n":
+            return at
         at += 1
-    return n if not depth else -1
+    return -1 if depth else n
 
 
 def _string_end(text, at):
     """Where the TOML string whose quote is at `at` ends, after its closing
-    quotes, as TOML reads it: `\\` escaping the next character in a basic
-    string, and a multi-line string's last quotes (up to two) before the
-    three; -1 when it doesn't end, or a one-line string meets its line's end.
-    The one read of a string's end (#1144): `_value_end` and `_array_strings`
-    read through it."""
+    quotes, as TOML reads it: a basic string's escapes (`_ESCAPE`'s), and a
+    multi-line string's last quotes (up to two) before the three; -1 when it
+    doesn't end, a one-line string meets its line's end, or a basic string
+    holds an escape TOML doesn't know. The one read of a string's end
+    (#1144): `_value_end`, `_array_strings` and `_value` read through it."""
     c, n = text[at], len(text)
     quote = c * 3 if text.startswith(c * 3, at) else c
     j = at + len(quote)
     while not text.startswith(quote, j):
         if j >= n or (len(quote) == 1 and text[j] == "\n"):
             return -1
-        j += 2 if c == '"' and text[j] == "\\" else 1
+        if c == '"' and text[j] == "\\":
+            m = _ESCAPE.match(text, j)
+            if not m or (len(quote) == 1 and m.group(4)):
+                return -1
+            j = m.end()
+            continue
+        j += 1
     j += len(quote)
     extra = 0
     while len(quote) == 3 and extra < 2 and text.startswith(c, j):  # a string's last quotes, before the three
@@ -727,23 +788,37 @@ def _array_strings(text, at):
             end = _string_end(text, i)
             if end < 0:
                 return None
-            three = text.startswith(c * 3, i)
-            raw = text[i + 3:end - 3] if three else text[i + 1:end - 1]
-            raw = raw[1:] if three and raw.startswith("\n") else raw
-            out.append(_basic(raw) if c == '"' else raw)
+            out.append(_string(text, i, end))
             i = end
         else:
             i += 1
     return None
 
 
+def _string(text, at, end):
+    """The text of the TOML string from its quote at `at` to `end`
+    (`_string_end`'s): a multi-line one's first line break left out, a basic
+    one's escapes read (`_basic`)."""
+    c = text[at]
+    three = text.startswith(c * 3, at)
+    raw = text[at + 3:end - 3] if three else text[at + 1:end - 1]
+    if three:
+        raw = raw[2:] if raw.startswith("\r\n") else raw[1:] if raw.startswith("\n") else raw
+    return _basic(raw) if c == '"' else raw
+
+
 def _basic(raw):
-    """A TOML basic string's text, its escapes read (as written when they
-    aren't JSON's too)."""
-    try:
-        return json.loads('"' + raw + '"', strict=False)
-    except ValueError:
-        return raw
+    """A TOML basic string's text, its escapes read as TOML reads them
+    (`_ESCAPE`'s, #1144), one TOML doesn't know kept as written."""
+    def read(m):
+        short, code = m.group(1), m.group(2) or m.group(3)
+        if short:
+            return _SHORT_ESCAPES[short]
+        if code:
+            point = int(code, 16)
+            return chr(point) if point < 0x110000 and not 0xD800 <= point < 0xE000 else m.group(0)
+        return ""
+    return _ESCAPE.sub(read, raw)
 
 
 def _doctor_line(group, id_, status, message, fix, wording):

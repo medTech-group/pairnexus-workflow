@@ -921,15 +921,30 @@ BELOW_THE_ROOT = {
     "previews on": (ON, True),
     "[sensitive] patterns": (HEALTHY + SENSITIVE, True),
     "[sensitive] with no patterns": (HEALTHY + '[sensitive]\ndescription = "none yet"\npatterns = []\n', False),
+    "[sensitive] patterns as a string": (HEALTHY + '[sensitive]\npatterns = "secret"\n', True),
+    "[sensitive] patterns as an empty string": (HEALTHY + '[sensitive]\npatterns = ""\n', False),
+    "[sensitive] as dotted keys": ('sensitive.description = "p"\nsensitive . "patterns" = ["x"]\n' + HEALTHY, True),
+    "[sensitive] as an inline table": ('sensitive = { description = "p", patterns = ["x"] }\n' + HEALTHY, True),
+    "[sensitive] as an inline table with no patterns": ('sensitive = { description = "p", patterns = [] }\n' + HEALTHY, False),
+    "a multi-line project name": (HEALTHY.replace('name = "demo"', 'name = """demo"""'), False),
+    "an escaped quote in the project name": (HEALTHY.replace('name = "demo"', 'name = "de\\"mo"'), False),
+    "an escape in the repo": (HEALTHY.replace('repo = "acme/demo"', 'repo = "acme\\u002Fdemo"'), False),
+    "a long escape in the repo": (HEALTHY.replace('repo = "acme/demo"', 'repo = "acme\\U0000002fdemo"'), False),
+    "an escape TOML doesn't know in the repo": (HEALTHY.replace('repo = "acme/demo"', 'repo = "acme\\/demo"'), True),
+    "a table's header inside a multi-line string": (HEALTHY.replace('name = "demo"\n', 'flow_addendum = """\n[see] the notes\n"""\nname = "demo"\n'), False),
+    "[project] as dotted keys": ('project.name = "demo"\nproject.repo = "acme/demo"\nproject.owner = "someone"\n' + RUN
+                                 + '[ci]\nrequired_checks = ["tests"]\n', False),
+    "[project] as an inline table": ('project = { name = "demo", repo = "acme/demo", owner = "someone", experience = "new", '
+                                     'ruleset = true }\n' + RUN + '[ci]\nrequired_checks = ["tests"]\n', False),
+    "[project] as an array of tables": (HEALTHY.replace("[project]", "[[project]]"), True),
 }
 # The known differences (#1144), named in `_old_python`'s comment, the architecture page and the changelog: a profile
-# whose text reads as loading that TOML or the profile's check refuses, and one that loads in a form the text read
-# doesn't follow. Each with whether the full doctor gives a Previews line, and whether the short report does.
+# whose text reads as loading that TOML or the profile's check refuses. Each with whether the full doctor gives a
+# Previews line, and whether the short report does.
 KNOWN_DIFFERENCES = {
+    "a key given twice": (HEALTHY + '[ui]\nexplorer = "none"\nexplorer = "none"\n', True, False),
     "a table given twice": (HEALTHY + "[ci]\nnone = false\n", True, False),
     "a value the profile's check refuses": (HEALTHY + '[ui]\nexplorer = "nope"\n', True, False),
-    "[project] as an inline table": ('project = { name = "demo", repo = "acme/demo", owner = "someone", experience = "new", '
-                                     'ruleset = true }\n' + RUN + '[ci]\nrequired_checks = ["tests"]\n', False, True),
 }
 
 
@@ -978,13 +993,13 @@ def test_old_pythons_text_read_of_the_profile_reads_valid_toml_as_toml_and_never
     # taken for one that doesn't for its form alone; and no text makes the read raise.
     from workflow import _old_python
     valid = [(KIT / ".claude/workflow/profile.toml").read_text(encoding="utf-8"), HEALTHY, ON, OFF, HEALTHY + SENSITIVE,
-             KNOWN_DIFFERENCES["[project] as an inline table"][0], BELOW_THE_ROOT["loads with comments, quoted keys and multi-line values"][0],
+             BELOW_THE_ROOT["[project] as an inline table"][0], BELOW_THE_ROOT["loads with comments, quoted keys and multi-line values"][0],
              "", "\n", "# only a comment", "a = 1", "a.b . c = 'x'", "'a b'.\"c\" = -1.5e3", "[[x.y]]\nz = true\n[[x.y]]\nz = false",
              "a = [[1, 2], [\"x\", 'y'], {b = 1}]", "a = '''\nb'''\nc = \"\"\"d\\\"\"\"\"\"", 'a = """x""""', "a = +inf\nb = nan\nc = 0x1F",
              "a = 1979-05-27\nb = 07:32:00\n", "a = \"\\\"#\" # c\n[t]  # c\n", "[ t . 'u' ]\n", "a = []\r\nb = {}\r\n[t]\r\nc = 1 # c\r\n"]
     for text in valid:
         tomllib.loads(text)  # each is TOML
-        assert _old_python._reads_as_toml(text), text
+        assert _old_python._statements(text) is not None, text
     invalid = ["[", "]", "[[a]", "[a]]", "[a] b", "x", "x =", "x = ", "x = [", "x = ]", 'x = "', "x = '''", 'x = """', "x = {",
                "x = }", "x = abc", "x = True", 'x = "a\nb"', "a.b. = 1", "= 1", "x = [1, [2]", "x = 1]"]
     for text in invalid:
@@ -994,7 +1009,7 @@ def test_old_pythons_text_read_of_the_profile_reads_valid_toml_as_toml_and_never
             pass
         else:
             raise AssertionError("valid TOML: " + text)
-        assert not _old_python._reads_as_toml(text), text
+        assert _old_python._statements(text) is None, text
     odd = invalid + ["\ufeff", "\x00", "\ufffd", "[project]\nname", '[project]\nname = "x"\nrepo = ', "x = [[[[[[[[]]]]]]]]",
                      "x = " + "[" * 5000, "x = \"\\", "[sensitive]\npatterns = [", "[sensitive]\npatterns = ['", "\\" * 3]
     for text in odd:
@@ -1016,6 +1031,24 @@ def test_old_pythons_text_reads_end_a_toml_string_and_a_comment_through_one_help
     for helper in ("_string_end", "_comment_end"):
         line = next(ln for ln in page.splitlines() if ln.startswith("- `%s`: in `_old_python.py`" % helper))
         assert "`_value_end`" in line and "`_array_strings`" in line, line
+
+
+def test_old_pythons_profile_read_gives_each_value_its_full_key_and_reads_its_strings_as_toml():
+    # #1144: a key in a table, as dotted keys or in an inline table has one full path, a table's header inside a string
+    # is never taken for one, and a string's escapes read as TOML reads them; an escape TOML doesn't know reads as no TOML.
+    from workflow import _old_python
+    text = ('a."b c" = { d = "x", e.f = [\'y\'] } # g\n[t]\nh = """\n[u]\n""" \n[[v]]\nw = "\\U0001F600\\u0041\\"\\\\"\n'
+            'z = """one \\\n    two"""\n')
+    values = {path: _old_python._value(text, at) for path, at in _old_python._statements(text)}
+    assert values == {("a", "b c", "d"): "x", ("a", "b c", "e", "f"): ["y"], ("t", "h"): "[u]\n", ("v", None, "w"): "\U0001F600A\"\\",
+                      ("v", None, "z"): "one two"}, values
+    assert tomllib.loads(text)["v"][0]["z"] == "one two"
+    for text in ('x = "\\/"', 'x = "\\q"', 'x = "\\u12"', 'x = "a\\\nb"', 'x = ["\\e"]', '"\\q" = 1', '[t."\\/"]'):
+        assert _old_python._statements(text) is None, text
+    page = (KIT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8")
+    line = next(ln for ln in page.splitlines() if ln.startswith("- `_statements`: in `_old_python.py`"))
+    assert "`_loads`" in line and "`_lists_patterns`" in line, line
+    assert not hasattr(_old_python, "_table_body") and "`_table_body`" not in page
 
 
 def test_old_pythons_previews_line_for_a_config_below_the_root_on_a_real_python_3_9(tmp_path):
@@ -1059,8 +1092,10 @@ def test_one_walk_in_old_python_gives_doctor_its_wrangler_configs_and_the_folder
 
 
 def _known_difference(words):
-    """The known difference as each place names it (#1144)."""
-    return "known difference" in words and "given twice" in words and "inline table" in words
+    """The known difference as each place names it (#1144): only what TOML or the profile's check refuses."""
+    named = words.partition("known difference")[2]
+    return ("a key or a table given twice" in named and "a value the check refuses" in named
+            and "inline table" not in named and "dotted keys" not in named)
 
 
 def test_old_pythons_comment_says_where_it_looks_for_a_config_and_names_the_known_difference():
