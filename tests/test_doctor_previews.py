@@ -737,22 +737,34 @@ def test_old_pythons_short_report_names_the_previews_line_only_with_a_wrangler_c
 
 
 def test_old_pythons_short_report_finds_a_wrangler_config_below_the_root_as_the_full_doctor_does(tmp_path):
-    # #1114: the short report looks where the full doctor looks, through the one walk (#1117).
-    apps = _with(tmp_path, "apps", HEALTHY, {"apps/web/wrangler.toml": NO_BLOCK}, page=False)
-    deep_json = _with(tmp_path, "deep-json", HEALTHY, {"apps/web/api/wrangler.jsonc": JSONC}, page=False)
-    dangling = _with(tmp_path, "dangling-below", HEALTHY, {"apps/web/README.md": "notes"}, page=False)
+    # #1114: the short report looks where the full doctor looks, through the one walk (#1117). A config only below
+    # the root gives the full doctor its Previews line when the profile isn't there or doesn't read, never beside a
+    # profile that reads with no section: so the short report gives it in the same cases.
+    apps = _with(tmp_path, "apps", None, {"apps/web/wrangler.toml": NO_BLOCK}, page=False)
+    deep_json = _with(tmp_path, "deep-json", None, {"apps/web/api/wrangler.jsonc": JSONC}, page=False)
+    dangling = _with(tmp_path, "dangling-below", None, {"apps/web/README.md": "notes"}, page=False)
     (dangling / "apps/web/wrangler.toml").symlink_to(dangling / "apps/web/nowhere.toml")  # a broken link counts, as doctor's
-    for root in (apps, deep_json, dangling):
+    unreadable = _with(tmp_path, "unreadable", None, {"apps/web/wrangler.toml": NO_BLOCK}, page=False)
+    (unreadable / ".claude/workflow/profile.toml").mkdir()  # there, but not a file that reads
+    given = (apps, deep_json, dangling, unreadable)
+    for root in given:
         line = {ln["id"]: ln for ln in _old_report(root)["lines"]}["previews.setup"]
         assert line["group"] == "Previews" and line["status"] == "cant_check", (root, line)
+    # A profile that reads, with no section, and a config only below the root: no Previews line, as the full doctor.
+    profiled = _with(tmp_path, "profiled", HEALTHY, {"apps/web/wrangler.toml": NO_BLOCK}, page=False)
     # A config only in `node_modules` or a hidden folder, or behind a link to a folder, gives no Previews line.
-    modules = _with(tmp_path, "modules", HEALTHY, {"node_modules/pkg/wrangler.toml": NO_BLOCK}, page=False)
-    hidden = _with(tmp_path, "hidden", HEALTHY, {".cache/web/wrangler.toml": NO_BLOCK}, page=False)
+    modules = _with(tmp_path, "modules", None, {"node_modules/pkg/wrangler.toml": NO_BLOCK}, page=False)
+    hidden = _with(tmp_path, "hidden", None, {".cache/web/wrangler.toml": NO_BLOCK}, page=False)
     outside = _with(tmp_path, "outside", HEALTHY, {"web/wrangler.toml": NO_BLOCK}, page=False)
-    linked = _with(tmp_path, "linked", HEALTHY, {"apps/README.md": "notes"}, page=False)
+    linked = _with(tmp_path, "linked", None, {"apps/README.md": "notes"}, page=False)
     (linked / "apps/web").symlink_to(outside / "web", target_is_directory=True)
-    for root in (modules, hidden, linked):
+    left_out = (profiled, modules, hidden, linked)
+    for root in left_out:
         assert "previews.setup" not in {ln["id"] for ln in _old_report(root)["lines"]}, root
+    # The full doctor on the same checkouts: the line in the same ones.
+    roots = given + left_out
+    for root, full in zip(roots, _reports(tmp_path, [(root, (), NEW) for root in roots])):
+        assert ("previews.setup" in _previews(full)) == (root in given), (root, _previews(full))
 
 
 def test_one_walk_in_old_python_gives_doctor_its_wrangler_configs_and_the_folders_it_couldnt_list(tmp_path):
