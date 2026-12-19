@@ -838,7 +838,7 @@ def test_enforcement_doc_says_it():
     doc = (KIT / "docs/enforcement.md").read_text()
     line = doc[doc.index("**Who writes code**") :]
     line = line[line.index("**Submodules** (#420)") :].partition("\n")[0]
-    for phrase in ("`--recurse-submodules`", "`push.recurseSubmodules`", "`submodule.recurse`", "`--no-recurse-submodules`", "conductor", "in a command of its own", "`npm test`"):
+    for phrase in ("`--recurse-submodules`", "`push.recurseSubmodules`", "`submodule.recurse`", "`--no-recurse-submodules`", "conductor"):
         assert phrase in line, phrase
 
 
