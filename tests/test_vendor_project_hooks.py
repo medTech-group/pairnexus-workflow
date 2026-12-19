@@ -13,7 +13,8 @@ from changelog_notes import entry, released
 from test_doctor import _line, _prof, _project
 from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
 
-from workflow import cli, vendor
+from workflow import architecture, cli, vendor
+from workflow.guard import matches
 
 ROOT = Path(__file__).resolve().parent.parent
 SETTINGS = ".claude/settings.json"
@@ -288,6 +289,18 @@ def test_the_changelog_note_says_what_update_does():
     assert "`VERSION` is unchanged" in updating
     assert "tests/test_vendor_project_hooks.py" in updating
     assert (ROOT / "VERSION").read_text().strip() == released()
+
+
+def test_the_fixture_folder_has_a_full_page():
+    """`tests/fixtures/kit_hooks/` is a new module (the overview's "A new
+    module adds its page"): a page covers the folder, says what it owns and
+    gives its interface."""
+    folder = "tests/fixtures/kit_hooks"
+    files = [p.relative_to(ROOT).as_posix() for p in sorted((ROOT / folder).iterdir()) if p.is_file()]
+    assert files
+    (page,) = [pg for pg in architecture.pages(ROOT) if f"{folder}/**" in pg.covers]
+    assert page.interface and "gather.py" in page.interface
+    assert all(any(matches(f, [g]) for g in page.covers) for f in files)
 
 
 def test_install_md_says_a_project_hook_calling_the_cli_is_kept():
