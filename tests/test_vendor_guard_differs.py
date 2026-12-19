@@ -261,3 +261,6 @@ def test_the_changelog_note_says_how_verify_words_a_difference():
     assert "#1055" in note
     assert "guard_differs" in note
     assert "it has no matcher" in note
+    # `vendor verify` has no `--json`: it always prints its JSON on stdout.
+    assert "--json" not in note
+    assert "`guard_differs` is new in `vendor verify`'s JSON output (on stdout)" in note
