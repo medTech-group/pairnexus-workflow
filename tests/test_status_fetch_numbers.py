@@ -5,15 +5,13 @@ with the fake `gh` on the PATH.
 """
 
 import json
-import re
 
 import pytest
 
 import fake_gh
 from changelog_notes import entry
+from profile_patches import past_the_profile
 from workflow import cli
-from workflow import issues as issues_mod
-from workflow import profile as profile_mod
 
 ISSUE = {"number": 12, "title": "Add notes", "state": "open", "labels": [], "body": ""}
 PR = {"number": 30, "title": "Notes list", "state": "open", "head": {"ref": "claude/build-12"}}
@@ -121,8 +119,7 @@ def test_the_repo_is_shown_escaped(monkeypatch, capsys, tmp_path, repo_toml, rep
     # (`tests/test_profile_repo_control.py`), and any repo GitHub wouldn't
     # name since #327 (`tests/test_profile_values.py`): past both checks, this
     # still tests that `_gave` shows any repo it is given escaped.
-    monkeypatch.setattr(issues_mod, "CC", re.compile(r"(?!)"))  # the shared Cc test, `issues.has_control` (#823)
-    monkeypatch.setattr(profile_mod, "REPO", re.compile(r"[^/]+/[^/]+"))  # any owner/name with one `/`, as before #327
+    past_the_profile(monkeypatch)  # `tests/profile_patches.py`: `issues.CC` and `profile.REPO` (#1045)
     _project(monkeypatch, tmp_path, repo_toml)
     no_number = [{"title": "no number"}]
     routes = {f"repos/{repo}/issues": fake_gh.pages(no_number), f"repos/{repo}/pulls": fake_gh.pages([PR])}
@@ -137,7 +134,7 @@ def test_the_repo_is_shown_escaped(monkeypatch, capsys, tmp_path, repo_toml, rep
 
 
 def test_the_pull_requests_repo_is_shown_escaped_too(monkeypatch, capsys, tmp_path):
-    monkeypatch.setattr(profile_mod, "REPO", re.compile(r"[^/]+/[^/]+"))  # past #327's check, as above
+    past_the_profile(monkeypatch)  # `tests/profile_patches.py`: `issues.CC` and `profile.REPO` (#1045)
     _project(monkeypatch, tmp_path, '"acme/de`mo"')
     routes = {"repos/acme/de`mo/issues": fake_gh.pages([ISSUE]), "repos/acme/de`mo/pulls": fake_gh.pages([{"title": "x"}])}
     fake_gh.install(tmp_path, monkeypatch, routes)

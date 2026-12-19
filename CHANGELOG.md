@@ -6,6 +6,10 @@
 
 - **For projects updating:** nothing to do. `workflow doctor` without `gh` and without `--checks` now shows `github.required_checks` as "can't check" where it said fine; ask Claude to check the set-up, which gives doctor the checks as a file. `VERSION` is unchanged. Tests: `tests/test_doctor_unread_checks.py`.
 
+**The architecture page says a test patches both `issues.CC` and `profile.REPO` to get an awkward `project.repo` past the profile** (#1045). Split out of #1042's pull request #1044, and the fix #1042's note says is in #1045. `docs/architecture/scripts--workflow.md`'s `has_control` line said patching `issues.CC` was enough, but since #327 `profile.parse` also checks the repo against `profile.REPO`, so `acme/de\nmo` was still refused with "project.repo must be owner/repo". The line now names both patches, and the new shared test helper `past_the_profile` in `tests/profile_patches.py` makes them: it takes any repo with exactly one `/`, as before #327, an empty owner or name (`acme/`, `/demo`, `/`) among them, while `profile.parse`'s own one-`/` check still refuses `acme`, `acme/de/mo` and `""`, as the page now says. `docs/architecture/tests.md` lists the helper, and the three tests that kept their own copy of the two patches use it.
+
+- **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_profile_repo_past_the_profile.py`.
+
 **The architecture page's line on getting a `project.repo` past the profile is fixed in #1045** (#1042). Found in Correctness pass 2 of #327's pull request #1038: `docs/architecture/scripts--workflow.md`'s `has_control` line says a test that needs a control character past the profile patches `issues.CC`, which since #327 no longer gets such a repo past `profile.REPO`. The page's fix was split out to #1045; this change leaves the page as it is.
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_profile_repo_patch_doc.py`.
