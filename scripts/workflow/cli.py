@@ -2145,7 +2145,7 @@ def cmd_vendor(a) -> int:
                 "the guard's hook entry in .claude/settings.json differs from the kit's "
                 "(its matcher, or a field of its hook such as timeout, onFailure or command); "
                 "`vendor update` writes the kit's guard back over an edited matcher, timeout or onFailure, "
-                "but a PreToolUse hook naming the kit's CLI that isn't the kit's guard stays until you remove it "
+                "but a PreToolUse hook naming the kit's CLI that no kit version wrote stays until you remove it "
                 "or move it to another event"
             )
         if r["plugin_also_enabled"]:
