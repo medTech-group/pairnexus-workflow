@@ -40,6 +40,7 @@ import hashlib
 import json
 import os
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import _old_python, proc
@@ -304,6 +305,76 @@ def plugin_hooks() -> dict:
 
 def _is_kit_hook(h: dict) -> bool:
     return HOOK_TAG in str(h.get("command", ""))
+
+
+def _list(v) -> list:
+    return v if isinstance(v, list) else []
+
+
+def _kit_hooks_of(entry) -> list[dict]:
+    """The kit's hooks in one hook entry: those `_is_kit_hook` matches."""
+    if not isinstance(entry, dict):
+        return []
+    return [h for h in _list(entry.get("hooks")) if isinstance(h, dict) and _is_kit_hook(h)]
+
+
+@dataclass(frozen=True)
+class KitHooks:
+    """The kit's hook entries on one event of a settings object, beside the
+    entries `KIT_HOOKS` gives it (`want`, None for an event the kit doesn't
+    write). `entries` are the settings' own entries, as they are, that hold a
+    kit hook, so a caller can say how they differ."""
+
+    event: str
+    entries: list
+    want: list | None
+
+    @property
+    def unknown(self) -> bool:
+        """A kit hook on an event this kit version writes none on."""
+        return self.want is None
+
+    @property
+    def missing(self) -> bool:
+        """An event the kit writes, with no kit hook on it."""
+        return self.want is not None and not self.entries
+
+    @property
+    def shared(self) -> bool:
+        """A kit hook sharing its entry with hooks that aren't the kit's."""
+        return any(len(_kit_hooks_of(e)) != len(_list(e.get("hooks"))) for e in self.entries)
+
+    @property
+    def same(self) -> bool:
+        """The kit's entries are exactly the ones `vendor update` writes."""
+        return self.entries == self.want
+
+    @property
+    def hooks_match(self) -> bool:
+        """Each kit hook, with its entry's matcher, is one this kit writes on
+        the event: every field of the hook, `timeout` and `onFailure` among
+        them. Hooks beside it that aren't the kit's, and how many entries
+        hold it, are left out; with no kit hook, nothing differs."""
+        want = [(w.get("matcher"), h) for w in self.want or [] for h in w["hooks"]]
+        return all((e.get("matcher"), h) in want for e in self.entries for h in _kit_hooks_of(e))
+
+
+def kit_hooks_in(settings) -> dict[str, KitHooks]:
+    """The kit's hook entries in a settings object, by event, against
+    `KIT_HOOKS`: each event the kit writes, in `KIT_HOOKS`' order, then any
+    other event holding a kit hook, sorted. An entry holds a kit hook when
+    one of its hooks is an object `_is_kit_hook` matches; anything that isn't
+    a list or an object is read past, so it never raises (#1052). `vendor
+    verify` and doctor's `kit.hooks` line both read the hooks through it."""
+    hooks = settings.get("hooks") if isinstance(settings, dict) else None
+    hooks = hooks if isinstance(hooks, dict) else {}
+    found = {}
+    for event, entries in hooks.items():
+        kit = [e for e in _list(entries) if _kit_hooks_of(e)]
+        if kit:
+            found[event] = kit
+    events = [*KIT_HOOKS, *sorted(set(found) - set(KIT_HOOKS))]
+    return {ev: KitHooks(ev, found.get(ev, []), KIT_HOOKS.get(ev)) for ev in events}
 
 
 def _check_hooks(settings: dict) -> None:
@@ -784,27 +855,6 @@ def resolve(project: Path, path: str, keep: bool = False) -> dict:
     return {"resolved": dst}
 
 
-def _guard_ok(hooks: dict) -> bool:
-    """Whether each kit hook on PreToolUse (the guard) is the one this kit
-    writes: its entry's matcher and every field of the hook, its `timeout` and
-    `onFailure` among them (#333). The guard blocking on a timeout is a safety
-    rule ("The guard never fails open"), so a weaker entry fails, not only a
-    missing one. Every PreToolUse hook `_is_kit_hook` matches is taken for the
-    guard, a project's own hook whose command names the kit's CLI too, so a
-    guard replaced by one fails (`vendor update` removes it); the project's
-    other hooks beside it in its entry are left out."""
-    want_entry = KIT_HOOKS["PreToolUse"][0]
-    want = want_entry["hooks"][0]
-    entries = hooks.get("PreToolUse")
-    for e in entries if isinstance(entries, list) else []:
-        if not isinstance(e, dict) or not isinstance(e.get("hooks"), list):
-            continue
-        for h in e["hooks"]:
-            if isinstance(h, dict) and _is_kit_hook(h) and (e.get("matcher") != want_entry["matcher"] or h != want):
-                return False
-    return True
-
-
 def verify(project: Path) -> dict:
     lock = read_lock(project)
     if not lock:
@@ -823,18 +873,7 @@ def verify(project: Path) -> dict:
             kept.append(dst)
         else:
             changed.append(dst)
-    settings = _settings(project)
-    hooks = settings.get("hooks") if isinstance(settings.get("hooks"), dict) else {}
-    hooks_ok = all(
-        any(
-            _is_kit_hook(h)
-            for e in (hooks.get(ev) or [])
-            if isinstance(e, dict)
-            for h in (e.get("hooks") or [])
-            if isinstance(h, dict)
-        )
-        for ev in KIT_HOOKS
-    )
+    kit_hooks = kit_hooks_in(_settings(project))
     plugin_too = any(
         (_settings(project, rel).get("enabledPlugins") or {}).get(PLUGIN_KEY) for rel in (SETTINGS, SETTINGS_LOCAL)
     )
@@ -847,7 +886,15 @@ def verify(project: Path) -> dict:
         "mattpocock": mp,
         "conflicts": sorted(lock.get("conflicts") or {}),
         "orphaned": sorted(lock.get("orphaned") or {}),
-        "hooks_ok": hooks_ok,
-        "guard_ok": _guard_ok(hooks),
+        # Each event the kit writes has a kit hook.
+        "hooks_ok": not any(k.missing for k in kit_hooks.values()),
+        # The guard's entry compared in full (#333): its matcher and every
+        # field of each kit hook on PreToolUse, `timeout` and `onFailure` among
+        # them, since the guard blocking on a timeout is a safety rule ("The
+        # guard never fails open"). Every PreToolUse hook `_is_kit_hook`
+        # matches is taken for the guard, a project's own hook naming the
+        # kit's CLI too, so a guard replaced by one fails (`vendor update`
+        # removes it); the project's other hooks beside it are left out.
+        "guard_ok": kit_hooks["PreToolUse"].hooks_match,
         "plugin_also_enabled": bool(plugin_too),
     }

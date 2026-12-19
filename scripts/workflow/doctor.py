@@ -528,40 +528,20 @@ def _settings(i: Inputs) -> _Settings:
     return _Settings(files)
 
 
-def _list(v) -> list:
-    return v if isinstance(v, list) else []
-
-
-def _is_kit(h) -> bool:
-    return isinstance(h, dict) and vendor_mod._is_kit_hook(h)
-
-
-def _kit_entries(settings: dict) -> dict[str, list]:
-    """The settings' hook entries that run the kit, by event."""
-    hooks = settings.get("hooks") if isinstance(settings.get("hooks"), dict) else {}
-    out = {}
-    for event, entries in hooks.items():
-        kit = [e for e in _list(entries) if isinstance(e, dict) and any(_is_kit(h) for h in _list(e.get("hooks")))]
-        if kit:
-            out[event] = kit
-    return out
-
-
 def _hook_differences(settings: dict) -> list[str]:
     """How the kit's hooks in the settings differ from this kit version's own
-    entries, as `vendor update` writes them: one phrase each."""
-    kit = _kit_entries(settings)
+    entries, as `vendor update` writes them: one phrase each, read through
+    `vendor.kit_hooks_in` (#1052)."""
     out = []
-    for event in [*vendor_mod.KIT_HOOKS, *sorted(set(kit) - set(vendor_mod.KIT_HOOKS))]:
-        mine, want = kit.get(event, []), vendor_mod.KIT_HOOKS.get(event)
+    for event, kit in vendor_mod.kit_hooks_in(settings).items():
         name = HOOK_NAMES.get(event, f"a hook on {event} that runs the kit")
-        if want is None:
+        if kit.unknown:
             out.append(f"{name} isn't one this version writes")
-        elif not mine:
+        elif kit.missing:
             out.append(f"{name} ({event}) is missing")
-        elif any(not all(_is_kit(h) for h in _list(e.get("hooks"))) for e in mine):
+        elif kit.shared:
             out.append(f"{name} ({event}) shares an entry with other hooks")
-        elif mine != want:
+        elif not kit.same:
             out.append(f"{name} ({event}) differs")
     return out
 
@@ -652,7 +632,7 @@ def check_install(i: Inputs) -> list[Line]:
         return lines
     # Plugin mode: no lock. A copy or kit hooks left without one is the
     # vendored mode with its record lost, not a project to install the plugin in.
-    left = _file(i.root, COPY_CLI)[0].is_file() or bool(_kit_entries(project_data))
+    left = _file(i.root, COPY_CLI)[0].is_file() or any(k.entries for k in vendor_mod.kit_hooks_in(project_data).values())
     if left:
         lines.append(Line(g, "kit.vendor", "gap", Words(
             f"This project has the kit's copy or its hooks, but the record of that copy ({LOCK}) is gone, so the copy can't be checked or updated.",

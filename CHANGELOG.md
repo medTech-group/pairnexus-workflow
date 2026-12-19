@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**`vendor verify` and doctor's `kit.hooks` check read the kit's hooks through one helper** (#1052). Found by round 1 of #333's pull request #1053: `vendor verify`'s guard comparison repeated doctor's walk of the kit's hook entries and its comparison with the entries the kit writes. Both now read through `vendor.kit_hooks_in`, which gives the kit's hook entries in a settings object by event, beside the kit's own, and how they differ; `vendor._guard_ok` and doctor's `_kit_entries` are gone. What each says is unchanged.
+
+- **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_kit_hooks_shared.py`.
+
 **`workflow charter splice` and `workflow state put` refuse a state block inside the charter section** (#1046). `charter splice` replaces everything between `<!-- workflow-charter:begin -->` and `<!-- workflow-charter:end -->`, so a tracking issue's body whose state block sat between them (after a hand edit, say) lost the run's state at the next splice, and `state put` accepted such a body. Both now refuse it, through the one charter section check `state put` and `charter splice` share, saying the state block is inside the charter section and to move it below `<!-- workflow-charter:end -->`, and write nothing to `--out`. A state block above or below the section is written as before. `state put`'s refusal of a body's charter section now reads "The body's charter section is wrong: …".
 
 - **For projects updating:** nothing to do, unless a run's tracking issue has its state block inside the charter section: move it below `<!-- workflow-charter:end -->` by hand. `VERSION` is unchanged. Tests: `tests/test_state_inside_charter.py`.
