@@ -637,8 +637,9 @@ def test_guard_16(tmp_path, monkeypatch, capsys):
 def test_guard_18(tmp_path, monkeypatch, capsys):
     root, proto, main = _prepared(tmp_path)
     clean = (root / "clean.json").read_text()
-    for name in ("${B:-ref.json}", "r[e]f.json"):
+    for name in ("${B:-ref.json}", "r[e]f.json", "<(cat p.json)"):
         (root / name).write_text(clean)
+    (root / "p.json").write_text(json.dumps({"ref": "refs/heads/feature-2", "sha": proto}))
     (root / "${S:-sha.txt}").write_text(main + "\n")
     refs = "gh api repos/acme/demo/git/refs"
     for command in (
@@ -646,6 +647,8 @@ def test_guard_18(tmp_path, monkeypatch, capsys):
         f'{refs} --input "${{B:-ref.json}}"',
         f'{refs} -f ref=refs/heads/feature-2 -F sha=@"${{S:-sha.txt}}"',
         f"{refs} --input - < r[e]f.json",
+        f"{refs} --input <(cat p.json)",
+        f"{refs} --input - < <(cat p.json)",
     ):
         _unsure_or_refused(monkeypatch, capsys, root, command)
     for role in (None, "conductor"):

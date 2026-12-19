@@ -10369,6 +10369,9 @@ def _branch_names(values: list[str | None]) -> list[tuple[str | None, str]]:
 # The most of a body the rule reads: one holding more is unread, as what it sends past it isn't seen.
 _REF_BODY_CAP = 1_000_000
 
+# A body file's name the rule reads, as written: plain path characters only, `-` alone not one (stdin).
+_PLAIN_BODY_FILE = re.compile(r"(?!-\Z)[A-Za-z0-9._/-]+", re.ASCII)
+
 
 def _ref_stdin(seg: Seg, read) -> str | None:
     """What a ref write's `gh api` reads on stdin: its own heredoc or
@@ -10455,10 +10458,11 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
     filled = bool(_EXPANDS.search(call.word)) or "{branch}" in sent
 
     def read(f: str) -> str | None:
-        """A body file's text; None when the shell may fill its name in, the
-        command may write it (any other part but one that only reads) or it
-        holds more than the guard reads."""
-        if _shell_spelled(f, globs=True, assignment=True) or _brace_list(f) or others or _written_before(segs, seg, f, seg.cwd, root):
+        """A body file's text; None when its name isn't plain path characters
+        (the shell may fill in or replace any other), the command may write it
+        (any other part but one that only reads) or it holds more than the
+        guard reads."""
+        if not _PLAIN_BODY_FILE.fullmatch(f) or others or _written_before(segs, seg, f, seg.cwd, root):
             return None
         text, over = _read_capped(f, seg.cwd, _REF_BODY_CAP)
         return None if over else text
