@@ -107,6 +107,19 @@ def test_guard_round_1_again(profile, tmp_path):
     assert guard._strings({"d": d}) == ["MRN-123456"]
 
 
+def test_guard_round_2(profile, tmp_path):
+    """Round 2 of #1063's review: the guard, a clean post."""
+    d = "fine"
+    for i in range(3_000):
+        d = {"k": d} if i % 2 else [d]
+    deep = {"tool_name": "mcp__github__add_issue_comment", "tool_input": {"body": "ok <!-- workflow:agent -->", "d": d}}
+    shallow = {"tool_name": "mcp__github__add_issue_comment", "tool_input": {"body": "ok <!-- workflow:agent -->", "d": {"k": ["fine"]}}}
+    for role in ("ticket", "conductor"):
+        assert guard.decide(shallow, profile, role, tmp_path, "b").action == "allow"
+        assert guard.decide(deep, profile, role, tmp_path, "b").action == "allow"
+    assert guard._strings({"d": d}) == ["fine"]
+
+
 def test_the_changelog_note_says_the_guard_checks_a_deep_input():
     """Round 2 of #1063's review: the changelog note."""
     note = entry("#1063")
