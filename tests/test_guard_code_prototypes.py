@@ -731,8 +731,6 @@ def test_a_push_that_may_push_submodules_too_is_judged(tmp_path, monkeypatch, ca
         ("git push origin prototype/x", ("push.recurseSubmodules", "check")),
         ("git push origin prototype/x", ("push.recurseSubmodules", "no")),
         ("git push origin prototype/x", ("submodule.recurse", "false")),
-        ("git push origin prototype/x", ("submodule.recurse", "")),
-        ("git push origin prototype/x", ("push.recurseSubmodules", "")),
     ],
 )
 def test_a_push_that_checks_submodules_or_pushes_none_goes_through(tmp_path, monkeypatch, capsys, command, setting):
@@ -744,7 +742,7 @@ def test_a_push_that_checks_submodules_or_pushes_none_goes_through(tmp_path, mon
 
 
 def test_a_submodule_recurse_with_no_value_is_judged(tmp_path, monkeypatch, capsys):
-    """git reads `[submodule] recurse`, with no `=`, as true; an empty value as false."""
+    """git reads `[submodule] recurse`, with no `=`, as true."""
     root = _prototype(tmp_path)
     _code_commit(root)
     with open(root / ".git" / "config", "a") as f:

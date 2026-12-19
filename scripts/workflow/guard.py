@@ -8154,9 +8154,9 @@ def _push_recurses(p: _Push, cfg: dict[str, list[str]]) -> bool:
     or `only`). git reads `push.recurseSubmodules` and `submodule.recurse`
     (true: on-demand) in config order, the last one set winning, and the
     option over both: counted as no recursion only when every value it could
-    read means none (`no`, `check`, a false value or an empty one)."""
+    read means none (`no`, `check` or a false value)."""
     values = [p.recurse.lower() or "no"] if p.recurse is not None else (cfg.get("push.recursesubmodules") or []) + (cfg.get("submodule.recurse") or [])
-    return any(v.lower() not in ("", "no", "check", *_FALSE) for v in values)
+    return any(v.lower() not in ("no", "check", *_FALSE) for v in values)
 
 
 # The settings that turn a push's submodule recursion on (#420), as `-c`, `--config-env` or a config variable sets them.
@@ -8168,28 +8168,19 @@ _RECURSES = (
 )
 
 
-def _may_recurse(p: _Push, cfg: dict[str, list[str]], glob: list[str], segs: list[Seg], seg: Seg, changers: "_Changers") -> bool:
+def _may_recurse(p: _Push, cfg: dict[str, list[str]], cs: list[str], segs: list[Seg], seg: Seg, changers: "_Changers") -> bool:
     """Whether a `git push` may push submodules too (#420): its
-    `--recurse-submodules` decides; without it, a `-c` of either key, which
-    git reads after every config file (a key with no `=` is true), read as
-    `_push_recurses` reads the repository's; else the repository's settings,
-    or anything in the command that may set them as git reads them: a config
-    variable that sets one or that the guard can't read, a `--config-env` of
-    either key or a `-c` value the shell spells (whatever the other `-c`s
-    say), a variable that changes which config files git reads (`HOME`,
-    `GIT_CONFIG_GLOBAL`), or another part that changes config."""
-    if p.recurse is not None:
+    `--recurse-submodules` decides; without it, the repository's settings
+    (`_push_recurses`), or anything in the command that may set them as git
+    reads them: a `-c` or `--config-env` of either key, a config variable
+    that sets one or that the guard can't read, a variable that changes which
+    config files git reads (`HOME`, `GIT_CONFIG_GLOBAL`), or another part
+    that changes config."""
+    if p.recurse is not None or _push_recurses(p, cfg):
         return _push_recurses(p, cfg)
-    given = [(o, glob[j + 1]) for j, o in enumerate(glob[:-1]) if o in ("-c", "--config-env")]
-    given += [("--config-env", o.partition("=")[2]) for o in glob if o.startswith("--config-env=")]
-    given = [(o, k) for o, k in given if _RECURSE_KEYS.match(k)]
-    if _push_env_config(segs, seg, _RECURSE_KEYS) or any(o == "--config-env" or _shell_spelled(k) for o, k in given):
+    if any(_RECURSE_KEYS.match(k) for k in cs):
         return True
-    if given:
-        return _push_recurses(p, {"submodule.recurse": [k.partition("=")[2] if "=" in k else "true" for _, k in given]})
-    if _push_recurses(p, cfg):
-        return True
-    return bool(_push_env(segs, seg, _PUSH_ENV) or changers.first(seg, "config") or changers.first(seg, "recurse"))
+    return bool(_push_env(segs, seg, _PUSH_ENV) or _push_env_config(segs, seg, _RECURSE_KEYS) or changers.first(seg, "config") or changers.first(seg, "recurse"))
 
 
 _GITLINK = re.compile(r":[0-7]{6} 160000 \S+ \S+ \S+\t(.*)")  # a `--raw` change whose new side is a submodule
@@ -9292,9 +9283,7 @@ def _push_config(d: str, glob: list[str]) -> tuple[dict[str, list[str]] | None, 
         return None, err
     out: dict[str, list[str]] = {}
     for item in got:
-        key, nl, value = item.partition("\n")
-        if not nl and key in ("push.recursesubmodules", "submodule.recurse"):
-            value = "true"  # a key with no `=`, which git reads as true
+        key, _, value = item.partition("\n")
         out.setdefault(key, []).append(value)
     return out, ""
 
@@ -9742,7 +9731,7 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
             continue
         # git also runs `git push <remote> <refspecs>` in each submodule with new commits (#420), which the guard
         # doesn't read: with recursion on in a repository with submodules, a push it can't tell about.
-        if kind == "push" and _may_recurse(p, cfg, glob, segs, seg, changers):
+        if kind == "push" and _may_recurse(p, cfg, cs, segs, seg, changers):
             subs, err = _submodules(d, pglob, srcs, pseudo, named if is_remote else None, bool(_push_env(segs, seg, _REPLACE_ENV)))
             if subs or err:
                 has = subs or f"it couldn't read whether the repository has any: {err}"

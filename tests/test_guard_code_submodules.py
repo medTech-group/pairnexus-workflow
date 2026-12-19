@@ -238,29 +238,6 @@ def test_no_submodules_decides_as_today(tmp_path, monkeypatch, capsys, command, 
     assert d == "deny" and "code path `src/app.py` (src/**)" in why and MINE not in why, (command, why)
 
 
-# Read from `-c` after the repository's settings, as git reads them, and an empty value as false.
-OFF_GIVEN = [
-    ("git -c submodule.recurse=false push origin feature", ()),
-    ("git -c submodule.recurse=false push origin feature", ("submodule.recurse", "true")),
-    ("git -c submodule.recurse=false push origin feature", ("push.recurseSubmodules", "on-demand")),
-    ("git -c push.recurseSubmodules=no push origin feature", ("submodule.recurse", "true")),
-    ("git -c submodule.recurse= push origin feature", ()),
-    ("git push origin feature", ("submodule.recurse", "")),
-    ("git push origin feature", ("push.recurseSubmodules", "")),
-]
-
-
-@pytest.mark.parametrize("command, settings", OFF_GIVEN)
-def test_recursion_given_off_decides_as_today(tmp_path, monkeypatch, capsys, command, settings):
-    root = _with_submodule(tmp_path)
-    _set(root, settings)
-    # (A `-c` of a `push.` setting is asked by the guard's other rules, and in the conductor any `-c`, as today.)
-    for role in (None, "conductor"):
-        d, why = hook(monkeypatch, capsys, root, command, role)
-        other_rule = "-c push." in command or (role and " -c " in command)
-        assert MINE not in why and (d == "allow" or other_rule), (command, settings, role, d, why)
-
-
 def test_a_key_with_no_value_turns_recursion_on(subs, monkeypatch, capsys):
     """git reads `[submodule] recurse`, with no `=`, as true."""
     with open(subs / ".git" / "config", "a") as f:
