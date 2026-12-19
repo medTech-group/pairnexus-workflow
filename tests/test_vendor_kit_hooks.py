@@ -354,6 +354,28 @@ def test_the_changelog_note_says_what_update_does_to_an_edited_guard_entry():
     assert "no longer names the kit's CLI is a hook of the project's own: update keeps it" in updating
 
 
+# The guard edited down to a command a kit version wrote, as
+# `test_verify_reports_a_guard_entry_that_differs` edits it: `vendor update`
+# writes the kit's guard back over it, and verify then passes (#1085).
+_CUT_DOWN = f"python3 {CLI_PATH} hook guard"
+
+
+@pytest.mark.parametrize("ticket", ["#333", "#1056"])
+def test_the_updating_lines_say_the_update_replaces_a_command_a_kit_version_wrote(ticket):
+    """#333's and #1056's "For projects updating" lines say a hand-edited
+    guard is kept and reported, except one whose command is one a kit version
+    wrote, under a hook name `_command_hash` takes out, which the update
+    replaces (`_is_kit_hook`, `merge_hooks`), so verify no longer fails on it."""
+    (updating,) = [l for l in entry(ticket).splitlines() if l.startswith("- **For projects updating:**")]
+    assert "is one a kit version wrote (under any hook name of ASCII letters, digits, `.`, `_` or `-`)" in updating
+    assert f"`{_CUT_DOWN}`" in updating
+    assert "the update replaces that one, and verify no longer fails on it" in updating
+    # What the lines say still holds: the example is a command a kit version
+    # wrote, and the hook names they give are the ones it takes out.
+    assert vendor._is_kit_hook({"command": _CUT_DOWN})
+    assert vendor._HOOK_NAME.pattern.endswith("[A-Za-z0-9_.-]+")
+
+
 def test_update_keeps_a_project_hook_whose_command_calls_the_kits_cli(mattpocock, kit, proj):
     """What doctor's `kit.hooks` fix line says the update does (#1056): a
     project's own hook whose command calls the kit's CLI stays, beside the
