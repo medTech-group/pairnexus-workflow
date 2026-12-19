@@ -70,6 +70,26 @@ def git(cwd, *args):
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout
 
 
+def stub_git(folder, body, *, shebang="#!/bin/sh", rest_of_path=True):
+    """A PATH whose first folder (`stub-bin` in `folder`) holds only an
+    executable `git` reading `shebang`, then `body` (a newline added when it
+    has none). With `rest_of_path` false the PATH is that folder alone, so no
+    other program is found (#1101)."""
+    bindir = Path(folder) / "stub-bin"
+    bindir.mkdir()
+    text = f"{shebang}\n{body}"
+    (bindir / "git").write_text(text if text.endswith("\n") else text + "\n")
+    (bindir / "git").chmod(0o755)
+    return f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}" if rest_of_path else str(bindir)
+
+
+def run_vendor(*args, project) -> int:
+    """`workflow vendor <args> --project <project>`, run in this process (#1101)."""
+    from workflow import cli
+
+    return cli.main(["vendor", *args, "--project", str(project)])
+
+
 def ticket_checkout(root, branch="claude/build-1"):
     """Make `root` a git checkout on a ticket branch with one commit, and return
     its head: a ticket session's merge is pinned to it (#87)."""

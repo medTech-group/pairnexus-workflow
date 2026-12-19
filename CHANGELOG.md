@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**The vendor tests share one stub `git` and one `vendor` runner** (#1101, found in the review of #1058's pull request #1094). Six test files each wrote their own `git` stub (a `#!/bin/sh` script made executable and put first on the PATH) or their own two-line `vendor` runner. They now use `conftest.py`'s `stub_git` and `run_vendor`; `stub_git` takes the first line and whether the rest of the PATH stays, which `tests/test_doctor_architecture.py`'s stub needed. Every test in those files runs as before.
+
+- **For projects updating:** nothing to do; only the kit's own tests changed. `VERSION` is unchanged. Tests: `tests/test_test_helpers.py`.
+
 **Doctor reads Matt Pocock's skills as `vendor verify` does** (#1102, found in the review of #1058's pull request #1094). Doctor's `kit.vendor` line read the lock's Matt Pocock state its own way, so on two kinds of lock it said "`vendor verify` passes, but Matt Pocock's skills aren't vendored (`vendor verify --strict` fails on this)" while `vendor verify` reported them `vendored` and `--strict` passed: a lock older than `mattpocock_skills`, with no commit read, whose files list the skills' licence; and a lock with a commit recorded and `mattpocock_skills: "not_vendored"`. Doctor now reads it through `vendor verify`'s own reading (`vendor.mattpocock_state`), so the two always agree; its note shows only when `vendor verify` reports `not_vendored`.
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_doctor.py`.
