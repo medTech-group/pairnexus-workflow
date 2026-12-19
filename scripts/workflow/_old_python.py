@@ -34,6 +34,7 @@ import errno
 import fnmatch
 import json
 import os
+import pathlib
 import posixpath
 import re
 import shutil
@@ -212,8 +213,9 @@ class _Words(collections.namedtuple("_Words", "new developer")):
 # Every line but `computer.python3`, in the full doctor's check order: its
 # group, its id, the install mode it is given in (None: both; in the other
 # mode the full doctor gives it only when something is wrong; "wrangler": only
-# in a project with a Wrangler config at its root or a `[previews]` section in
-# its profile, read as text, so roughly as the full doctor gives it;
+# in a project with a Wrangler config at its root, found through
+# `wrangler_configs` as the full doctor finds them, or a `[previews]` section
+# in its profile, read as text, so roughly as the full doctor gives it;
 # "architecture": only with a `docs/architecture/` folder, #615; "overview":
 # only in plugin mode with a profile whose `project.rules`, read as text,
 # doesn't list the architecture overview, #639), and what it checks.
@@ -244,9 +246,11 @@ _DOCTOR_LINES = (
     ("Cloud", "cloud.contents", None, _Words("what the cloud environments hold", "Environment contents")),
     ("Previews", "previews.setup", "wrangler", _Words("the project's try-it links", "Previews")),
 )
-# The Wrangler configs whose presence gives the Previews line ("wrangler"
-# above): doctor's WRANGLER_TOML and WRANGLER_JSON, which this module can't import.
-_WRANGLER_CONFIGS = ("wrangler.toml", "wrangler.json", "wrangler.jsonc")
+# The Wrangler configs `wrangler_configs` looks for, and the folders it never
+# goes into besides hidden ones. Doctor names them from here (#1117).
+WRANGLER_TOML = "wrangler.toml"
+WRANGLER_JSON = ("wrangler.json", "wrangler.jsonc")
+WRANGLER_SKIPPED = ("node_modules",)
 # A `[previews]` table anywhere, or, above the first table, `previews = {…}` or
 # `previews.on = …` (below it, a `previews` key is another table's, an area's).
 _PREVIEWS_TABLE = re.compile(r"^[ \t]*\[[ \t]*[\"']?previews[\"']?[ \t]*[\].]", re.M)
@@ -489,6 +493,47 @@ def _profile_text(root):
         return ""
 
 
+def wrangler_configs(root):
+    """The Wrangler configs in the checkout at `root`, as POSIX paths from
+    it, and the folders it couldn't list (permission denied, a path too long
+    to open), as paths from it too, since they may hold one (#1122): the
+    root's first, then each folder below it, in order, the JSON ones first in
+    each folder. Hidden folders (a name starting with `.`) and
+    `WRANGLER_SKIPPED` are never searched, and a link to a folder is never
+    followed. A config that isn't a regular file counts (a folder, a broken
+    link), to be named. The one walk (#1117): the short report's Previews
+    line and the full doctor's (`doctor._wrangler_configs`) read through it.
+    A loop over its own list of folders, never `os.walk`, which recurses
+    before Python 3.12, so a deep tree never exhausts the stack."""
+    found, unlisted = [], []
+
+    def from_root(parts, *names):  # a folder's names from the root (and a name in it) as a POSIX path
+        return pathlib.PurePosixPath(*parts, *names).as_posix()
+
+    def is_folder(entry):  # as os.walk sorts an entry: a link to a folder is one, an error isn't
+        try:
+            return entry.is_dir()
+        except OSError:
+            return False
+
+    # The folders still to list, the next one last, each with its names from
+    # the root, so a path from it never needs the current folder (#1117).
+    left = [(os.fspath(root), ())]
+    while left:
+        folder, parts = left.pop()
+        try:
+            with os.scandir(folder) as entries:
+                here = {e.name: is_folder(e) for e in entries}
+        except OSError:
+            unlisted.append(from_root(parts))
+            continue
+        found.extend(from_root(parts, n) for n in WRANGLER_JSON + (WRANGLER_TOML,) if n in here)
+        below = sorted(n for n, d in here.items() if d and not n.startswith(".") and n not in WRANGLER_SKIPPED)
+        left.extend((os.path.join(folder, n), parts + (n,)) for n in reversed(below)
+                    if not os.path.islink(os.path.join(folder, n)))
+    return found, unlisted
+
+
 def _overview_unlisted(root):
     """A set-up project whose profile's `project.rules`, read as text, doesn't
     list the architecture overview. The full doctor decides by this too when
@@ -592,7 +637,7 @@ def _doctor_report(root, env, version):
     wording = level or "new"
     plugin = bool(root) and not os.path.exists(os.path.join(root, ".claude", "workflow", "lock.json"))
     mode = "plugin" if plugin else "vendored"
-    wrangler = bool(root) and (any(os.path.lexists(os.path.join(root, n)) for n in _WRANGLER_CONFIGS) or _has_previews(root))
+    wrangler = bool(root) and (any("/" not in c for c in wrangler_configs(root)[0]) or _has_previews(root))
     architecture = bool(root) and os.path.isdir(os.path.join(root, _ARCH_DIR))
     overview = bool(root) and plugin and _overview_unlisted(root)
     until = "until `python3` is {} or newer".format(NEEDS)

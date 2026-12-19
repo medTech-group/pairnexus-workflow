@@ -10,6 +10,7 @@ import re
 import shutil
 import time
 import tomllib
+import types
 
 from changelog_notes import since_0110
 from conftest import KIT
@@ -871,6 +872,63 @@ def test_old_pythons_short_report_names_the_previews_line_only_with_a_wrangler_c
         assert line["group"] == "Previews" and line["status"] == "cant_check", line
     for root in (plain, area):
         assert "previews.setup" not in {ln["id"] for ln in _old_report(root)["lines"]}, root
+
+
+def test_old_pythons_short_report_counts_only_a_wrangler_config_at_the_root_through_the_one_walk(tmp_path, monkeypatch):
+    # #1117: the short report's presence check reads through `wrangler_configs` and counts only a config at the root
+    # (a broken link there too, as the walk counts one), never one only below it, whatever the profile without a section.
+    from workflow import _old_python
+    profiles = {"none": None, "healthy": HEALTHY, "sensitive": HEALTHY + SENSITIVE, "unparsed": "[project\n", "folder": None}
+    for name, text in profiles.items():
+        at_root = _with(tmp_path, name + "-root", text, {"wrangler.toml": NO_BLOCK}, page=False)
+        dangling = _with(tmp_path, name + "-dangling", text, page=False)
+        (dangling / "wrangler.toml").symlink_to(dangling / "nowhere.toml")
+        below = _with(tmp_path, name + "-below", text, {"apps/web/wrangler.toml": NO_BLOCK}, page=False)
+        if name == "folder":  # there, but not a file that reads
+            for root in (at_root, dangling, below):
+                (root / ".claude/workflow/profile.toml").mkdir(parents=True)
+        for root in (at_root, dangling):
+            line = {ln["id"]: ln for ln in _old_report(root)["lines"]}["previews.setup"]
+            assert line["group"] == "Previews" and line["status"] == "cant_check", (root, line)
+        assert "previews.setup" not in {ln["id"] for ln in _old_report(below)["lines"]}, below
+    # The walk is what it reads: a config the walk gives at the root gives the line, one it gives below doesn't.
+    plain = _with(tmp_path, "plain", HEALTHY, page=False)
+    for configs, shown in ((["wrangler.toml"], True), (["apps/web/wrangler.toml"], False)):
+        monkeypatch.setattr(_old_python, "wrangler_configs", lambda root, c=configs: (c, []))
+        assert ("previews.setup" in {ln["id"] for ln in _old_report(plain)["lines"]}) == shown, configs
+
+
+def test_one_walk_in_old_python_gives_doctor_its_wrangler_configs_and_the_folders_it_couldnt_list(tmp_path):
+    # #1117: the names it looks for, the folders it skips and the links it doesn't follow are in `_old_python` alone.
+    from workflow import _old_python
+    root = _with(tmp_path, "walk", HEALTHY, {
+        "wrangler.toml": NO_BLOCK, "wrangler.jsonc": JSONC,
+        "b/wrangler.toml": NO_BLOCK, "a/x/wrangler.json": "{}", "a/wrangler.toml": NO_BLOCK,
+        "node_modules/pkg/wrangler.toml": NO_BLOCK, ".hidden/wrangler.toml": NO_BLOCK,
+    }, page=False)
+    outside = _with(tmp_path, "walk-outside", HEALTHY, {"web/wrangler.toml": NO_BLOCK}, page=False)
+    (root / "c").symlink_to(outside / "web", target_is_directory=True)
+    deep = _too_long_to_open(root, NO_BLOCK)
+    want = (["wrangler.jsonc", "wrangler.toml", "a/wrangler.toml", "a/x/wrangler.json", "b/wrangler.toml"], [deep])
+    assert _old_python.wrangler_configs(str(root)) == want
+    assert doctor._wrangler_configs(types.SimpleNamespace(root=root)) == want
+    # Doctor names the same objects, never a copy of its own.
+    assert doctor.WRANGLER_TOML is _old_python.WRANGLER_TOML and doctor.WRANGLER_JSON is _old_python.WRANGLER_JSON
+    assert not hasattr(doctor, "WRANGLER_SKIPPED") and _old_python.WRANGLER_SKIPPED == ("node_modules",)
+    source = inspect.getsource(doctor)
+    assert "os.walk(" not in inspect.getsource(doctor._wrangler_configs) and '"node_modules"' not in source
+    assert not hasattr(_old_python, "_WRANGLER_CONFIGS")
+    page = (KIT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8")
+    line = next(ln for ln in page.splitlines() if ln.startswith("- `wrangler_configs`: in `_old_python.py`"))
+    assert "the one walk" in line and "`_wrangler_configs`" in line and "#1117" in line, line
+
+
+def test_old_pythons_comment_says_the_previews_line_comes_with_a_config_at_the_root_found_through_the_walk():
+    text = (KIT / "scripts/workflow/_old_python.py").read_text(encoding="utf-8")
+    comment = text[:text.index("_DOCTOR_LINES = (")].rsplit("\n\n", 1)[-1]
+    words = " ".join(ln.lstrip("# ") for ln in comment.splitlines())
+    assert "a Wrangler config at its root, found through `wrangler_configs`" in words, words
+    assert "below it" not in words, words
 
 
 # ---------- docs ----------
