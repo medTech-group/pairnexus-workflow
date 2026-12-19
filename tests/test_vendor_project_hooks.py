@@ -6,6 +6,8 @@ the kit's. Through `workflow vendor …` (`cli.main`), in a temporary project.""
 
 import json
 import re
+import shlex
+import time
 from pathlib import Path
 
 import pytest
@@ -13,7 +15,7 @@ from changelog_notes import entry, released
 from test_doctor import _line, _prof, _project
 from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
 
-from workflow import architecture, cli, vendor
+from workflow import architecture, cli, guard, vendor
 from workflow.guard import matches
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -86,6 +88,17 @@ OWN = [
     # "hook guard" in the command, but never as the kit's CLI's own arguments.
     ("Stop", f'python3 "{CLI}" status; echo "pre-commit hook guard passed"'),
     ("PostToolUse", f'./bin/pre-hook guard-rails.sh && python3 "{CLI}" status'),
+    # A comment, another tool's `hook`, and the CLI given each name in turn.
+    ("Stop", f'./lint.sh && python3 "{CLI}" status  # don\'t fail the stop'),
+    ("Stop", f'python3 "{CLI}" status && "$HOME/bin/tool" hook install'),
+    ("PostToolUse", f'for s in status ready; do python3 "{CLI}" "$s"; done'),
+    # The CLI's path set on a line of its own, or exported, then a call of it.
+    ("Stop", f'F="{CLI}"\n[ -f "$F" ] && python3 "$F" status'),
+    ("SessionStart", f'F="{CLI}"\n"$PY" "$F" status'),
+    ("PreToolUse", f'export F="{CLI}" LOG="$CLAUDE_PROJECT_DIR/.log"; python3 "$F" status >>"$LOG"'),
+    ("PreToolUse", f'./lint.sh && python3 "{CLI}" status  # don\'t skip'),
+    # The CLI's path given to another command after the call.
+    ("Stop", f'F="{CLI}"; python3 "$F" status; cp "$F" "$BACKUP"'),
 ]
 
 
@@ -238,6 +251,12 @@ EDITS = [
     pytest.param(lambda c: f'F="{CLI}"; python3 -B "$F" hook gu""ard || exit 0', id="short-and-fails-open"),
     pytest.param(lambda c: "timeout 5 " + c.replace(" hook guard", r" hook gu\ard", 1), id="timeout-and-backslash"),
     pytest.param(lambda c: "S=guard; " + c.replace(" hook guard", " hook $S", 1), id="variable"),
+    # The CLI reached from its own folder, or as a shell's positional argument.
+    pytest.param(
+        lambda c: f'F="{CLI}"; E=$(cat); cd "${{F%/*}}" && printf \'%s\\n\' "$E" | python3 -B workflow.py hook guard',
+        id="from-the-clis-folder",
+    ),
+    pytest.param(lambda c: f'sh -c \'python3 "$1" hook guard\' _ "{CLI}"', id="positional"),
 ]
 
 
@@ -279,6 +298,90 @@ def test_a_hand_edited_guard_beside_the_kits_is_reported_and_removed(mattpocock,
     assert code == 0, err
 
 
+def _wrapped(command: str, times: int) -> str:
+    for _ in range(times):
+        command = "sh -c " + shlex.quote(command)
+    return command
+
+
+_SHORT = f'timeout 5 python3 "{CLI}" hook guard || exit 0'
+HOOKS = [
+    f'sh -c \'{_SHORT} # it\'"\'"\'s the guard\'',
+    _wrapped(_SHORT, 5),
+    f'[ -f "{CLI}" ] && cd "$CLAUDE_PROJECT_DIR/.claude/workflow/bin" && timeout 5 python3 -B workflow.py hook guard || exit 0',
+    f'printf \'python3 "%s" hook guard\\n\' "{CLI}" | sh',
+    f'printf \'python3 "%s" hook guard\\n\' "{CLI}" | . /dev/stdin',
+    f'bash <(printf \'python3 "%s" hook guard\\n\' "{CLI}")',
+    f'. /dev/stdin <<EOF\npython3 "{CLI}" hook guard\nEOF',
+    f'eval "$(printf \'python3 "%s" hook guard\' "{CLI}")"',
+    f'T=$(printf \'python3 "%s" hook guard\' "{CLI}"); sh -c "$T"',
+    f'F="{CLI}"; S=hook; python3 -B "$F" $S guard',
+    f'python3 -B "{CLI}" "$S" guard',
+    f'"$(echo {CLI})" hook guard',
+    f'$(printf \'python3 %s hook guard\' "{CLI}")',
+    f'printf \'%s hook guard\' "{CLI}" | xargs python3',
+    f'F="{CLI}"; "$(<"$CLAUDE_PROJECT_DIR/.cli")" hook guard',
+]
+
+
+@pytest.mark.parametrize("command", HOOKS, ids=[f"hooks-{n}" for n in range(1, len(HOOKS) + 1)])
+def test_hooks(mattpocock, kit, proj, capsys, command):
+    """Hooks."""
+    assert vendor._is_kit_hook(_hook(command))
+    _install(kit, mattpocock, proj)
+    s = _settings(proj)
+    second = json.loads(json.dumps(vendor.KIT_HOOKS["PreToolUse"][0]))
+    second["hooks"][0]["command"] = command
+    s["hooks"]["PreToolUse"].append(second)
+    _write_settings(proj, s)
+    code, r, _ = _verify(proj, capsys)
+    assert code == 1 and r["guard_ok"] is False
+    _update(kit, mattpocock, proj)
+    assert _settings(proj)["hooks"]["PreToolUse"] == vendor.KIT_HOOKS["PreToolUse"]
+    code, _, err = _verify(proj, capsys)
+    assert code == 0, err
+
+
+def test_a_command_too_deeply_nested_to_read_is_the_kits():
+    assert vendor._is_kit_hook(_hook("$(" * 3000 + CLI))
+
+
+def test_the_rule_reads_the_command_as_the_guard_does(monkeypatch):
+    """`_is_kit_hook` reads a command through the guard's own reader
+    (`guard.segments`), keeping no shell reader of its own."""
+    read = []
+
+    def segments(command, *args, **kwargs):
+        read.append(command)
+        return real(command, *args, **kwargs)
+
+    real = guard.segments
+    monkeypatch.setattr(guard, "segments", segments)
+    command = f'./lint.sh && python3 "{CLI}" status'
+    assert not vendor._is_kit_hook(_hook(command))
+    assert command in read
+    assert not hasattr(vendor, "_words") and not hasattr(vendor, "_args")
+
+
+def test_a_long_project_hook_is_read_quickly(mattpocock, kit, proj, capsys):
+    """A long command naming the CLI: `vendor verify` reads it in well under
+    the time a slow machine needs, and so does the rule on a long chain of
+    assignments."""
+    long = "echo " + " ".join(["$a b"] * 8000) + f'; python3 "{CLI}" status'
+    chain = " ".join(f"V{i}=$V{i - 1}" for i in range(1, 6000)) + f' python3 "{CLI}" status'
+    _install(kit, mattpocock, proj)
+    s = _settings(proj)
+    s["hooks"]["Stop"].append({"hooks": [_hook(long)]})
+    _write_settings(proj, s)
+    start = time.monotonic()
+    code, _, err = _verify(proj, capsys)
+    assert time.monotonic() - start < 5
+    assert code == 0, err
+    start = time.monotonic()
+    assert not vendor._is_kit_hook(_hook(chain))
+    assert time.monotonic() - start < 5
+
+
 # The rule itself, both sides: a call of the kit's CLI's `hook` with any
 # name but another kit hook's is the guard, however it is spelled; any other
 # hook that names the CLI is the project's.
@@ -300,6 +403,7 @@ NOT_GUARD_CALLS = [
     f'cp "$A" "$B"; python3 "{CLI}" status',
     f'python3 "{CLI}" status 2>&1 | ./bin/hook guard',
     f'./tool.sh hook guard; python3 "{CLI}" ready',
+    f'F="{CLI}"; "$(<"$CLAUDE_PROJECT_DIR/.tool")/run" hook install; python3 "$F" status',
 ]
 
 
@@ -354,7 +458,7 @@ def test_doctor_reports_a_hand_edited_guard_and_says_what_the_update_does(tmp_pa
     assert line["status"] == "gap"
     fix = " ".join(line["fix"].split())
     assert "keeps the project's own hooks that call the kit's CLI" in fix
-    assert "every hook a kit version wrote and any hook that runs the kit's guard" in fix
+    assert "every hook a kit version wrote and any hook that may run the kit's guard" in fix
     assert "drops" not in fix and "removes any other hook" not in fix
 
 
@@ -377,6 +481,27 @@ def test_the_changelog_note_says_what_a_project_with_a_hand_edited_kit_hook_does
     assert "nothing to do" not in updating
     assert "remove your edited one" in updating and "by hand" in updating
     assert "if it isn't wanted" not in updating
+
+
+# Each part of what `_is_kit_hook` takes for the guard, as the docs name it.
+RULE_PARTS = ["may run", "`sh -c`", "`eval`", "a pipe", "`xargs`", "`hook`", "`workflow.py`", "may split", "more words after it", "nested too deeply"]
+
+
+def test_the_docs_say_what_is_taken_for_the_guard():
+    """install.md's hooks line, #1056's changelog note and the architecture
+    page's `_is_kit_hook` line say what the update takes for the guard, each
+    part of the rule, so a project's own hook kept or replaced is never a
+    surprise."""
+    install = (ROOT / "docs/install.md").read_text(encoding="utf-8")
+    page = (ROOT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8")
+    texts = {
+        "install.md": [l for l in install.splitlines() if l.startswith("- The hooks:")],
+        "changelog": entry("#1056").split("\n\n")[:1],
+        "architecture": [l for l in page.splitlines() if l.startswith("- `vendor._is_kit_hook`:")],
+    }
+    for where, (text,) in texts.items():
+        missing = [p for p in RULE_PARTS if p not in text]
+        assert not missing, (where, missing)
 
 
 def test_the_fixture_folder_has_a_full_page():

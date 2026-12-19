@@ -40,12 +40,11 @@ import hashlib
 import json
 import os
 import re
-import shlex
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import _old_python, proc
+from . import _old_python, guard, proc
 
 LOCK = Path(".claude/workflow/lock.json")
 SETTINGS = Path(".claude/settings.json")
@@ -341,9 +340,12 @@ _HOOK_NAME = re.compile(r'(" hook )[A-Za-z0-9_.-]+')
 # The CLI's hooks other than the guard (`cli.HOOKS`): a call of the CLI's
 # `hook` with any other name is taken for the guard.
 NOT_GUARD = frozenset({"context", "gate", "repair"})
-_ASSIGN = re.compile(r"([A-Za-z_]\w*)=(.*)", re.S)
-_VAR = re.compile(r"\$\{?([A-Za-z_]\w*)")
-_UNSURE = re.compile(r"[$`*?\[{]")  # a word sh may expand into another
+_CLI_FILE = Path(HOOK_TAG).name
+_EXPANDS = re.compile(r"[$`*?\[{]")
+_VARIABLE = re.compile(r"\$\{?(\w+)\}?")
+# A depth past any the guard's reader re-reads to: `guard.segments` then
+# gives a command's own commands, none it runs from text read again.
+_UNNESTED = 1 << 30
 
 
 def _command_hash(command: str) -> str:
@@ -355,101 +357,88 @@ def _command_hash(command: str) -> str:
 
 def _is_kit_hook(h: dict) -> bool:
     """Whether a hook is the kit's, which `vendor update` replaces, by its whole
-    command (#1056): one a kit version wrote, whatever its hook's name
-    (`KIT_COMMANDS`), or one that runs the kit's guard: a call of the kit's
-    CLI's `hook` with any name but `NOT_GUARD`'s, however sh spells it
-    (`_calls_the_guard`), or a command naming the CLI that isn't shell words
-    at all (a quote left open). The guard is the kit's alone ("The guard
-    never fails open"), so a hand-edited guard is the kit's too, written back
-    by the update and reported by `vendor verify` until then, never left
-    beside the kit's. Any other hook is the project's, one that calls the
-    kit's CLI among them (`./lint.sh && python3 <the CLI> status`, a context
-    hook with steps of its own, `echo "hook guard"` after a call of the
-    CLI), and is kept."""
+    command (#1056). A hook whose command names the kit's CLI (`HOOK_TAG`)
+    is the kit's when it is one a kit version wrote, whatever its hook's name
+    (`KIT_COMMANDS`), or when it may run the kit's guard. It is read as the
+    guard reads a command (`guard.segments`), and may run the guard when:
+    - it runs commands from text, which the guard reads again (`sh -c`,
+      `eval`, a shell fed a heredoc, `find -exec`), or a shell, `source` or
+      `.` reads its commands from a pipe, a file, a heredoc or `<(…)`;
+    - one of its commands has the word `hook` with any name but
+      `NOT_GUARD`'s, or none, after a word that may be the CLI
+      (`_may_be_cli`);
+    - or, after a word naming the CLI (ending in its file's name, or a
+      variable the command sets to such a word), a word sh may split into
+      several (`$S guard`), or one sh expands with more words after it;
+    - or one of its commands is run by `xargs`;
+    - or the guard's reader can't read it (nested too deeply).
+    The guard is the kit's alone ("The guard never fails open"), so a
+    hand-edited guard is the kit's too, written back by the update and
+    reported by `vendor verify` until then, never left beside the kit's. Any
+    other hook is the project's, one that calls the kit's CLI among them
+    (`./lint.sh && python3 <the CLI> status`, a context hook with steps of
+    its own, `echo "hook guard"` after a call of the CLI), and is kept."""
     cmd = h.get("command")
     if not isinstance(cmd, str) or HOOK_TAG not in cmd:
         return False
     if _command_hash(cmd) in KIT_COMMANDS:
         return True
+    root = Path("/")  # where the hook runs isn't known here; the rule needs no path
     try:
-        return _calls_the_guard(_words(cmd), set())
-    except ValueError:  # not shell words (a quote left open): taken for the guard
+        segs = guard.segments(cmd, root, None, _UNNESTED)
+        if len(guard.segments(cmd, root, None)) != len(segs):
+            return True  # commands it runs from text
+    except RecursionError:
         return True
+    cli_vars = {name for s in segs for a in [*s.assigns, *s.words] for name, eq, value in [a.partition("=")]
+                if eq and name.isidentifier() and value.endswith(_CLI_FILE)}
+    return any(_may_run_the_guard(s, cli_vars) for s in segs)
 
 
-def _words(text: str) -> list[str]:
-    """A command's words as sh reads them, quotes and backslashes taken out,
-    with `;`, `&&`, `|`, `(`, `>` and the like as words of their own.
-    Raises ValueError for text that isn't shell words."""
-    lex = shlex.shlex(text, posix=True, punctuation_chars=True)
-    lex.whitespace_split = True
-    lex.commenters = ""
-    return list(lex)
-
-
-def _calls_the_guard(words: list[str], cli_vars: set[str], depth: int = 0) -> bool:
-    """Whether the words call the kit's CLI's `hook` with any name but
-    `NOT_GUARD`'s, however it is spelled: after the CLI's path, a variable
-    set to it (`F="<the CLI>"`), or any expansion (`"$X" hook guard`); with
-    options and redirections skipped (`hook -- guard`); with a name sh
-    expands (`hook "$G"`). After the CLI's path or such a variable, a
-    first argument sh expands (`$S guard`) is taken for the guard too. A
-    quoted word naming the CLI is read as words again (`sh -c '…'`,
-    `"$(…)"`), where text that isn't shell words is data."""
-    vs = set(cli_vars)
-    while True:
-        more = {m[1] for m in map(_ASSIGN.fullmatch, words) if m and _names_cli(m[2], vs)} - vs
-        if not more:
-            break
-        vs |= more
+def _may_run_the_guard(seg: guard.Seg, cli_vars: set[str]) -> bool:
+    """Whether one command (a `guard.Seg`) may run the kit's guard, as
+    `_is_kit_hook` says. An assignment (`F=<the CLI>`) is never a run of
+    the CLI."""
+    if seg.fed:
+        return True  # run by xargs, given words from its input
+    words = [w for w in seg.words if not _assignment(w)]
+    if words and (words[0] in ("source", ".") or Path(words[0]).name in guard._SHELLS):
+        fed = seg.piped is not None or seg.stdin is not None or seg.heredoc is not None or seg.stdin_unseen
+        if fed or any(w.startswith("<(") for w in words):
+            return True
+    after_cli = False
     for i, w in enumerate(words):
-        cli = _names_cli(w, vs)
-        if cli or "$" in w or "`" in w:
-            args = _args(words[i + 1:])
-            if args[:1] == ["hook"]:
-                name = [a for a in args[1:] if not a.startswith("-")][:1]
-                if name and name[0] not in NOT_GUARD:
-                    return True
-            elif cli and args and _UNSURE.search(args[0]):
+        if after_cli and w == "hook":
+            j = i + 1
+            while j < len(words) and words[j].startswith("-"):
+                j += 1
+            if j == len(words) or words[j] not in NOT_GUARD:
                 return True
-        if cli and depth < 4 and any(c.isspace() for c in w):
-            try:
-                if _calls_the_guard(_words(w), vs, depth + 1):
-                    return True
-            except ValueError:
-                pass
+        after_cli = after_cli or _may_be_cli(w)
+    named = next((i for i, w in enumerate(words) if _names_cli(w, cli_vars)), None)
+    if named is not None:
+        args = words[named + 1:]
+        for i, a in enumerate(args):
+            if _EXPANDS.search(a) and (getattr(a, "splits", True) or i + 1 < len(args)):
+                return True
     return False
 
 
+def _may_be_cli(word: str) -> bool:
+    """A word ending in the CLI's file name, or whose file name sh expands
+    (`"$F"`, `"$1"`, `${F%/*}`, `workflow.p?`, `"$(<f)"`)."""
+    name = word.rpartition("/")[2]
+    return name.endswith(_CLI_FILE) or bool(_EXPANDS.search(name)) or word.endswith((")", "`"))
+
+
+def _assignment(word: str) -> bool:
+    name, eq, _ = word.partition("=")
+    return bool(eq) and name.isidentifier()
+
+
 def _names_cli(word: str, cli_vars: set[str]) -> bool:
-    return HOOK_TAG in word or any(v in cli_vars for v in _VAR.findall(word))
-
-
-def _redirection(word: str) -> bool:
-    return bool(word) and set(word) <= set("<>|&") and bool(set(word) & set("<>"))
-
-
-def _args(words: list[str]) -> list[str]:
-    """The arguments at the start of `words`, up to the end of the command
-    (`;`, `&&`, `|`, `)` …), redirections (`2>/dev/null`) and options before
-    the first taken out."""
-    out: list[str] = []
-    skip = False
-    for j, w in enumerate(words):
-        if skip:
-            skip = False
-            continue
-        if _redirection(w):
-            skip = True  # its target
-            continue
-        if w and set(w) <= set("();<>|&"):
-            break
-        if w.isdigit() and j + 1 < len(words) and _redirection(words[j + 1]):
-            continue  # a redirection's file descriptor
-        if not out and w.startswith("-"):
-            continue
-        out.append(w)
-    return out
+    m = _VARIABLE.fullmatch(word)
+    return word.endswith(_CLI_FILE) or bool(m and m[1] in cli_vars)
 
 
 def _list(v) -> list:
@@ -1046,7 +1035,7 @@ def verify(project: Path) -> dict:
         # field of each kit hook on PreToolUse, `timeout` and `onFailure` among
         # them, since the guard blocking on a timeout is a safety rule ("The
         # guard never fails open"). Every PreToolUse hook `_is_kit_hook`
-        # matches is taken for the guard: the kit's, and any hook that runs
+        # matches is taken for the guard: the kit's, and any hook that may run
         # the kit's guard, a hand-edited one or a second beside it, which
         # fails until `vendor update` writes the kit's back. A project's own
         # hook that calls the kit's CLI for anything else
