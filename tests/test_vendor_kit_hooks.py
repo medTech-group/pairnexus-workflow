@@ -116,11 +116,11 @@ def test_verify_reports_a_weaker_second_guard(mattpocock, kit, proj, capsys):
 
 
 @pytest.mark.parametrize("beside_the_guard", [False, True])
-def test_verify_fails_on_a_pretooluse_hook_naming_the_kits_cli(mattpocock, kit, proj, capsys, beside_the_guard):
+def test_verify_passes_a_pretooluse_hook_of_the_projects_naming_the_kits_cli(mattpocock, kit, proj, capsys, beside_the_guard):
     """A project's own PreToolUse hook whose command names the kit's CLI, in an
     entry of its own or beside the guard in its entry, with the kit's guard as
-    the kit writes it: verify takes it for the guard and fails, and `vendor
-    update` removes it, as #333's changelog note and docs/install.md say."""
+    the kit writes it: since #1056 it isn't taken for the guard, so verify
+    passes and `vendor update` keeps it."""
     own = {"type": "command", "command": f"./lint.sh && python3 {CLI_PATH} status"}
     assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     s = _settings(proj)
@@ -129,40 +129,48 @@ def test_verify_fails_on_a_pretooluse_hook_naming_the_kits_cli(mattpocock, kit, 
     else:
         s["hooks"]["PreToolUse"].append({"matcher": "Bash", "hooks": [own]})
     _write_settings(proj, s)
-    _fails_plainly(proj, capsys)
+    capsys.readouterr()
+    assert _vendor("verify", project=proj) == 0
     assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     after = _settings(proj)
-    assert own["command"] not in json.dumps(after)
-    assert after["hooks"]["PreToolUse"] == vendor.KIT_HOOKS["PreToolUse"]
+    assert [h for e in after["hooks"]["PreToolUse"] for h in e["hooks"] if h == own] == [own]
+    assert _kit_entries(after)["PreToolUse"] == vendor.KIT_HOOKS["PreToolUse"]
     capsys.readouterr()
     assert _vendor("verify", project=proj) == 0
 
 
 def test_verify_fails_on_a_guard_replaced_by_a_project_hook_naming_the_kits_cli(mattpocock, kit, proj, capsys):
     """The other side: a guard replaced by a project hook that names the kit's
-    CLI still fails, though a kit hook is on PreToolUse (`hooks_ok`)."""
+    CLI still fails, the guard missing; the update writes the guard back and
+    keeps the project's hook."""
+    own = {"matcher": "Bash", "hooks": [{"type": "command", "command": f"./lint.sh && python3 {CLI_PATH} status"}]}
     assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     s = _settings(proj)
-    s["hooks"]["PreToolUse"] = [
-        {"matcher": "Bash", "hooks": [{"type": "command", "command": f"./lint.sh && python3 {CLI_PATH} status"}]}
-    ]
+    s["hooks"]["PreToolUse"] = [own]
     _write_settings(proj, s)
-    _fails_plainly(proj, capsys)
+    capsys.readouterr()
+    assert _vendor("verify", project=proj) == 1
+    out = capsys.readouterr()
+    assert json.loads(out.out)["hooks_ok"] is False
+    assert "the kit's hooks aren't all in .claude/settings.json" in out.err
+    assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    assert _settings(proj)["hooks"]["PreToolUse"] == [own, *vendor.KIT_HOOKS["PreToolUse"]]
+    capsys.readouterr()
+    assert _vendor("verify", project=proj) == 0
 
 
-def test_the_changelog_note_says_verify_fails_on_a_pretooluse_hook_naming_the_kits_cli():
+def test_the_changelog_note_leaves_which_hooks_are_the_kits_to_1056():
     note = entry("#333")
     (updating,) = [l for l in note.splitlines() if l.startswith("- **For projects updating:**")]
-    assert "a `PreToolUse` hook of the project's own whose command names the kit's CLI" in updating
-    assert "`vendor verify` takes it for the guard and fails" in updating
-    assert "`vendor update` removes it" in updating
+    assert "takes it for the guard" not in updating
+    assert "Which other hooks are the kit's is #1056's note" in updating
 
 
-def test_install_md_says_verify_fails_on_a_pretooluse_hook_naming_the_kits_cli():
+def test_install_md_says_a_hand_edited_guard_is_written_back():
     text = (Path(__file__).resolve().parent.parent / "docs/install.md").read_text(encoding="utf-8")
     (line,) = [l for l in text.splitlines() if l.startswith("- The hooks:")]
-    assert "a `PreToolUse` hook of the project's own whose command names the kit's CLI" in line
-    assert "`vendor update` removes it" in line
+    assert "Any hook that runs the kit's guard" in line
+    assert "a hand-edited one too: verify fails on it and update writes the kit's over it" in line
 
 
 def test_verify_reports_on_an_entry_whose_hooks_isnt_a_list(mattpocock, kit, proj, capsys):
@@ -238,25 +246,30 @@ def test_the_changelog_note_says_what_update_does_to_an_edited_guard_entry():
     note = entry("#333")
     (updating,) = [l for l in note.splitlines() if l.startswith("- **For projects updating:**")]
     assert "`vendor update` writes the kit's guard entry back over an edited one" in updating
-    assert "a command that still names the kit's CLI" in updating
+    assert "a command that still runs the kit's guard" in updating
     assert "fails on such an edit until then" in updating
     assert "no longer names the kit's CLI is a hook of the project's own: update keeps it" in updating
 
 
-def test_update_drops_a_project_hook_whose_command_calls_the_kits_cli(mattpocock, kit, proj):
-    """What doctor's `kit.hooks` fix line says the update does: a project's own
-    hook whose command calls the kit's CLI goes, beside the guard or in an entry
-    of its own; the kit's entries are written as this kit writes them."""
-    own = f"./lint.sh && python3 {CLI_PATH} status"
+def test_update_keeps_a_project_hook_whose_command_calls_the_kits_cli(mattpocock, kit, proj):
+    """What doctor's `kit.hooks` fix line says the update does (#1056): a
+    project's own hook whose command calls the kit's CLI stays, beside the
+    guard or in an entry of its own; the kit's entries are written as this kit
+    writes them."""
+    own = {"type": "command", "command": f"./lint.sh && python3 {CLI_PATH} status"}
     assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     s = _settings(proj)
-    s["hooks"]["PreToolUse"][0]["hooks"].append({"type": "command", "command": own})
-    s["hooks"]["Stop"].append({"hooks": [{"type": "command", "command": own}]})
+    s["hooks"]["PreToolUse"][0]["hooks"].append(own)
+    s["hooks"]["Stop"].append({"hooks": [own]})
     _write_settings(proj, s)
     assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     after = _settings(proj)
-    assert own not in json.dumps(after)
-    assert after["hooks"] == vendor.KIT_HOOKS
+    guard_entry = {**vendor.KIT_HOOKS["PreToolUse"][0], "hooks": [own]}
+    assert after["hooks"]["PreToolUse"] == [guard_entry, *vendor.KIT_HOOKS["PreToolUse"]]
+    assert after["hooks"]["Stop"] == [{"hooks": [own]}, *vendor.KIT_HOOKS["Stop"]]
+    assert {ev: after["hooks"][ev] for ev in ("UserPromptSubmit", "SessionStart")} == {
+        ev: vendor.KIT_HOOKS[ev] for ev in ("UserPromptSubmit", "SessionStart")
+    }
 
 
 # ---------- `vendor install` without `git` ----------
