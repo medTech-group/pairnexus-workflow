@@ -6,6 +6,10 @@
 
 - **For projects updating:** nothing to do. In the conductor, a ref write naming a commit its clone hasn't fetched is now refused: fetch first. `VERSION` is unchanged. Tests: `tests/test_guard_code_ref_writes.py`.
 
+**Doctor's `preview_urls` line never says fine past a folder it couldn't search** (#1122, found in round 3 of #331's pull request #1115). On a project with sensitive data and try-it links off, doctor's search for Wrangler configs passed over a folder it couldn't list (permission denied, a path too long to open), so the `previews.preview_urls` line could say each config says `preview_urls = false` while one in that folder, never read, left the pull requests' preview links public. That folder is now named: the line is "can't check", naming the first folder it couldn't search (a long path cut in its middle), unless a config it read leaves `preview_urls` on, which is still the gap. With every folder listed, the line reads as before.
+
+- **For projects updating:** nothing to do, unless doctor now says it can't check `preview_urls`: then make the folder it names readable, or its path shorter, or check its Wrangler configs say `preview_urls = false`. `VERSION` is unchanged. Tests: `tests/test_doctor_previews.py`.
+
 **The vendor tests share one stub `git` and one `vendor` runner** (#1101, found in the review of #1058's pull request #1094). Six test files each wrote their own `git` stub (a `#!/bin/sh` script made executable and put first on the PATH) or their own two-line `vendor` runner. They now use `conftest.py`'s `stub_git` and `run_vendor`; `stub_git` takes the first line and whether the rest of the PATH stays, which `tests/test_doctor_architecture.py`'s stub needed. Every test in those files runs as before.
 
 - **For projects updating:** nothing to do; only the kit's own tests changed. `VERSION` is unchanged. Tests: `tests/test_test_helpers.py`.
