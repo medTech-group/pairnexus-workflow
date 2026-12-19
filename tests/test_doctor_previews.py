@@ -449,15 +449,15 @@ def test_with_no_root_config_and_several_folders_holding_one_the_block_cant_be_c
         assert r["strict_ok"] is False
 
 
-def _too_long_to_open(root, text):
-    """Folders below `root` nested until their path is past what the system
-    opens (`PATH_MAX`), the last holding a `wrangler.toml` of `text`: a
-    folder doctor can't list, even as root, since a folder with no read
-    permission can still be listed there (#1122). Made one level at a time
-    from the folder above, which opens by its short name. The folder doctor
-    can't list, from `root`."""
+def _too_long_to_open(root, text, name="d" * 200):
+    """Folders named `name` below `root` nested until their path is past what
+    the system opens (`PATH_MAX`), the last holding a `wrangler.toml` of
+    `text`: a folder doctor can't list, even as root, since a folder with no
+    read permission can still be listed there (#1122). Made one level at a
+    time from the folder above, which opens by its short name. The folder
+    doctor can't list, from `root`."""
     most = os.pathconf(root, "PC_PATH_MAX") if hasattr(os, "pathconf") else 4096
-    name, rel, fd = "d" * 200, [], os.open(root, os.O_RDONLY)
+    rel, fd = [], os.open(root, os.O_RDONLY)
     try:
         while len(str(root)) + len(rel) * (len(name) + 1) <= most + len(name):
             os.mkdir(name, dir_fd=fd)
@@ -508,6 +508,14 @@ def test_a_folder_that_cant_be_listed_is_never_passed_over_as_holding_no_config(
     c, d = _reports(tmp_path, [(gap, (), NEW), (unread, (), DEV)])
     assert _urls(c)["status"] == "gap" and "`wrangler.toml`" in _urls(c)["message"], _urls(c)
     assert _urls(d)["status"] == "cant_check", _urls(d)
+    # With two folders it couldn't search, the line names the first it met and counts the other.
+    two = _with(tmp_path, "deep-two", SENSITIVE_OFF, {"wrangler.toml": URLS_OFF})
+    first, _ = _too_long_to_open(two, URLS_ON, "a" * 200), _too_long_to_open(two, URLS_OFF, "b" * 200)
+    new, dev = (_urls(r) for r in _both(tmp_path, two))
+    for line in (new, dev):
+        assert line["status"] == "cant_check" and f"`{doctor._shown_middle(first)}`" in line["message"], line
+    assert "(and 1 more folder)" in new["message"] and "(+1)" not in new["message"], new
+    assert "(+1)" in dev["message"] and "more folder" not in dev["message"], dev
 
 
 def test_a_folder_that_cant_be_listed_with_no_config_found_gives_no_line_as_its_page_says(tmp_path):
