@@ -3,6 +3,8 @@
 `page_texts` read texts through it, neither keeping a walk of its own.
 Seams: `issues.strings_at`, `guard._strings` and `charter.page_texts`."""
 
+import tracemalloc
+
 from workflow import charter, guard, issues
 
 
@@ -71,3 +73,22 @@ def test_page_texts_reads_the_charter_through_it(monkeypatch):
 
 def test_neither_keeps_a_walk_of_its_own():
     assert not hasattr(charter, "_strings_at")
+
+
+def test_guard_round_1():
+    """Round 1 of #1063's review: the guard."""
+    inp = {"body": "x", "k" * 50_000: [""] * 1_000}
+    tracemalloc.start()
+    try:
+        texts = guard._strings(inp)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert texts == ["x"] + [""] * 1_000
+    assert peak < 1_000_000
+
+
+def test_no_paths_when_the_path_is_none():
+    value = {"a": "one", "b": ["two", {"c": "three", "d": 4}]}
+    assert issues.strings_at(value, None) == [(None, "one"), (None, "two"), (None, "three")]
+    assert issues.strings_at(value) == [("a", "one"), ("b[0]", "two"), ("b[1].c", "three")]

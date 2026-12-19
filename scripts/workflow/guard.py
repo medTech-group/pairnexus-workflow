@@ -334,8 +334,9 @@ def could_match(rel: str, patterns: list[str]) -> str | None:
 
 
 def _strings(obj) -> list[str]:
-    """Every text in a tool's input, in order, read through `issues.strings_at`."""
-    return [text for _, text in issues_mod.strings_at(obj)]
+    """Every text in a tool's input, in order, read through `issues.strings_at`
+    without paths."""
+    return [text for _, text in issues_mod.strings_at(obj, None)]
 
 
 _PWD = re.compile(r"^(?:\$PWD\b|\$\{PWD(?:%/)?\}|\$\(\s*pwd(?:\s+-[LP])?\s*\)|`\s*pwd(?:\s+-[LP])?\s*`)(?=/|$)")
