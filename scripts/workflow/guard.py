@@ -10436,15 +10436,15 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
     if method in ("GET", "HEAD", "DELETE"):
         return None, None
     current: dict[str, str | None] = {}
-    # A part of the command but this one that may write a file, before the call or beside it (`&`, a pipe, a loop).
-    others = any(s is not seg and not _reads_only(s) for s in segs)
+    # Any other part of the command, which may write a file or move the shell where the guard doesn't follow it.
+    others = any(s is not seg for s in segs)
     # gh behind a wrapper or another program: its body files and `{branch}` are unread.
     behind = bool(seg.wrappers) or len(toks) != len(seg.words)
 
     def branch() -> str | None:
         """The checkout's branch, as gh fills `{branch}` in; None when the guard
-        can't tell which it will be: another part of the command does more
-        than read (`others`), gh runs behind something (`behind`), or it
+        can't tell which it will be: the command has another part
+        (`others`), gh runs behind something (`behind`), or it
         points git at another repository (`GIT_DIR`, `GIT_WORK_TREE`,
         `GIT_COMMON_DIR`)."""
         if "b" not in current:
@@ -10462,8 +10462,8 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
 
     def read(f: str) -> str | None:
         """A body file's text; None when its name isn't plain path characters
-        (the shell may fill in or replace any other), the command may write it
-        (any other part but one that only reads), gh runs behind something
+        (the shell may fill in or replace any other), the command has another
+        part (`others`) or may write it, gh runs behind something
         (`behind`) or it holds more than the guard reads."""
         if not _PLAIN_BODY_FILE.fullmatch(f) or others or behind or _written_before(segs, seg, f, seg.cwd, root):
             return None

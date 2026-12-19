@@ -313,10 +313,11 @@ def test_guard_1(tmp_path, monkeypatch, capsys):
         f"git switch feature && gh api -X POST repos/acme/demo/git/refs -F ref=refs/heads/{{branch}} -f sha={proto}",
     ):
         _unsure_or_refused(monkeypatch, capsys, root, command)
-    # Nothing else in the command: as before.
     git(root, "checkout", "-q", "feature")
+    # Beside any other part, `{branch}` is unread; the call alone, as before.
+    _unsure_or_refused(monkeypatch, capsys, root, "echo hi && gh api -X POST repos/acme/demo/branches/{branch}/rename -f new_name=f2")
     for role in (None, "conductor"):
-        d, why = _decide(monkeypatch, capsys, root, bash("echo hi && gh api -X POST repos/acme/demo/branches/{branch}/rename -f new_name=f2"), role)
+        d, why = _decide(monkeypatch, capsys, root, bash("gh api -X POST repos/acme/demo/branches/{branch}/rename -f new_name=f2"), role)
         assert d == "allow", (role, why)
 
 
@@ -406,13 +407,14 @@ def test_guard_7(tmp_path, monkeypatch, capsys):
         "cp ref.json clean.json && gh api repos/acme/demo/git/refs --input clean.json",
         "git rev-parse prototype/x > sha2.txt && gh api repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -F sha=@sha2.txt",
         "git rev-parse prototype/x | tee sha2.txt && gh api repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -F sha=@sha2.txt",
+        "git status && gh api repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -F sha=@sha2.txt",
     ):
         _unsure_or_refused(monkeypatch, capsys, root, command)
-    # Files the command doesn't write: read as they are.
+    # The call alone: its files read as they are.
     for role in (None, "conductor"):
         for command in (
             "gh api repos/acme/demo/git/refs --input clean.json",
-            "git status && gh api repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -F sha=@sha2.txt",
+            "gh api repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -F sha=@sha2.txt",
         ):
             d, why = _decide(monkeypatch, capsys, root, bash(command), role)
             assert d == "allow", (command, role, why)
@@ -530,12 +532,14 @@ def test_guard_11(tmp_path, monkeypatch, capsys):
         "echo hi > other.txt && gh api repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -F sha=@sha2.txt",
         "cp ref.json clean.json && cat clean.json | gh api repos/acme/demo/git/refs --input -",
         "cp ref.json clean.json && gh api repos/acme/demo/git/refs --input - < clean.json",
+        f"git status && {refs}",
+        f"{refs} | cat",
+        f"echo start; {refs}",
     ):
         _unsure_or_refused(monkeypatch, capsys, root, command)
     for role in (None, "conductor"):
-        for command in (f"git status && {refs}", f"{refs} | cat", f"echo start; {refs}"):
-            d, why = _decide(monkeypatch, capsys, root, bash(command), role)
-            assert d == "allow", (command, role, why)
+        d, why = _decide(monkeypatch, capsys, root, bash(refs), role)
+        assert d == "allow", (role, why)
 
 
 def test_guard_12(tmp_path, monkeypatch, capsys):
@@ -624,14 +628,8 @@ def test_guard_16(tmp_path, monkeypatch, capsys):
         f"{head} > g/HEAD && {rename}",
     ):
         _unsure_or_refused(monkeypatch, capsys, root, command)
-    # Beside parts that only read, gh's `{branch}` is the checkout's.
-    for role in (None, "conductor"):
-        d, why = _decide(monkeypatch, capsys, root, bash(f"git status && {rename}"), role)
-        assert d == "allow", (role, why)
-    git(root, "checkout", "-q", "prototype/x")
-    for role in (None, "conductor"):
-        d, why = _decide(monkeypatch, capsys, root, bash(f"git status && {rename}"), role)
-        assert d == "deny" and "`prototype/x`" in why, (role, why)
+    # Beside a part that only reads, `{branch}` is unread too.
+    _unsure_or_refused(monkeypatch, capsys, root, f"git status && {rename}")
 
 
 def test_guard_18(tmp_path, monkeypatch, capsys):
@@ -690,6 +688,34 @@ def test_guard_19(tmp_path, monkeypatch, capsys):
         ):
             d, why = _decide(monkeypatch, capsys, root, bash(command), role)
             assert d == "allow", (command, role, why)
+
+
+def test_guard_20(tmp_path, monkeypatch, capsys):
+    root, proto, main = _prepared(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    (root / "body.json").write_text(json.dumps({"ref": "refs/heads/feature-2", "sha": main}))
+    (out / "body.json").write_text(json.dumps({"ref": "refs/heads/feature-2", "sha": proto}))
+    (root / "swap.json").write_text(json.dumps({"ref": "refs/heads/feature-2", "sha": proto}))
+    (out / "swap.json").write_text(json.dumps({"ref": "refs/heads/feature-2", "sha": main}))
+    wt = tmp_path / "otherwt"
+    git(root, "worktree", "add", "-q", str(wt), "prototype/x")
+    refs = "gh api repos/acme/demo/git/refs"
+    rename = "gh api -X POST 'repos/{owner}/{repo}/branches/{branch}/rename' -f new_name=feature-2"
+    for command in (
+        f"pushd {out} && popd -n && {refs} --input body.json",
+        f"pushd {out} && popd +1 && {refs} --input body.json",
+        f"ls nothere && cd {out}; {refs} --input swap.json",
+        f"cd {wt} && ls nothere && cd {root}; {rename}",
+        f"until true; do cd {out}; done; {refs} --input swap.json",
+    ):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
+    # Its fields given in the call itself: read as they are, whatever stands beside it.
+    for role in (None, "conductor"):
+        d, why = _decide(monkeypatch, capsys, root, bash(f"cd {out} && {refs} -f ref=refs/heads/feature-2 -f sha={main}"), role)
+        assert d == "allow", (role, why)
+        d, why = _decide(monkeypatch, capsys, root, bash(f"cd {out} && {refs} -f ref=refs/heads/feature-2 -f sha={proto}"), role)
+        assert d == "deny" and "`prototype/x`" in why, (role, why)
 
 
 # ---------- the same calls carrying no prototype code: as today ----------
