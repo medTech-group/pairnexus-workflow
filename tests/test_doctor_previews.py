@@ -296,7 +296,8 @@ def test_the_gap_says_what_leaves_preview_urls_on_at_each_configs_top(tmp_path):
     files = {"wrangler.toml": URLS_ON, "apps/a/wrangler.toml": URLS_LEFT_OUT,
              "apps/b/wrangler.toml": URLS_OFF.replace("= false", '= "false"'),
              "apps/c/wrangler.json": json.dumps({"name": "c", "preview_urls": True}),
-             "apps/d/wrangler.jsonc": '{"name": "d", "preview_urls": "false",}'}
+             "apps/d/wrangler.jsonc": '{"name": "d", "preview_urls": "false",}',
+             "apps/e/wrangler.json": json.dumps({"name": "e"})}
     root = _with(tmp_path, "tops", SENSITIVE_OFF, files)
     new, dev = (_urls(r) for r in _both(tmp_path, root))
     for line in (new, dev):
@@ -309,6 +310,7 @@ def test_the_gap_says_what_leaves_preview_urls_on_at_each_configs_top(tmp_path):
     # A JSON config's setting is worded as JSON writes it.
     assert '`apps/c/wrangler.json` says `"preview_urls": true`' in msg, msg
     assert '`apps/d/wrangler.jsonc` sets `"preview_urls"` to something other than `false`' in msg, msg
+    assert '`apps/e/wrangler.json` leaves `"preview_urls"` out' in msg, msg
     assert "turns" not in msg, msg  # only `true` turns it on, and only an environment's is worded so
     msg = dev["message"]
     assert "`wrangler.toml` (`preview_urls = true`)" in msg, msg
@@ -316,6 +318,7 @@ def test_the_gap_says_what_leaves_preview_urls_on_at_each_configs_top(tmp_path):
     assert "`apps/b/wrangler.toml` (`preview_urls` not false)" in msg, msg
     assert '`apps/c/wrangler.json` (`"preview_urls": true`)' in msg, msg
     assert '`apps/d/wrangler.jsonc` (`"preview_urls"` not false)' in msg, msg
+    assert '`apps/e/wrangler.json` (no `"preview_urls"`' in msg, msg
 
 
 def test_each_environment_is_worded_by_its_value_in_its_configs_notation(tmp_path):
@@ -360,6 +363,14 @@ def test_a_toml_environment_name_that_isnt_a_bare_key_is_quoted(tmp_path):
         for shown in ('`[env."a.b"]`', '`[env."my env"]`', '`[env.""]`', "`[env.ok-1_A]`", '`[env."q\\"t"]`', '`[env."bq\\u0060x"]`'):
             assert shown in msg, (shown, msg)
         assert "[env.a.b]" not in msg and "[env.my env]" not in msg and "[env.]" not in msg, msg
+
+
+def test_a_backtick_in_a_json_environment_name_is_written_u0060(tmp_path):
+    # Round 1 of #1121: as in TOML, so the name stays in its code span.
+    root = _with(tmp_path, "tick", SENSITIVE_OFF,
+                 {"wrangler.json": json.dumps({"preview_urls": False, "env": {"bq`x": {"preview_urls": True}}})})
+    for line in (_urls(r) for r in _both(tmp_path, root)):
+        assert '`"env": {"bq\\u0060x": …}`' in line["message"], line
 
 
 def test_an_environment_name_holding_a_control_character_is_escaped_once(tmp_path):
