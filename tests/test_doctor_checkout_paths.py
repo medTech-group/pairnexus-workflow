@@ -158,12 +158,15 @@ def test_the_architecture_page_lists_the_folder_as_given_and_real_and_the_path_c
         assert "#1060" in helper, helper
 
 
-def test_the_docs_claim_only_a_sibling_going_on_with_a_letter_digit_or_underscore():
-    # `proj-old`, `proj x` and `proj.` beside `proj` are still cut by
-    # `_relative` with a checkout not under HOME: #1062's, not this ticket's.
+def test_the_docs_no_longer_claim_a_sibling_going_on_otherwise_is_still_cut():
+    # `proj-old`, `proj x` and `proj.` beside `proj` were still cut by
+    # `_relative` with a checkout not under HOME until #1062, which names
+    # them whole too: neither text claims they are still cut.
     from workflow import doctor
 
     docstring = " ".join(doctor._relative.__doc__.split())
-    for text in (entry("#1060"), docstring):
-        assert "a letter, digit or `_`" in text and "`proj2`" in text, text
+    note = entry("#1060")
+    assert "a letter, digit or `_`" in note and "`proj2`" in note, note
+    for text in (note, docstring):
         assert "`proj-old`" in text and "#1062" in text, text
+        assert "still cut" not in text and "is still named as relative" not in text, text

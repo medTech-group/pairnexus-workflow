@@ -375,14 +375,44 @@ def _hash_file(path: Path) -> str | None:
         return None
 
 
+# Where a path starts in free text: the text's start, or after whitespace, a
+# quote, a bracket, `=`, `:` or `,` (#1062).
+_PATH_START = r"(?<![^\s'\"`(\[{<=:,])"
+# A quote or bracket opened just before a path, and what closes it.
+_CLOSES = {"'": "'", '"': '"', "`": "`", "(": ")", "[": "]", "{": "}", "<": ">"}
+# The checkout's path ends here, with no separator after it: at the text's
+# end (after any whitespace or sentence punctuation), or before `: `.
+_ENDS_BARE = re.compile(r"[\s.,;:!?]*\Z|:\s")
+# The checkout's path and a separator end here: no name follows. A `.` just
+# after the separator is never punctuation: `.` and `..` are names. One after
+# other punctuation is (`/w/proj/).`).
+_ENDS_SEP = re.compile(r"(?!\.)[.,;:!?)\]}>'\"`]*(?:\s|\Z)")
+
+
 def _relative(i: Inputs, text: str) -> str:
-    """A message with the checkout's own path left out. The checkout's path
-    with no separator after it is `.` only where no name goes on after it,
-    so a folder beside it whose name goes on from the checkout's with a
-    letter, digit or `_` (`proj2` beside `proj`) keeps its path (#1060). One
-    going on otherwise (`proj-old`, `proj x`, `proj.`) is still cut: #1062's."""
-    root = str(i.root)
-    return re.sub(re.escape(root) + r"(?![\w…])", ".", text.replace(root + os.sep, ""))
+    """A message with the checkout's own path left out: a file in it named
+    relative to it, the checkout itself as `.`. The checkout's path, as given
+    when absolute and through any symlink (`_given_and_real`), is matched in
+    free text only at a path's start (`_PATH_START`) and at its end: a
+    separator and a name (the separators left out; `.` and `..` are names),
+    else the quote or bracket opened just before it, or `_ENDS_BARE` (with no
+    separator) or `_ENDS_SEP` (after one). So a folder beside it whose name
+    starts with the checkout's (`proj2`, `proj-old`, `proj x`, `proj.`,
+    `proj- x`, `proj, x` beside `proj`) and a longer path holding the
+    checkout's (`/mnt/w/proj/c.json`) keep their paths whole (#1060, #1062)."""
+    sep = re.escape(os.sep)
+
+    def cut(m: re.Match) -> str:
+        after = m.string[m.end():]
+        closer = _CLOSES.get(m.string[m.start() - 1:m.start()])
+        closed = closer is not None and after.startswith(closer)
+        if m.group(1):
+            return "." if closed or _ENDS_SEP.match(after) else ""
+        return "." if closed or _ENDS_BARE.match(after) else m.group(0)
+
+    for r in sorted((r for r in _given_and_real(str(i.root)) if os.path.isabs(r)), key=len, reverse=True):
+        text = re.sub(_PATH_START + re.escape(r) + rf"({sep}*)", cut, text)
+    return text
 
 
 def _given_and_real(path: str) -> tuple[str, ...]:
@@ -1366,13 +1396,14 @@ def _again(give: str = GIVE_FILES) -> Words:
 def _scrubbed(i: Inputs, text: str) -> str:
     """Text from `gh`, on one line, its credentials masked (`masks.mask`,
     before the cut, so a token cut in half is still masked), with the home
-    directory as `~`."""
-    text = masks.mask(text)
+    directory as `~` once a path in the checkout is named relative to it
+    (`_relative`, first, so it is never `~/proj/…`: #1062)."""
+    text = _relative(i, masks.mask(text))
     home = (i.environ.get("HOME") or "").rstrip(os.sep)
     for h in dict.fromkeys((home, os.path.realpath(home) if home else "")):
         if h and h != os.sep:
             text = re.sub(re.escape(h) + r"(?![\w-]|\.\w)", "~", text)  # unless a name goes on
-    return _shown(_relative(i, text), 120)
+    return _shown(text, 120)
 
 
 def _gh(i: Inputs, path: str, deadline: float, flag: str, paginate: bool = False, give: str = GIVE_FILES) -> _Answer:
@@ -1660,14 +1691,16 @@ def _substance(rep: protection_mod.Report) -> tuple:
 
 def _waits(i: Inputs, id_: str, what: Words, answer: _Answer | None, group: str = "GitHub") -> Line:
     """A line that can't be checked: GitHub's answer (or what else it reads)
-    couldn't be read, or (`answer` None) the profile couldn't."""
+    couldn't be read, or (`answer` None) the profile couldn't. The reason is
+    shown as it is, never matched again as text (`_relative`): `gh`'s text is
+    already (`_scrubbed`), and a given file is named by `_given_shown` (#1062)."""
     if answer is None:
         why = Words("the kit's profile can't be read", "the profile doesn't read (project.repo, project.base_branch)") if i.profile_error else Words(
             "the kit isn't set up here yet (it has no profile)", "no profile (project.repo, project.base_branch)")
         fix = PROFILE_FIRST if i.profile_error else SET_UP_FIRST
     else:
         why, fix = answer.why, answer.fix
-    return Line(group, id_, "cant_check", Words(f"Can't check {what.new}: {_relative(i, why.new)}.", f"{what.developer} unchecked: {_relative(i, why.developer)}."), fix)
+    return Line(group, id_, "cant_check", Words(f"Can't check {what.new}: {why.new}.", f"{what.developer} unchecked: {why.developer}."), fix)
 
 
 def _report(i: Inputs, id_: str, what: Words) -> tuple[protection_mod.Report | None, Line | None]:
@@ -2088,8 +2121,8 @@ def _unread_ran(i: Inputs, line: Line, unread: _Answer, base: str) -> Line:
     read, and why, so none is offered; its fix, then how to read them (#329)."""
     fix = Words(line.fix.new + " " + unread.fix.new, line.fix.developer + " " + unread.fix.developer) if unread.fix else line.fix
     return Line(line.group, line.id, line.status, Words(
-        line.message.new + f" The checks that ran on `{base}` couldn't be read, so none can be offered to require: {_relative(i, unread.why.new)}.",
-        line.message.developer + f" Checks that ran on `{base}` unread: {_relative(i, unread.why.developer)}.",
+        line.message.new + f" The checks that ran on `{base}` couldn't be read, so none can be offered to require: {unread.why.new}.",
+        line.message.developer + f" Checks that ran on `{base}` unread: {unread.why.developer}.",
     ), fix, offer=line.offer)
 
 
@@ -2228,8 +2261,8 @@ def check_required_checks(i: Inputs) -> list[Line]:
     elif offered.why:
         # Never fine on checks it couldn't see (#329).
         line = Line(g, id_, "cant_check", Words(
-            f"GitHub requires the checks the kit's profile lists ({names}), but the checks that ran on `{base}` couldn't be read, so doctor can't tell whether others run there that aren't required: {_relative(i, offered.why.new)}.",
-            f"Every ci.required_checks name is required on `{base}` ({names}); the checks that ran there unread: {_relative(i, offered.why.developer)}.",
+            f"GitHub requires the checks the kit's profile lists ({names}), but the checks that ran on `{base}` couldn't be read, so doctor can't tell whether others run there that aren't required: {offered.why.new}.",
+            f"Every ci.required_checks name is required on `{base}` ({names}); the checks that ran there unread: {offered.why.developer}.",
         ), offered.fix)
     else:
         line = Line(g, id_, "fine", Words(
@@ -2269,8 +2302,8 @@ def _profile_checks(i: Inputs, rep: protection_mod.Report) -> list[Line]:
         ))]
     if prs.why:
         return [Line(g, id_, "cant_check", Words(
-            f"GitHub requires {'a check' if one else 'checks'} the kit's profile doesn't list ({names}), and whether a pull request is adding {them} to the profile can't be checked: {_relative(i, prs.why.new)}.",
-            f"Required on `{base}` but not in ci.required_checks: {names}; open pull requests unchecked: {_relative(i, prs.why.developer)}.",
+            f"GitHub requires {'a check' if one else 'checks'} the kit's profile doesn't list ({names}), and whether a pull request is adding {them} to the profile can't be checked: {prs.why.new}.",
+            f"Required on `{base}` but not in ci.required_checks: {names}; open pull requests unchecked: {prs.why.developer}.",
         ), prs.fix)]
     if marked:
         refs, many = _listing(_refs(marked)), len(marked) > 1
@@ -3573,9 +3606,9 @@ def check_environments(i: Inputs) -> list[Line]:
         ), offer="set_up_unattended_runs")]
     return [Line(g, id_, "note", Words(
         f"Unattended runs don't look set up yet. Neither of their two cloud environments is ready: {new}. "
-        f"If you've already made a run, this is a gap; whether one has been made couldn't be read ({_relative(i, runs.why.new)}).",
+        f"If you've already made a run, this is a gap; whether one has been made couldn't be read ({runs.why.new}).",
         f"Neither environment is listed and active: {dev}. A gap if a run has been made, which couldn't be read "
-        f"({RUN_LABEL} issues: {_relative(i, runs.why.developer)}).",
+        f"({RUN_LABEL} issues: {runs.why.developer}).",
     ), Words(
         f"If you've never made a run, nothing to do until you want one: then ask Claude to \"{SET_UP_RUNS}\".{retype.new} To check for a run: {runs.fix.new}",
         f"No run made: upgrade-setup's \"{SET_UP_RUNS}\" when wanted.{retype.developer} To tell: {runs.fix.developer}",
