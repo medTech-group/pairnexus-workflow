@@ -845,10 +845,11 @@ def _guard_differences(hooks: dict) -> list[str]:
     want_entry = KIT_HOOKS["PreToolUse"][0]
     want = want_entry["hooks"][0]
     out = []
-    for e in hooks.get("PreToolUse") or []:
-        if not isinstance(e, dict):
+    entries = hooks.get("PreToolUse")
+    for e in entries if isinstance(entries, list) else []:
+        if not isinstance(e, dict) or not isinstance(e.get("hooks"), list):
             continue
-        for h in e.get("hooks") or []:
+        for h in e["hooks"]:
             if not isinstance(h, dict) or not _is_kit_hook(h):
                 continue
             if e.get("matcher") != want_entry["matcher"]:

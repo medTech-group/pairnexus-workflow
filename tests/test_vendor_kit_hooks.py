@@ -221,6 +221,18 @@ def test_verify_reports_a_weaker_second_guard(mattpocock, kit, proj, capsys):
     assert 'has no onFailure (the kit writes "block")' in capsys.readouterr().err
 
 
+def test_verify_reports_on_an_entry_whose_hooks_isnt_a_list(mattpocock, kit, proj, capsys):
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    s = _settings(proj)
+    s["hooks"]["PreToolUse"].append({"matcher": "Bash", "hooks": 5})
+    _write_settings(proj, s)
+    capsys.readouterr()
+    assert _vendor("verify", project=proj) == 0
+    out = capsys.readouterr()
+    assert "Traceback" not in out.err
+    assert json.loads(out.out)["guard_differs"] == []
+
+
 def test_verify_words_a_value_from_the_settings_escaped(mattpocock, kit, proj, capsys):
     assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     s = _settings(proj)
