@@ -4,6 +4,7 @@ a temporary checkout, its profile and its Wrangler config, and the fake
 `python3`, `claude` and `gh` of test_doctor.py."""
 
 import json
+import os
 import re
 import shutil
 import time
@@ -446,6 +447,85 @@ def test_with_no_root_config_and_several_folders_holding_one_the_block_cant_be_c
         assert "`apps/api`" in line["message"] and "`apps/web`" in line["message"], line
         assert "`[previews]`" in line["fix"] and "docs/previews.md" in line["fix"] and "step 6" in line["fix"], line
         assert r["strict_ok"] is False
+
+
+def _too_long_to_open(root, text, name="d" * 200):
+    """Folders named `name` below `root` nested until their path is past what
+    the system opens (`PATH_MAX`), the last holding a `wrangler.toml` of
+    `text`: a folder doctor can't list, even as root, since a folder with no
+    read permission can still be listed there (#1122). Made one level at a
+    time from the folder above, which opens by its short name. The folder
+    doctor can't list, from `root`."""
+    most = os.pathconf(root, "PC_PATH_MAX") if hasattr(os, "pathconf") else 4096
+    rel, fd = [], os.open(root, os.O_RDONLY)
+    try:
+        while len(str(root)) + len(rel) * (len(name) + 1) <= most + len(name):
+            os.mkdir(name, dir_fd=fd)
+            below = os.open(name, os.O_RDONLY, dir_fd=fd)
+            os.close(fd)
+            fd = below
+            rel.append(name)
+        out = os.open(doctor.WRANGLER_TOML, os.O_WRONLY | os.O_CREAT, 0o644, dir_fd=fd)
+        os.write(out, text.encode())
+        os.close(out)
+    finally:
+        os.close(fd)
+    for k in range(1, len(rel) + 1):  # the first folder whose full path is too long to open
+        if len(str(root)) + k * (len(name) + 1) >= most:
+            return "/".join(rel[:k])
+    raise AssertionError("never past PATH_MAX")
+
+
+def test_a_folder_that_cant_be_listed_is_never_passed_over_as_holding_no_config(tmp_path):
+    # #1122: a folder doctor can't search may hold a config leaving preview links on, so `preview_urls` is never fine.
+    calls, folders = [], {}
+    for text in (URLS_ON, URLS_OFF):
+        root = _with(tmp_path, f"deep-{text.split()[-1]}", SENSITIVE_OFF, {"wrangler.toml": URLS_OFF})
+        folders[root] = _too_long_to_open(root, text)
+        calls += [(root, (), env) for env in (NEW, DEV)]
+    reports = _reports(tmp_path, calls)
+    for (root, _, env), r in zip(calls, reports):
+        line = _urls(r)
+        assert line is not None and line["status"] == "cant_check", (env, r["lines"])
+        # The folder it couldn't search is named, on one line, cut in its middle as a long path is.
+        shown = doctor._shown_middle(folders[root])
+        assert f"`{shown}`" in line["message"] and "…" in shown and "\n" not in line["message"], line
+        assert "preview_urls" in line["message"] and "`wrangler.toml`" in line["fix"] and "step 7" in line["fix"], line
+        assert r["strict_ok"] is False
+    for key in ("message", "fix"):  # worded by experience
+        assert _urls(reports[0])[key] != _urls(reports[1])[key]
+    # With every folder listed, the line is as #331 leaves it: a gap naming the config that's on, fine when each is off.
+    on = _with(tmp_path, "listed-on", SENSITIVE_OFF, {"wrangler.toml": URLS_OFF, "apps/web/wrangler.toml": URLS_ON})
+    off = _with(tmp_path, "listed-off", SENSITIVE_OFF, {"wrangler.toml": URLS_OFF, "apps/web/wrangler.toml": URLS_OFF})
+    a, b = _reports(tmp_path, [(on, (), NEW), (off, (), NEW)])
+    assert _urls(a)["status"] == "gap" and "`apps/web/wrangler.toml`" in _urls(a)["message"], _urls(a)
+    assert _urls(b)["status"] == "fine", _urls(b)
+    # A config that's on still makes the gap beside a folder it couldn't search; one that can't be read leaves the folder's line.
+    gap = _with(tmp_path, "deep-gap", SENSITIVE_OFF, {"wrangler.toml": URLS_ON})
+    unread = _with(tmp_path, "deep-unread", SENSITIVE_OFF, {"wrangler.toml": 'name = "notes\n'})
+    for root in (gap, unread):
+        _too_long_to_open(root, URLS_OFF)
+    c, d = _reports(tmp_path, [(gap, (), NEW), (unread, (), DEV)])
+    assert _urls(c)["status"] == "gap" and "`wrangler.toml`" in _urls(c)["message"], _urls(c)
+    assert _urls(d)["status"] == "cant_check", _urls(d)
+    # With two folders it couldn't search, the line names the first it met and counts the other.
+    two = _with(tmp_path, "deep-two", SENSITIVE_OFF, {"wrangler.toml": URLS_OFF})
+    first, _ = _too_long_to_open(two, URLS_ON, "a" * 200), _too_long_to_open(two, URLS_OFF, "b" * 200)
+    new, dev = (_urls(r) for r in _both(tmp_path, two))
+    for line in (new, dev):
+        assert line["status"] == "cant_check" and f"`{doctor._shown_middle(first)}`" in line["message"], line
+    assert "(and 1 more folder)" in new["message"] and "(+1)" not in new["message"], new
+    assert "(+1)" in dev["message"] and "more folder" not in dev["message"], dev
+
+
+def test_a_folder_that_cant_be_listed_with_no_config_found_gives_no_line_as_its_page_says(tmp_path):
+    # #1122: the `cant_check` comes only beside a config doctor found; with none found there's no `preview_urls` line.
+    root = _with(tmp_path, "deep-only", SENSITIVE_OFF)
+    _too_long_to_open(root, URLS_ON)
+    assert _urls(_report(tmp_path, root)) is None
+    page = (KIT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8")
+    line = next(ln for ln in page.splitlines() if ln.startswith("- `_wrangler_configs`:"))
+    assert "when it found a config" in line and "with none found, there's no `preview_urls` line" in line, line
 
 
 def test_a_folders_odd_name_is_shown_on_one_line(tmp_path):
