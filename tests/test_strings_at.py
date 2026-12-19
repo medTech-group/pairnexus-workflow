@@ -92,3 +92,15 @@ def test_no_paths_when_the_path_is_none():
     value = {"a": "one", "b": ["two", {"c": "three", "d": 4}]}
     assert issues.strings_at(value, None) == [(None, "one"), (None, "two"), (None, "three")]
     assert issues.strings_at(value) == [("a", "one"), ("b[0]", "two"), ("b[1].c", "three")]
+
+
+def test_guard_round_1_again(profile, tmp_path):
+    """Round 1 of #1063's review: the guard, again."""
+    d = "MRN-123456"
+    for i in range(3_000):
+        d = {"k": d} if i % 2 else [d]
+    post = {"tool_name": "mcp__github__add_issue_comment", "tool_input": {"body": "ok <!-- workflow:agent -->", "d": d}}
+    ticket = guard.decide(post, profile, "ticket", tmp_path, "b")
+    assert (ticket.action, "MRN" in ticket.reason) == ("deny", True)
+    assert guard.decide(post, profile, "attended", tmp_path, "b").action == "ask"
+    assert guard._strings({"d": d}) == ["MRN-123456"]

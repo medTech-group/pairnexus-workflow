@@ -146,17 +146,28 @@ def strings_at(value, path: str | None = "") -> list[tuple[str | None, str]]:
     top). `path` None builds no paths: each text comes with None, as the
     guard's `_strings` reads them. Numbers, booleans and None hold no text.
     The kit's one walk of a JSON value's texts: the guard's `_strings` and
-    `charter.page_texts` read through it (#1063). One call per level."""
-    if isinstance(value, str):
-        return [(path, value)]
+    `charter.page_texts` read through it (#1063). It keeps its own stack of
+    the values still to walk, one call in all."""
     out: list[tuple[str | None, str]] = []
-    if isinstance(value, dict):
-        for k, v in value.items():
-            out += strings_at(v, None if path is None else f"{path}.{k}" if path else str(k))
-    elif isinstance(value, list):
-        for i, v in enumerate(value):
-            out += strings_at(v, None if path is None else f"{path}[{i}]")
+    stack = [iter([(path, value)])]
+    while stack:
+        item = next(stack[-1], None)
+        if item is None:
+            stack.pop()
+            continue
+        at, v = item
+        if isinstance(v, str):
+            out.append((at, v))
+        elif isinstance(v, (dict, list)):
+            stack.append(_inside(at, v))
     return out
+
+
+def _inside(at: str | None, v: dict | list):
+    """(path, value) for each value directly inside `v`, which sits at `at`."""
+    if isinstance(v, dict):
+        return ((None if at is None else f"{at}.{k}" if at else str(k), x) for k, x in v.items())
+    return ((None if at is None else f"{at}[{i}]", x) for i, x in enumerate(v))
 
 
 def labels_of(issue: dict) -> set[str]:
