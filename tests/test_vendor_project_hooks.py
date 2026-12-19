@@ -1,9 +1,10 @@
 """`vendor update` tells the kit's hooks from a project's by the whole command
 the kit writes (#1056, split out of #333): a project's own hook that calls the
 kit's CLI survives, on every event, every command a kit version wrote stays
-the kit's whatever its hook's name, and on `PreToolUse` a hook naming the
-kit's CLI that isn't the kit's guard, a hand-edited one too, is reported by
-`vendor verify`, never left beside the kit's with verify passing. Through
+the kit's under any hook name `_HOOK_NAME` takes out (ASCII letters, digits,
+`.`, `_` or `-`), and on `PreToolUse` a hook naming the kit's CLI that isn't
+the kit's guard, a hand-edited one too, is reported by `vendor verify`, never
+left beside the kit's with verify passing. Through
 `workflow vendor …` (`cli.main`), in a temporary project."""
 
 import json
@@ -13,7 +14,7 @@ import time
 from pathlib import Path
 
 import pytest
-from changelog_notes import entry, released
+from changelog_notes import entry, released, updating
 from conftest import run_vendor
 from test_doctor import _line, _prof, _project
 from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
@@ -562,7 +563,9 @@ def test_doctor_reports_a_hand_edited_guard_and_says_what_the_update_does(tmp_pa
     line = _line(tmp_path, root, "kit.hooks")
     assert line["status"] == "gap"
     fix = " ".join(line["fix"].split())
-    assert "every hook a kit version wrote" in fix
+    # The hook names it gives are the ones `_HOOK_NAME` takes out (#1086).
+    assert "every hook whose command is one a kit version wrote (under any hook name of ASCII letters, digits, `.`, `_` or `-`)" in fix
+    assert "so one the update keeps differs until" in fix
     assert "keeps every other hook, the project's own hooks that call the kit's CLI too" in fix
     assert "A hook on `PreToolUse` that names the kit's CLI is taken for the guard" in fix
     assert "to another event" in fix
@@ -575,25 +578,26 @@ def test_doctor_reports_a_hand_edited_guard_and_says_what_the_update_does(tmp_pa
 def test_the_changelog_note_says_what_update_does():
     note = entry("#1056")
     assert "## Unreleased" in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split(note)[0]
-    (updating,) = [l for l in note.splitlines() if l.startswith("- **For projects updating:**")]
-    assert "`VERSION` is unchanged" in updating
-    assert "tests/test_vendor_project_hooks.py" in updating
+    line = updating("#1056")
+    assert "`VERSION` is unchanged" in line
+    assert "tests/test_vendor_project_hooks.py" in line
     assert (ROOT / "VERSION").read_text().strip() == released()
 
 
 def test_the_changelog_note_says_what_a_project_with_a_hand_edited_kit_hook_does():
     """A project that edited a kit hook by hand has something to do, so the
     list says what, never "nothing to do"."""
-    (updating,) = [l for l in entry("#1056").splitlines() if l.startswith("- **For projects updating:**")]
-    assert "nothing to do" not in updating
-    assert "remove your edited one" in updating and "by hand" in updating
-    assert "if it isn't wanted" not in updating
+    line = updating("#1056")
+    assert "nothing to do" not in line
+    assert "remove your edited one" in line and "by hand" in line
+    assert "if it isn't wanted" not in line
 
 
 # Each part of the rule, as the docs name it: what the update replaces and
 # keeps, and what verify takes for the guard.
 RULE_PARTS = [
-    "every hook a kit version wrote", "whatever its hook's name", "every other hook", "on every event", "`PreToolUse`",
+    "every hook whose command is one a kit version wrote", "under any hook name of ASCII letters, digits, `.`, `_` or `-`",
+    "every other hook", "on every event", "`PreToolUse`",
     "a hook decides a tool call", "names the kit's CLI", "taken for the guard", "isn't the kit's guard as the kit writes it",
     "`vendor verify` fails",
 ]
@@ -616,6 +620,8 @@ def test_the_docs_say_what_is_taken_for_the_guard():
     for where, (text,) in texts.items():
         missing = [p for p in RULE_PARTS if p not in text]
         assert not missing, (where, missing)
+        # `_HOOK_NAME` takes out only such a name: `hook gärd` is kept (#1086).
+        assert "whatever its hook's name" not in text, where
 
 
 def test_the_fixture_folder_has_a_full_page():
