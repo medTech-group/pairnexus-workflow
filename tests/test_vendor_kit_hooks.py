@@ -45,6 +45,14 @@ def _guard(settings: dict) -> dict:
 
 
 DIFFERS = "the guard's hook entry in .claude/settings.json differs from the kit's"
+# What verify's line says `vendor update` does with each PreToolUse hook it
+# reaches (#1056).
+_GUARD = vendor.KIT_HOOKS["PreToolUse"][0]["hooks"][0]["command"]
+WRITTEN_BACK = (
+    "`vendor update` takes out every PreToolUse hook whose command is one a kit version wrote but for its hook's name "
+    "(any run of letters, digits, `.`, `_` or `-`), whatever its matcher, timeout or onFailure, and writes the kit's guard back"
+)
+STAYS = "any other PreToolUse hook naming the kit's CLI stays until you remove it or move it to another event"
 
 
 def _fails_plainly(proj, capsys) -> str:
@@ -57,8 +65,7 @@ def _fails_plainly(proj, capsys) -> str:
     # It says what `vendor update` writes back and what it keeps, so it holds
     # after an update too (#1056).
     assert "run `vendor update`" not in line
-    assert "`vendor update` writes the kit's guard back over an edited matcher, timeout or onFailure" in line
-    assert "a PreToolUse hook naming the kit's CLI that no kit version wrote stays until you remove it or move it to another event" in line
+    assert WRITTEN_BACK in line and STAYS in line
     return out.err
 
 
@@ -183,6 +190,55 @@ def test_verify_reports_a_kit_written_pretooluse_hook_under_another_name_and_upd
     capsys.readouterr()
     assert _vendor("verify", project=proj) == 0
     assert json.loads(capsys.readouterr().out)["guard_ok"] is True
+
+
+@pytest.mark.parametrize(
+    "edit,replaced",
+    [
+        # The kit's guard with its matcher, timeout or onFailure edited.
+        (lambda s: _guard(s).update(timeout=15), True),
+        (lambda s: _guard(s).pop("onFailure"), True),
+        (lambda s: _kit_entries(s)["PreToolUse"][0].update(matcher="Bash"), True),
+        # A command a kit version wrote, under another hook's name.
+        (lambda s: _guard(s).update(command=_GUARD.replace(" hook guard", " hook gate")), True),
+        (lambda s: _guard(s).update(command=_GUARD.replace(" hook guard", " hook guard-debug")), True),
+        (lambda s: _guard(s).update(command=_GUARD.replace(" hook guard", " hook gaurd")), True),
+        (lambda s: _guard(s).update(command=vendor.hook_command("gate"), timeout=5), True),
+        # Any other hook naming the kit's CLI: a name past the run, a
+        # project's own step.
+        (lambda s: _guard(s).update(command=_GUARD.replace(" hook guard", " hook gu@rd")), False),
+        (lambda s: _guard(s).update(command=f"./lint.sh && python3 {CLI_PATH} status"), False),
+    ],
+    ids=["timeout", "onFailure", "matcher", "gate", "guard-debug", "gaurd", "stops-gate", "past-the-run", "own-step"],
+)
+def test_verify_s_line_is_true_for_each_hook_it_reaches(mattpocock, kit, proj, capsys, edit, replaced):
+    """Verify's line says, for each PreToolUse hook it fails on, what `vendor
+    update` does with it (`merge_hooks`, `_is_kit_hook`): a hook whose command
+    a kit version wrote, its hook's name aside, is taken out and the kit's
+    guard written back, so verify passes; any other naming the kit's CLI
+    stays, and verify fails until it is moved to another event."""
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    s = _settings(proj)
+    edit(s)
+    (entry,) = s["hooks"]["PreToolUse"]
+    assert vendor._is_kit_hook(entry["hooks"][0]) is replaced
+    _write_settings(proj, s)
+    line = _fails_plainly(proj, capsys)
+    assert WRITTEN_BACK in line and STAYS in line
+    assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    after = _settings(proj)
+    if replaced:
+        assert after["hooks"]["PreToolUse"] == vendor.KIT_HOOKS["PreToolUse"]
+        capsys.readouterr()
+        assert _vendor("verify", project=proj) == 0
+        return
+    assert after["hooks"]["PreToolUse"] == [entry, *vendor.KIT_HOOKS["PreToolUse"]]
+    _fails_plainly(proj, capsys)
+    after["hooks"]["PreToolUse"].remove(entry)
+    after["hooks"]["Stop"].append({"hooks": entry["hooks"]})
+    _write_settings(proj, after)
+    capsys.readouterr()
+    assert _vendor("verify", project=proj) == 0
 
 
 def test_the_changelog_note_leaves_which_hooks_are_the_kits_to_1056():
