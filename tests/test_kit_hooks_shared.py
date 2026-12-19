@@ -55,6 +55,37 @@ def test_settings_with_no_hooks_or_not_an_object_miss_every_event():
         assert all(h.missing for h in got.values())
 
 
+# A number or `true` where an event's entries, or an entry's hooks, belong:
+# shapes `vendor verify` stopped on with a traceback before #1052.
+ODD_SHAPES = {
+    "an event's entries a number": lambda s: s["hooks"].__setitem__("Stop", 5),
+    "an event's entries true": lambda s: s["hooks"].__setitem__("PreToolUse", True),
+    "an entry's hooks a number": lambda s: s["hooks"]["Stop"][0].__setitem__("hooks", 5),
+    "the guard's entry's hooks a number": lambda s: s["hooks"]["PreToolUse"][0].__setitem__("hooks", 5),
+}
+
+
+def _odd_event(name: str) -> str:
+    return "PreToolUse" if "true" in name or "guard" in name else "Stop"
+
+
+def test_a_number_or_true_for_entries_or_hooks_is_read_past():
+    for name, change in ODD_SHAPES.items():
+        s = _settings()
+        change(s)
+        got = vendor.kit_hooks_in(s)  # never raises
+        event = _odd_event(name)
+        assert got[event].missing and got[event].entries == [] and got[event].hooks_match, name
+        assert not any(h.missing for ev, h in got.items() if ev != event), name
+
+
+def test_an_entry_whose_hooks_is_a_number_beside_the_kits_entry_leaves_it_found():
+    s = _settings()
+    s["hooks"]["Stop"].insert(0, {"hooks": 3})
+    got = vendor.kit_hooks_in(s)["Stop"]
+    assert not got.missing and got.entries == vendor.KIT_HOOKS["Stop"] and got.same
+
+
 def test_a_kit_hook_on_an_event_the_kit_doesnt_write_comes_after_the_kits_own():
     s = _settings()
     s["hooks"]["Notification"] = [{"hooks": [{"type": "command", "command": f"python3 {CLI_PATH} x"}]}]
@@ -146,6 +177,39 @@ def test_verify_takes_hooks_ok_and_guard_ok_from_the_helper(mattpocock, kit, pro
     assert r["hooks_ok"] is False and r["guard_ok"] is False
 
 
+HOOKS_LINE = "the kit's hooks aren't all in .claude/settings.json; run `vendor update`"
+
+
+def test_verify_reads_past_a_number_or_true_for_entries_or_hooks(mattpocock, kit, proj, capsys):  # noqa: F811
+    """No traceback: verify exits 1 with the hooks line and `hooks_ok` false;
+    with no kit hook left on PreToolUse, the guard has nothing to differ."""
+    _install(kit, mattpocock, proj)
+    path = proj / ".claude/settings.json"
+    installed = json.loads(path.read_text())
+    for name, change in ODD_SHAPES.items():
+        s = copy.deepcopy(installed)
+        change(s)
+        path.write_text(json.dumps(s))
+        capsys.readouterr()
+        assert cli.main(["vendor", "verify", "--project", str(proj)]) == 1, name
+        out = capsys.readouterr()
+        r = json.loads(out.out)
+        assert r["hooks_ok"] is False and r["guard_ok"] is True, name
+        assert HOOKS_LINE in out.err and "Traceback" not in out.err, name
+
+
+def test_verify_passes_an_entry_whose_hooks_is_a_number_beside_the_kits_entry(mattpocock, kit, proj, capsys):  # noqa: F811
+    _install(kit, mattpocock, proj)
+    path = proj / ".claude/settings.json"
+    s = json.loads(path.read_text())
+    s["hooks"]["Stop"].insert(0, {"hooks": 3})
+    path.write_text(json.dumps(s))
+    capsys.readouterr()
+    assert cli.main(["vendor", "verify", "--project", str(proj)]) == 0
+    r = json.loads(capsys.readouterr().out)
+    assert r["hooks_ok"] is True and r["guard_ok"] is True
+
+
 # ---------- the docs ----------
 
 
@@ -159,3 +223,9 @@ def test_the_architecture_page_lists_the_helper():
 def test_the_changelog_has_a_note():
     note = entry("#1052")
     assert "kit_hooks_in" in note and "VERSION` is unchanged" in note
+
+
+def test_the_changelog_note_says_verify_reads_past_a_number_where_it_stopped():
+    note = entry("#1052")
+    assert "What each says is unchanged." not in note
+    assert "a number or `true`" in note and "traceback" in note
