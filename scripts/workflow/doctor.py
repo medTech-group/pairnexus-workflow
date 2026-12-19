@@ -378,8 +378,9 @@ def _hash_file(path: Path) -> str | None:
 def _relative(i: Inputs, text: str) -> str:
     """A message with the checkout's own path left out. The checkout's path
     with no separator after it is `.` only where no name goes on after it,
-    so a folder beside it whose name starts with the checkout's (`proj2`
-    beside `proj`) keeps its path (#1060)."""
+    so a folder beside it whose name goes on from the checkout's with a
+    letter, digit or `_` (`proj2` beside `proj`) keeps its path (#1060). One
+    going on otherwise (`proj-old`, `proj x`, `proj.`) is still cut: #1062's."""
     root = str(i.root)
     return re.sub(re.escape(root) + r"(?![\w…])", ".", text.replace(root + os.sep, ""))
 

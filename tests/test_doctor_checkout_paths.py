@@ -156,3 +156,14 @@ def test_the_architecture_page_lists_the_folder_as_given_and_real_and_the_path_c
         helper, = [ln for ln in lines if ln.startswith(f"- `{name}`")]
         assert "`doctor.py`" in helper and "`_home`" in helper and "`_in_checkout`" in helper, helper
         assert "#1060" in helper, helper
+
+
+def test_the_docs_claim_only_a_sibling_going_on_with_a_letter_digit_or_underscore():
+    # `proj-old`, `proj x` and `proj.` beside `proj` are still cut by
+    # `_relative` with a checkout not under HOME: #1062's, not this ticket's.
+    from workflow import doctor
+
+    docstring = " ".join(doctor._relative.__doc__.split())
+    for text in (entry("#1060"), docstring):
+        assert "a letter, digit or `_`" in text and "`proj2`" in text, text
+        assert "`proj-old`" in text and "#1062" in text, text
