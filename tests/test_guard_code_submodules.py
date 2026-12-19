@@ -855,6 +855,62 @@ def test_the_guard_pass_1_a_too(tmp_path, monkeypatch, capsys):
             assert hook(monkeypatch, capsys, root, command, role) == ("allow", ""), (command, role)
 
 
+def _pass_2_a(tmp_path):
+    """The guard (pass 2)."""
+    root = _clone(tmp_path)
+    up = tmp_path / "up.git"
+    git(tmp_path, "init", "-q", "--bare", str(up))
+    git(up, "symbolic-ref", "HEAD", "refs/heads/feature")
+    git(root, "remote", "add", "up", str(up))
+    git(root, "push", "-q", "up", "origin/main:refs/heads/feature")
+    git(root, "fetch", "-q", "up")
+    git(root, "branch", "-q", "other", "origin/main")
+    nested = root / "nested"
+    git(tmp_path, "clone", "-q", str(_bare(tmp_path)), str(nested))
+    git(nested, "config", "user.email", "t@example.com")
+    git(nested, "config", "user.name", "t")
+    _commit(nested, CODE)
+    git(nested, "branch", "-q", "up/feature", "HEAD")
+    git(nested, "branch", "-q", "other", "HEAD")
+    git(root, "checkout", "-q", "-b", "tmp", "origin/main")
+    git(root, "add", "nested")
+    git(root, "commit", "-qm", "gitlink")
+    git(root, "push", "-q", "--no-recurse-submodules", "up", "HEAD:refs/heads/feature")
+    git(root, "checkout", "-q", "feature")
+    git(root, "branch", "-q", "-D", "tmp")
+    git(root, "update-ref", "refs/remotes/up/feature", "origin/main")
+    return root, up
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git fetch up && git push --recurse-submodules=on-demand origin up/feature:refs/heads/x",
+        "git fetch up && git push --recurse-submodules=on-demand origin FETCH_HEAD:refs/heads/x",
+        "git fetch {up} && git push --recurse-submodules=on-demand origin FETCH_HEAD:refs/heads/x",
+        "git -c remote.up.fetch=+refs/heads/feature:refs/heads/other fetch up && git push --recurse-submodules=on-demand origin other:refs/heads/x",
+    ],
+)
+def test_the_guard_pass_2_a(tmp_path, monkeypatch, capsys, command):
+    """The guard (pass 2)."""
+    root, up = _pass_2_a(tmp_path)
+    command = command.format(up=up)
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    d, why = hook(monkeypatch, capsys, root, command, "conductor")
+    assert d == "deny" and MINE in why, (command, d, why)
+    for role in (None, "conductor"):
+        assert MINE not in hook(monkeypatch, capsys, root, _off(command), role)[1], role
+
+
+def test_the_guard_pass_2_a_too(tmp_path, monkeypatch, capsys):
+    """The guard (pass 2)."""
+    root, _ = _pass_2_a(tmp_path)
+    for command in ("git fetch up && git push --recurse-submodules=on-demand origin other:refs/heads/x", "git fetch up && git push --recurse-submodules=on-demand origin feature"):
+        for role in (None, "conductor"):
+            assert hook(monkeypatch, capsys, root, command, role) == ("allow", ""), (command, role)
+
+
 REC = "printf '[submodule]\\n\\trecurse = true\\n' >> "
 
 

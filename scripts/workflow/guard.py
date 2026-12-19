@@ -8182,7 +8182,8 @@ _RECURSES = (
 
 
 def _may_recurse(
-    p: _Push, cfg: dict[str, list[str]], cs: list[str], segs: list[Seg], seg: Seg, root: Path, d: str, glob: list[str], tags: bool = False
+    p: _Push, cfg: dict[str, list[str]], cs: list[str], segs: list[Seg], seg: Seg, root: Path, d: str, glob: list[str], tags: bool = False,
+    srcs: tuple[str, ...] = (),
 ) -> tuple[bool, str, str]:
     """(whether a `git push` may push submodules too (#420); what else in
     the command makes it so, worded for its reason, else ""; how far the
@@ -8205,10 +8206,18 @@ def _may_recurse(
     own = _push_recurses(p, cfg) or (p.recurse is None and (any(_RECURSE_KEYS.match(k) for k in cs) or bool(_push_env_config(segs, seg, _RECURSE_KEYS))))
     if not (own or (p.recurse is None and sets)):
         return False, "", ""
-    if moved or (tracked and tags):
+    if moved or (tracked and (tags or not all(_fixed_source(d, glob, src) for src in srcs))):
         return True, f"another part of the command, `{moved or tracked}`, may move the refs git reads to find them", "none"
     cause = f"another part of the command, `{sets}`, may turn submodule recursion on" if sets and not own else ""
     return True, cause, "all" if tracked else ""
+
+
+def _fixed_source(d: str, glob: list[str], src: str) -> bool:
+    """Whether a push's source is a local branch, a tag or HEAD, which no
+    part that moves only remote-tracking refs moves (the guard, #420)."""
+    got, _ = _memo_read(d, glob, "rev-parse", "--symbolic-full-name", src, "--", sep="\n") if not src.startswith("-") else (None, "")
+    names = [n for n in got or [] if n != "--"]
+    return len(names) == 1 and (names[0] == "HEAD" or names[0].startswith(("refs/heads/", "refs/tags/")))
 
 
 # A fetch's options that move no ref but remote-tracking refs (the guard, #420).
@@ -8292,7 +8301,9 @@ def _part_reads(s: Seg, root: Path, d: str, glob: list[str], cfg: dict[str, list
     words = [a for a in args[1:] if not a.startswith("-")] if args else []
     if args and (args[0] == "fetch" or args[0] in _PUSH_CMDS or (args[0] == "remote" and words[:1] in (["update"], ["prune"], ["set-head"]))):
         plain = args[0] != "fetch" or all(a in _FETCH_PLAIN for a in args[1:] if a.startswith("-")) and ("--multiple" in args or len(words) <= 1)
-        if plain and _push_memo(("tracking only", d, tuple(glob)), lambda: _tracking_only(d, glob, cfg)):
+        g = _commit_git(s.words)
+        own = s.assigns or any(o in ("-c", "--config-env") or o.startswith("--config-env=") for o in (g[0] if g else []))
+        if plain and not own and _push_memo(("tracking only", d, tuple(glob)), lambda: _tracking_only(d, glob, cfg)):
             tracked = label
         else:
             moved = label
@@ -9907,7 +9918,7 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
         # git also runs `git push <remote> <refspecs>` in each submodule with new commits (#420), which the guard
         # doesn't read: with recursion on in a repository with submodules, a push it can't tell about.
         if kind == "push" and (p.recurse is None or _push_recurses(p, cfg)):
-            on, cause, walk = _may_recurse(p, cfg, cs, segs, seg, root, d, pglob, bool(pseudo - {"--branches"}))
+            on, cause, walk = _may_recurse(p, cfg, cs, segs, seg, root, d, pglob, bool(pseudo - {"--branches"}), tuple(srcs))
             alone = ", or in a command of its own" if cause.startswith("another part") else ""
             if on and walk == "none":
                 unsure = held(f"{cant}: {cause}, and {_RECURSES}; push with `--no-recurse-submodules`{alone}")
