@@ -5701,6 +5701,13 @@ def _github_branch_name(v) -> str:
     return str(v or "").strip().removeprefix("refs/").removeprefix("heads/")
 
 
+def _mcp_repo(inp: dict, default: str) -> str:
+    """The repository (OWNER/REPO) a GitHub MCP call's `owner` and `repo`
+    name, else `default` (the project's)."""
+    owner, repo = inp.get("owner"), inp.get("repo")
+    return f"{owner}/{repo}" if isinstance(owner, str) and isinstance(repo, str) and owner and repo else default
+
+
 def _solo_mcp(name: str, inp: dict, profile: Profile) -> tuple[SoloRefusal, str] | bool | None:
     """Solo mode: a GitHub MCP call that changes the base branch: the refusal and
     the `gh` command that does the same by hand; True for creating a ruleset
@@ -5709,8 +5716,7 @@ def _solo_mcp(name: str, inp: dict, profile: Profile) -> tuple[SoloRefusal, str]
     low = name.lower()
     if low.startswith(_READ_PREFIXES):
         return None
-    owner, repo = inp.get("owner"), inp.get("repo")
-    r = f"{owner}/{repo}" if isinstance(owner, str) and isinstance(repo, str) and owner and repo else profile.repo
+    r = _mcp_repo(inp, profile.repo)
     if _another_repo(r, profile.repo):
         return None
     q = shlex.quote
@@ -10373,8 +10379,7 @@ def _mcp_ref_write(name: str, inp: dict, code: _Code, root: Path) -> tuple[str |
     `from_branch`, left out for the default branch, onto its `branch`)."""
     if name != "create_branch":
         return None, None
-    owner, repo = inp.get("owner"), inp.get("repo")
-    if isinstance(owner, str) and isinstance(repo, str) and owner and repo and _another_repo(f"{owner}/{repo}", code.repo or ""):
+    if _another_repo(_mcp_repo(inp, code.repo or ""), code.repo or ""):
         return None, None
     src = inp.get("from_branch")
     if src is None or src == "":

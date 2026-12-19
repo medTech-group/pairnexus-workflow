@@ -401,6 +401,22 @@ def test_the_checkouts_branch_is_read_through_the_shared_helper():
     assert "\n- `_head_branch`: in `guard.py`" in PAGE.read_text()
 
 
+def test_an_mcp_calls_repository_is_read_through_the_shared_helper():
+    """`_mcp_repo` reads which repository a GitHub MCP call names, for solo
+    mode and this rule alike."""
+    import inspect
+
+    from workflow import guard
+
+    for f in (guard._solo_mcp, guard._mcp_ref_write):
+        src = inspect.getsource(f)
+        assert 'inp.get("owner")' not in src and "_mcp_repo(" in src, f.__name__
+    assert guard._mcp_repo({"owner": "Acme", "repo": "Demo"}, "x/y") == "Acme/Demo"
+    for inp in ({}, {"owner": "acme"}, {"owner": "", "repo": "demo"}, {"owner": 7, "repo": "demo"}):
+        assert guard._mcp_repo(inp, "acme/demo") == "acme/demo", inp
+    assert "\n- `_mcp_repo`: in `guard.py`" in PAGE.read_text()
+
+
 # ---------- the changelog ----------
 
 
