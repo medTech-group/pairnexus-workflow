@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**The guard and `charter splice` read a JSON value's texts through one walk** (#1063). `issues.strings_at` is now the kit's one walk of a JSON value's texts, giving each with its path (`amendments[0].change`), and both `guard._strings` and `charter.page_texts` read through it. `charter._strings_at` is gone. The walk keeps its own stack rather than calling itself, and builds no paths for the guard. That changes one thing the guard decides. A tool input nested deeper than about 990 levels used to make the guard fail, so it was refused in ticket and conductor sessions and left to the can't-decide fallback in attended ones, which leaves anything but a push or a merge undecided. Now it is checked like any other input: refused or asked about when it holds sensitive text, allowed when clean. An input too deep for Python's JSON reader is handled as before: refused in ticket and conductor sessions, and left to the can't-decide fallback in attended ones. `charter splice` is unchanged, since `validate` refuses a charter that deep before the walk reads it.
+
+- **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_strings_at.py`.
+
 **The CLI never ends in a traceback because of where its output goes** (#328, with #838). Every command's standard output now goes through one path in `workflow`'s `main`: into a pipe with a reader that closes before the output is all written (`workflow ready … | head -1` on a long list), the command ends quietly with exit 141, as a shell reports a command a closed pipe stopped; and a write that fails otherwise (a full disk) is one line on standard error, `workflow: couldn't write the output: <why>`, exit 1. This covers `workflow doctor`, `workflow ready`'s line-by-line text (#838) and every other command. How a character the output's encoding can't take is written is unchanged (#1067).
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_cli_output_errors.py`.

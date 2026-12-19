@@ -5,6 +5,7 @@ Seams: `issues.strings_at`, `guard._strings` and `charter.page_texts`."""
 
 import tracemalloc
 
+from changelog_notes import KIT, entry, released, released_log, since_0110
 from workflow import charter, guard, issues
 
 
@@ -118,3 +119,39 @@ def test_guard_round_2(profile, tmp_path):
         assert guard.decide(deep, profile, role, tmp_path, "b").action == "allow"
     assert guard._strings({"d": d}) == ["fine"]
 
+
+# --- the changelog (#1073) ----------------------------------------------------
+
+
+def _check_note_1063(note: str) -> None:
+    """What #1073's criteria list, each read in its own sentence, so a word
+    elsewhere in the note can't stand in for it."""
+    sentences = [" ".join(s.split()) for s in note.replace("\n", " ").split(". ")]
+
+    def said(*words: str) -> str:
+        found = [s for s in sentences if all(w in s for w in words)]
+        assert found, words
+        return found[0]
+
+    said("`issues.strings_at`", "one walk", "`guard._strings`", "`charter.page_texts`")
+    said("`charter._strings_at` is gone")
+    before = said("990 levels", "used to make the guard fail")
+    assert "refused in ticket and conductor sessions" in before, before
+    assert "can't-decide fallback in attended ones" in before, before
+    now = said("Now it is checked like any other input")
+    assert "refused or asked about when it holds sensitive text" in now, now
+    assert "allowed when clean" in now, now
+    deep = said("too deep for Python's JSON reader", "as before")
+    assert "refused in ticket and conductor sessions" in deep, deep
+    assert "can't-decide fallback in attended ones" in deep, deep
+    assert "refused as before" not in note
+    said("`charter splice` is unchanged", "`validate` refuses")
+    updating = note[note.index("For projects updating"):]
+    assert "`VERSION` is unchanged" in updating, updating
+    assert "`tests/test_strings_at.py`" in updating, updating
+
+
+def test_the_changelog_note_1063_says_what_the_guard_now_decides():
+    _check_note_1063(entry("#1063"))
+    _check_note_1063(entry("#1063", since_0110(released_log())))
+    assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
