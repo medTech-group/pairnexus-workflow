@@ -269,35 +269,10 @@ def _printable(text: str) -> str:
     return issues_mod.escape_unprintable(text)
 
 
-def _one_line(value: str) -> str:
-    """A value someone gave, safe on one line in a code span, whole."""
-    return _printable(" ".join(value.replace("`", "'").split()))
-
-
 def _shown(value: str, most: int = 40) -> str:
     """A value someone gave, safe on one line in a code span."""
-    v = _one_line(value)
+    v = _printable(" ".join(value.replace("`", "'").split()))
     return v if len(v) <= most else v[:most] + "…"
-
-
-def _shown_middle(value: str, most: int = 120) -> str:
-    """A path as `_shown` gives it, cut in the middle rather than at its end
-    when it is too long, so its file name still shows (#329): its file name
-    is kept whole and its folders cut, a third of what shows of them from
-    their start, the rest from their end. A file name longer than that allows
-    is cut alone, the same way. An error's text keeps `_shown`, since its
-    reason is at its start."""
-    v = _one_line(value)
-    if len(v) <= most:
-        return v
-    folders, sep, name = v.rpartition(os.sep)
-    room = most - len(sep + name) - 1  # the folders' characters beside the "…"
-    if folders and room > 0:
-        head = room // 3
-        return folders[:head] + "…" + folders[len(folders) - (room - head):] + sep + name
-    keep = most - len(sep) - (1 if folders else 0) - 1  # the file name's
-    head = keep // 3
-    return ("…" if folders else "") + sep + name[:head] + "…" + name[len(name) - (keep - head):]
 
 
 def _at(root: Path, rel: str | Path) -> Path:
@@ -1456,7 +1431,7 @@ def _given_fix(flag: str) -> Words:
 
 def _given_shown(i: Inputs, given: Path | str) -> str:
     """A file given on the command line, as its messages name it."""
-    return "standard input" if given == "-" else _shown_middle(_home(i, Path(given)), 120)
+    return "standard input" if given == "-" else _shown(_home(i, Path(given)), 120)
 
 
 def _given(i: Inputs, given: Path | str, flag: str, fix: Words | None = None, what: str = "GitHub's answer") -> _Answer:

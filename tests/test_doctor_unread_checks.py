@@ -1,8 +1,8 @@
 """#329: doctor says when it couldn't read the checks that ran on the base
 branch, rather than calling `github.required_checks` fine; its line on checks
-that ran but neither the ruleset nor the profile requires reads plainly; and a
-long path in a "can't read" message keeps its file name. Through `workflow
-doctor --json`, as doctor's existing tests do (#69's files and fake `gh`)."""
+that ran but neither the ruleset nor the profile requires reads plainly.
+Through `workflow doctor --json`, as doctor's existing tests do (#69's files
+and fake `gh`)."""
 
 import json
 
@@ -127,20 +127,13 @@ def test_checks_that_ran_but_neither_list_requires_read_plainly(tmp_path):
     assert "ruleset" in developer["message"] and "ci.required_checks" in developer["message"], developer
 
 
-# Long paths keep their file name
+# A --checks file that can't be read
 
 
-def _long_dir(tmp_path):
-    d = tmp_path / "input" / ("a-folder-with-a-long-name-" * 3) / ("another-long-folder-name-" * 3)
-    d.mkdir(parents=True)
-    return d
-
-
-def test_a_long_checks_path_that_cant_be_read_is_named_by_its_file_name(tmp_path):
-    missing = _long_dir(tmp_path / "missing") / "missing-checks.json"
-    bad = _long_dir(tmp_path / "bad") / "broken-checks.json"
+def test_a_checks_file_that_cant_be_read_is_cant_check_and_named(tmp_path):
+    missing = tmp_path / "missing-checks.json"
+    bad = tmp_path / "broken-checks.json"
     bad.write_text("{not json")
-    assert len(str(missing)) >= 200 and len(str(bad)) >= 200
     calls = [(_project(tmp_path / k, profile=PROTECTED), (*_files(tmp_path / k, [RULESET]), "--checks", str(f)), {})
              for k, f in (("missing", missing), ("bad", bad))]
     missing_ln, bad_ln = (_line(r) for r in _each_at_once(tmp_path, _report, calls))
@@ -148,30 +141,15 @@ def test_a_long_checks_path_that_cant_be_read_is_named_by_its_file_name(tmp_path
     assert "isn't there" in missing_ln["message"], missing_ln
     assert bad_ln["status"] == "cant_check" and "broken-checks.json" in bad_ln["message"], bad_ln
     assert "isn't valid JSON" in bad_ln["message"], bad_ln
-    for ln in (missing_ln, bad_ln):
-        assert "…" in ln["message"] and str(tmp_path) not in ln["message"], ln
 
 
-def test_a_long_file_name_is_kept_whole_and_its_folders_are_cut(tmp_path):
-    name = "checks-from-the-base-branch-of-the-repository-with-a-very-long-descriptive-file-name-indeed-yes.json"
-    longer = "very-" * 30 + "long-checks.json"  # a name alone past the limit: cut alone, in its middle
-    assert len(name) >= 100 and len(longer) > 120
-    calls = [(_project(tmp_path / k, profile=PROTECTED), (*_files(tmp_path / k, [RULESET]), "--checks", str(_long_dir(tmp_path / k) / f)), {})
-             for k, f in (("name", name), ("longer", longer))]
-    whole, cut = (_line(r) for r in _each_at_once(tmp_path, _report, calls))
-    assert whole["status"] == "cant_check" and f"/{name}): it isn't there" in whole["message"] and "…" in whole["message"], whole
-    shown = cut["message"].split("the --checks file (")[1].split("): it isn't there")[0]
-    assert shown.startswith("…/very-very-") and shown.endswith("-long-checks.json") and len(shown) <= 120, shown
-
-
-def test_a_long_json_errors_text_keeps_its_reason_beside_the_file_name(tmp_path):
+def test_a_long_json_errors_text_keeps_its_reason(tmp_path):
     # Python's only long ValueError here: a number past its digit limit. Its
-    # reason is at its start, so the text is cut at its end, never its middle.
-    f = _long_dir(tmp_path) / "long-number-checks.json"
+    # reason is at its start, so the text is cut at its end.
+    f = tmp_path / "long-number-checks.json"
     f.write_text("[" + "9" * 5000 + "]")
-    assert len(str(f)) >= 200
     ln = _line(_report(tmp_path, _project(tmp_path, profile=PROTECTED), *_files(tmp_path, [RULESET]), "--checks", str(f)))
-    assert ln["status"] == "cant_check" and "long-number-checks.json" in ln["message"], ln
+    assert ln["status"] == "cant_check", ln
     assert "it can't be read (ValueError: Exceeds the limit (4300 digits) for integer string" in ln["message"], ln
 
 
@@ -196,4 +174,4 @@ def test_the_architecture_rule_claims_only_the_required_checks_line():
 
 def test_the_changelog_has_a_note_under_unreleased():
     note = entry("#329")
-    assert "couldn't be read" in note and "--checks" in note and "file name" in note, note
+    assert "couldn't be read" in note and "--checks" in note, note
