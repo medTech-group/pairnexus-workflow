@@ -1673,14 +1673,16 @@ def _substance(rep: protection_mod.Report) -> tuple:
 
 def _waits(i: Inputs, id_: str, what: Words, answer: _Answer | None, group: str = "GitHub") -> Line:
     """A line that can't be checked: GitHub's answer (or what else it reads)
-    couldn't be read, or (`answer` None) the profile couldn't."""
+    couldn't be read, or (`answer` None) the profile couldn't. The reason is
+    shown as it is, never matched again as text (`_relative`): `gh`'s text is
+    already (`_scrubbed`), and a given file is named by `_given_shown` (#1062)."""
     if answer is None:
         why = Words("the kit's profile can't be read", "the profile doesn't read (project.repo, project.base_branch)") if i.profile_error else Words(
             "the kit isn't set up here yet (it has no profile)", "no profile (project.repo, project.base_branch)")
         fix = PROFILE_FIRST if i.profile_error else SET_UP_FIRST
     else:
         why, fix = answer.why, answer.fix
-    return Line(group, id_, "cant_check", Words(f"Can't check {what.new}: {_relative(i, why.new)}.", f"{what.developer} unchecked: {_relative(i, why.developer)}."), fix)
+    return Line(group, id_, "cant_check", Words(f"Can't check {what.new}: {why.new}.", f"{what.developer} unchecked: {why.developer}."), fix)
 
 
 def _report(i: Inputs, id_: str, what: Words) -> tuple[protection_mod.Report | None, Line | None]:
@@ -2101,8 +2103,8 @@ def _unread_ran(i: Inputs, line: Line, unread: _Answer, base: str) -> Line:
     read, and why, so none is offered; its fix, then how to read them (#329)."""
     fix = Words(line.fix.new + " " + unread.fix.new, line.fix.developer + " " + unread.fix.developer) if unread.fix else line.fix
     return Line(line.group, line.id, line.status, Words(
-        line.message.new + f" The checks that ran on `{base}` couldn't be read, so none can be offered to require: {_relative(i, unread.why.new)}.",
-        line.message.developer + f" Checks that ran on `{base}` unread: {_relative(i, unread.why.developer)}.",
+        line.message.new + f" The checks that ran on `{base}` couldn't be read, so none can be offered to require: {unread.why.new}.",
+        line.message.developer + f" Checks that ran on `{base}` unread: {unread.why.developer}.",
     ), fix, offer=line.offer)
 
 
@@ -2241,8 +2243,8 @@ def check_required_checks(i: Inputs) -> list[Line]:
     elif offered.why:
         # Never fine on checks it couldn't see (#329).
         line = Line(g, id_, "cant_check", Words(
-            f"GitHub requires the checks the kit's profile lists ({names}), but the checks that ran on `{base}` couldn't be read, so doctor can't tell whether others run there that aren't required: {_relative(i, offered.why.new)}.",
-            f"Every ci.required_checks name is required on `{base}` ({names}); the checks that ran there unread: {_relative(i, offered.why.developer)}.",
+            f"GitHub requires the checks the kit's profile lists ({names}), but the checks that ran on `{base}` couldn't be read, so doctor can't tell whether others run there that aren't required: {offered.why.new}.",
+            f"Every ci.required_checks name is required on `{base}` ({names}); the checks that ran there unread: {offered.why.developer}.",
         ), offered.fix)
     else:
         line = Line(g, id_, "fine", Words(
@@ -2282,8 +2284,8 @@ def _profile_checks(i: Inputs, rep: protection_mod.Report) -> list[Line]:
         ))]
     if prs.why:
         return [Line(g, id_, "cant_check", Words(
-            f"GitHub requires {'a check' if one else 'checks'} the kit's profile doesn't list ({names}), and whether a pull request is adding {them} to the profile can't be checked: {_relative(i, prs.why.new)}.",
-            f"Required on `{base}` but not in ci.required_checks: {names}; open pull requests unchecked: {_relative(i, prs.why.developer)}.",
+            f"GitHub requires {'a check' if one else 'checks'} the kit's profile doesn't list ({names}), and whether a pull request is adding {them} to the profile can't be checked: {prs.why.new}.",
+            f"Required on `{base}` but not in ci.required_checks: {names}; open pull requests unchecked: {prs.why.developer}.",
         ), prs.fix)]
     if marked:
         refs, many = _listing(_refs(marked)), len(marked) > 1
@@ -3586,9 +3588,9 @@ def check_environments(i: Inputs) -> list[Line]:
         ), offer="set_up_unattended_runs")]
     return [Line(g, id_, "note", Words(
         f"Unattended runs don't look set up yet. Neither of their two cloud environments is ready: {new}. "
-        f"If you've already made a run, this is a gap; whether one has been made couldn't be read ({_relative(i, runs.why.new)}).",
+        f"If you've already made a run, this is a gap; whether one has been made couldn't be read ({runs.why.new}).",
         f"Neither environment is listed and active: {dev}. A gap if a run has been made, which couldn't be read "
-        f"({RUN_LABEL} issues: {_relative(i, runs.why.developer)}).",
+        f"({RUN_LABEL} issues: {runs.why.developer}).",
     ), Words(
         f"If you've never made a run, nothing to do until you want one: then ask Claude to \"{SET_UP_RUNS}\".{retype.new} To check for a run: {runs.fix.new}",
         f"No run made: upgrade-setup's \"{SET_UP_RUNS}\" when wanted.{retype.developer} To tell: {runs.fix.developer}",

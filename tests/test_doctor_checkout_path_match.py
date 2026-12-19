@@ -18,7 +18,8 @@ from test_doctor import RULESET, _bin, _each_at_once, _lines, _report, gh_routes
 from test_doctor_checkout_paths import _checks, _layout, _rulesets, _shown_both
 from test_doctor_github import _files
 
-SIBLINGS = ("proj2", "proj-old", "proj+x", "proj x", "proj.", "proj (1)", "proj~", "proj..x")
+SIBLINGS = ("proj2", "proj-old", "proj+x", "proj x", "proj.", "proj (1)", "proj~", "proj..x",
+            "proj, v2", "proj. x", "proj- x", "proj; old", "proj! x", "proj) x")
 DEVELOPER = {"WORKFLOW_EXPERIENCE": "developer"}
 
 
@@ -62,21 +63,47 @@ def _helpers(tmp_path, root, home):
     return _inputs(root, environ={**_env(), "HOME": str(home)})
 
 
-def test_a_given_path_around_or_beside_a_short_checkout_is_named_whole(tmp_path):
+AROUND_OR_BESIDE = (
+    "/w/mirror/w/proj/c.json", "/w/proj-old/c.json", "/w/proj x/c.json", "/w/proj./c.json", "/w/proj+x/c.json",
+    "/w/proj, x/c.json", "/w/proj. x/c.json", "/w/proj- x/c.json", "/w/proj; x/c.json", "/w/proj) x/c.json", "/w/proj- x",
+    # a folder whose name ends in a space, `(`, `"` or `<` just before the checkout's path
+    "/w/x /w/proj/c.json", "/w/x(/w/proj/c.json", '/w/x"/w/proj/c.json', "/w/x</w/proj/c.json",
+)
+
+
+@pytest.mark.parametrize("given", AROUND_OR_BESIDE)
+def test_a_given_path_around_or_beside_a_short_checkout_is_named_whole(tmp_path, given):
     # pytest's tmp_path makes a mirror path too long to show uncut through
     # `doctor --json`, so with a short checkout path the helpers are called as
-    # doctor calls them: the file named (`_given_shown`), then the line it is
-    # in (`_relative`, as `_waits` does).
+    # doctor calls them: the file named (`_given_shown`, in `_given`), then
+    # the line it is in (`_waits`), which never matches the name again as text.
     from workflow import doctor
 
     i = _helpers(tmp_path, Path("/w/proj"), tmp_path / "home")
-    for given in ("/w/mirror/w/proj/c.json", "/w/proj-old/c.json", "/w/proj x/c.json", "/w/proj./c.json", "/w/proj+x/c.json"):
-        shown = doctor._given_shown(i, given)
-        assert shown == given, (given, shown)
-        line = f"the --checks file ({shown}): it isn't there"
-        assert doctor._relative(i, line) == line, line
+    assert doctor._given_shown(i, given) == given
+    line = doctor._waits(i, "github.ruleset", doctor.Words("it", "it"), doctor._given(i, given, "--checks"))
+    assert f"the --checks file ({given}): it isn't there." in line.message.new, line.message
+    assert f"--checks {given}: it isn't there." in line.message.developer, line.message
+
+
+def test_a_given_path_in_a_short_checkout_is_named_relative_to_it(tmp_path):
+    from workflow import doctor
+
+    i = _helpers(tmp_path, Path("/w/proj"), tmp_path / "home")
     assert doctor._given_shown(i, "/w/proj/c.json") == "c.json"
     assert doctor._given_shown(i, "/w/proj") == "."
+    line = doctor._waits(i, "github.ruleset", doctor.Words("it", "it"), doctor._given(i, "/w/proj/c.json", "--checks"))
+    assert "the --checks file (c.json): it isn't there." in line.message.new, line.message
+
+
+def test_a_runs_file_in_a_sibling_folder_is_named_whole(tmp_path):
+    from test_doctor import _project
+    from test_doctor_cloud import DEV, _environments_line, _envs, _no_gh
+
+    root = _project(tmp_path)
+    given = root.parent / "proj- x" / "runs.json"
+    ln = _environments_line(tmp_path, root, "--runs", str(given), envs=_envs("Default"), path=_no_gh(tmp_path), env=DEV)
+    assert f"--runs {given}: it isn't there" in ln["message"], ln
 
 
 # Free text: the checkout's path only at a path's start and end
