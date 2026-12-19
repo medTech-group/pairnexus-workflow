@@ -8,6 +8,7 @@ relative to it. Through `workflow doctor --json`, as doctor's existing tests
 do (#69's files and fake `gh`)."""
 
 from changelog_notes import entry
+from kit_text import _read
 from test_doctor import RULESET, _each_at_once, _project, _report
 from test_doctor_github import _files
 from test_doctor_require_checks import PROTECTED, _github
@@ -127,3 +128,12 @@ def test_a_relative_path_in_a_checkout_reached_through_a_symlink_is_named_relati
 def test_the_changelog_has_a_note_under_unreleased():
     note = entry("#1060")
     assert "HOME" in note and "relative" in note, note
+
+
+def test_the_architecture_page_lists_the_folder_as_given_and_real_and_the_path_comparison():
+    # The two helpers `_home` and `_in_checkout` share (Reuse, not copies).
+    lines = _read("docs/architecture/scripts--workflow.md").splitlines()
+    for name in ("_given_and_real", "_after"):
+        helper, = [ln for ln in lines if ln.startswith(f"- `{name}`")]
+        assert "`doctor.py`" in helper and "`_home`" in helper and "`_in_checkout`" in helper, helper
+        assert "#1060" in helper, helper
