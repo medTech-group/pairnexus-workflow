@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
-from changelog_notes import entry
+from changelog_notes import entry, updating
 from conftest import run_vendor, stub_git
 from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
 
@@ -366,14 +366,32 @@ def test_the_updating_lines_say_the_update_replaces_a_command_a_kit_version_wrot
     guard is kept and reported, except one whose command is one a kit version
     wrote, under a hook name `_command_hash` takes out, which the update
     replaces (`_is_kit_hook`, `merge_hooks`), so verify no longer fails on it."""
-    (updating,) = [l for l in entry(ticket).splitlines() if l.startswith("- **For projects updating:**")]
-    assert "is one a kit version wrote (under any hook name of ASCII letters, digits, `.`, `_` or `-`)" in updating
-    assert f"`{_CUT_DOWN}`" in updating
-    assert "the update replaces that one, and verify no longer fails on it" in updating
+    line = updating(ticket)
+    assert "is one a kit version wrote (under any hook name of ASCII letters, digits, `.`, `_` or `-`)" in line
+    assert f"`{_CUT_DOWN}`" in line
+    assert "the update replaces that one, and verify no longer fails on it" in line
     # What the lines say still holds: the example is a command a kit version
     # wrote, and the hook names they give are the ones it takes out.
     assert vendor._is_kit_hook({"command": _CUT_DOWN})
     assert vendor._HOOK_NAME.pattern.endswith("[A-Za-z0-9_.-]+")
+
+
+def test_the_updating_lines_come_from_the_shared_helper():
+    """A note's one "For projects updating" line is read by `updating` in
+    `changelog_notes.py`, listed on its architecture page, never picked out
+    here by hand (the architecture's "Reuse, not copies", #1085)."""
+    import inspect
+
+    import changelog_notes
+
+    notes = "**A note** (#7).\n- **For projects updating:** do this.\n- Other.\n\n**Next** (#8).\n- Other.\n\n**Last** (#9).\n"
+    assert changelog_notes.updating("#7", notes) == "- **For projects updating:** do this."
+    with pytest.raises(ValueError):
+        changelog_notes.updating("#8", notes)
+    source = inspect.getsource(test_the_updating_lines_say_the_update_replaces_a_command_a_kit_version_wrote)
+    assert "updating(ticket)" in source and "splitlines()" not in source, source
+    page = (Path(__file__).resolve().parent.parent / "docs/architecture/tests.md").read_text(encoding="utf-8")
+    assert "- `updating`: in `changelog_notes.py`" in page
 
 
 def test_update_keeps_a_project_hook_whose_command_calls_the_kits_cli(mattpocock, kit, proj):

@@ -12,6 +12,7 @@ A small page: only the lines changes have written so far. The rest of the folder
 
 - `since_0110`: in `changelog_notes.py`, the changelog's notes from `## Unreleased` down to `## 0.1.10`, so a test finds a ticket's note before and after a release moves it under its version.
 - `entry`: in `changelog_notes.py`, one ticket's note in those notes: from the heading ending `(#<ticket>).` down to the next note's heading. Status's and doctor's Ctrl-C tests read their notes with it (#717).
+- `updating`: in `changelog_notes.py`, the one "For projects updating" line of a ticket's note, as `entry` reads the note, refusing a note with none or more than one, as `test_vendor_kit_hooks.py` reads #333's and #1056's lines (#1085).
 - `released`: in `changelog_notes.py`, the latest released version: the heading after `## Unreleased`, without a leading `v`, for a test that checks `VERSION` wasn't bumped (#736).
 - `released_log`: in `changelog_notes.py`, the changelog as a release leaves it: a version's heading straight under `## Unreleased`, every note under it and `## Unreleased` empty, so a test checks a ticket's note is still found after a release (#1030).
 - `past_the_profile`: in `profile_patches.py`, patches `issues.CC` and `profile.REPO` so `profile.parse` takes any `project.repo` with exactly one `/`, as before #327: a control character, a backtick, U+202E, an empty owner or name. Its one-`/` check still refuses `acme`, `acme/de/mo` and `""`. A test that checks what a later step does with an awkward repo uses it rather than patching either itself (#1045).
