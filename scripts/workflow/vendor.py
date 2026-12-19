@@ -789,7 +789,10 @@ def _guard_ok(hooks: dict) -> bool:
     writes: its entry's matcher and every field of the hook, its `timeout` and
     `onFailure` among them (#333). The guard blocking on a timeout is a safety
     rule ("The guard never fails open"), so a weaker entry fails, not only a
-    missing one. The project's own hooks beside it in its entry are left out."""
+    missing one. Every PreToolUse hook `_is_kit_hook` matches is taken for the
+    guard, a project's own hook whose command names the kit's CLI too, so a
+    guard replaced by one fails (`vendor update` removes it); the project's
+    other hooks beside it in its entry are left out."""
     want_entry = KIT_HOOKS["PreToolUse"][0]
     want = want_entry["hooks"][0]
     entries = hooks.get("PreToolUse")
