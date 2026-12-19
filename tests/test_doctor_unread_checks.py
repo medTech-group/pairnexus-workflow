@@ -152,6 +152,18 @@ def test_a_long_checks_path_that_cant_be_read_is_named_by_its_file_name(tmp_path
         assert "…" in ln["message"] and str(tmp_path) not in ln["message"], ln
 
 
+def test_a_long_file_name_is_kept_whole_and_its_folders_are_cut(tmp_path):
+    name = "checks-from-the-base-branch-of-the-repository-with-a-very-long-descriptive-file-name-indeed-yes.json"
+    longer = "very-" * 30 + "long-checks.json"  # a name alone past the limit: cut alone, in its middle
+    assert len(name) >= 100 and len(longer) > 120
+    calls = [(_project(tmp_path / k, profile=PROTECTED), (*_files(tmp_path / k, [RULESET]), "--checks", str(_long_dir(tmp_path / k) / f)), {})
+             for k, f in (("name", name), ("longer", longer))]
+    whole, cut = (_line(r) for r in _each_at_once(tmp_path, _report, calls))
+    assert whole["status"] == "cant_check" and f"/{name}): it isn't there" in whole["message"] and "…" in whole["message"], whole
+    shown = cut["message"].split("the --checks file (")[1].split("): it isn't there")[0]
+    assert shown.startswith("…/very-very-") and shown.endswith("-long-checks.json") and len(shown) <= 120, shown
+
+
 def test_a_long_json_errors_text_keeps_its_reason_beside_the_file_name(tmp_path):
     # Python's only long ValueError here: a number past its digit limit. Its
     # reason is at its start, so the text is cut at its end, never its middle.

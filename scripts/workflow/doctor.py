@@ -282,14 +282,22 @@ def _shown(value: str, most: int = 40) -> str:
 
 def _shown_middle(value: str, most: int = 120) -> str:
     """A path as `_shown` gives it, cut in the middle rather than at its end
-    when it is too long, so its file name still shows (#329): a third of
-    `most` from its start, the rest from its end. An error's text keeps
-    `_shown`, since its reason is at its start."""
+    when it is too long, so its file name still shows (#329): its file name
+    is kept whole and its folders cut, a third of what shows of them from
+    their start, the rest from their end. A file name longer than that allows
+    is cut alone, the same way. An error's text keeps `_shown`, since its
+    reason is at its start."""
     v = _one_line(value)
     if len(v) <= most:
         return v
-    head = most // 3
-    return v[:head] + "…" + v[len(v) - (most - head):]
+    folders, sep, name = v.rpartition(os.sep)
+    room = most - len(sep + name) - 1  # the folders' characters beside the "…"
+    if folders and room > 0:
+        head = room // 3
+        return folders[:head] + "…" + folders[len(folders) - (room - head):] + sep + name
+    keep = most - len(sep) - (1 if folders else 0) - 1  # the file name's
+    head = keep // 3
+    return ("…" if folders else "") + sep + name[:head] + "…" + name[len(name) - (keep - head):]
 
 
 def _at(root: Path, rel: str | Path) -> Path:
