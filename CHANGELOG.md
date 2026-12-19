@@ -6,6 +6,10 @@
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_strings_at.py`.
 
+**With no standard output, every `workflow` command ends without a traceback** (#1066). Split out of #328's pull request #1048. With descriptor 1 closed at start (`workflow pr-template >&-`, so Python has no standard output at all), `workflow pr-template`, `workflow review-record`, `workflow render` and `workflow hand-off` ended in a traceback, since they write to standard output directly rather than through `print`. `workflow`'s `main` now gives a command with no standard output one that takes what it writes and drops it, so every command ends with its usual exit code, what it would have printed going nowhere and its refusals still on standard error; `render --out` still writes its file.
+
+- **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_no_standard_output.py`.
+
 **The CLI never ends in a traceback because of where its output goes** (#328, with #838). Every command's standard output now goes through one path in `workflow`'s `main`: into a pipe with a reader that closes before the output is all written (`workflow ready … | head -1` on a long list), the command ends quietly with exit 141, as a shell reports a command a closed pipe stopped; and a write that fails otherwise (a full disk) is one line on standard error, `workflow: couldn't write the output: <why>`, exit 1. This covers `workflow doctor`, `workflow ready`'s line-by-line text (#838) and every other command. How a character the output's encoding can't take is written is unchanged (#1067).
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_cli_output_errors.py`.

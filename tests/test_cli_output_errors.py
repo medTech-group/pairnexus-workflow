@@ -111,7 +111,8 @@ def test_ready_into_a_closed_pipe_as_a_subprocess(tmp_path):
 
 def test_no_standard_output_is_left_alone(monkeypatch, capsys, tmp_path):
     """No worse than before #328: a descriptor 1 closed at start leaves `sys.stdout` None, `print` writes nothing,
-    and `main` neither wraps it nor flushes it. Every command with no standard output is #1066's."""
+    and `main` never wraps None itself, leaving `sys.stdout` None after. Every command with no standard output,
+    which `main` gives `_Nowhere`, is in `tests/test_no_standard_output.py` (#1066)."""
     _env(monkeypatch, tmp_path)
     monkeypatch.setattr(sys, "stdout", None)
     assert cli.main(["version", "--repo"]) == 0
