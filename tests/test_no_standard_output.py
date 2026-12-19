@@ -182,3 +182,10 @@ def test_the_changelog_notes_it_and_version_is_not_bumped():
     assert "`VERSION` is unchanged" in note
     assert "tests/test_no_standard_output.py" in note
     assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
+
+
+def test_the_changelog_note_quotes_no_error_pr_template_did_not_give():
+    """Before #1066, `pr-template` ended on `'flush'`, the other three on `'write'`: the note never
+    says all four ended on `'write'`."""
+    note = entry("#1066")
+    assert "no attribute 'write'" not in note or "'flush'" in note
