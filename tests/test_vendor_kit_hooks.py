@@ -258,6 +258,12 @@ def test_install_md_says_a_hand_edited_guard_is_reported():
     assert "a hand-edited guard, a second one beside the kit's or a hook of the project's own" in line
     assert "`vendor verify` fails on any that isn't the kit's guard as the kit writes it, and `vendor update` keeps it" in line
     assert "Remove any other by hand, or move it to another event" in line
+    # A kit hook edited by hand is kept only when no kit version wrote its
+    # command: the guard cut down is replaced, `hook gärd` is kept.
+    assert "and so is a kit hook edited by hand into a command no kit version wrote (`hook gärd` among them), which then runs beside the kit's" in line
+    assert "other than in its hook's name" not in line
+    assert not vendor._is_kit_hook({"command": vendor.hook_command("guard").replace(" hook guard", " hook gärd")})
+    assert vendor._is_kit_hook({"command": _CUT_DOWN})
     assert f"unless its command is {KIT_WROTE}, such as `{_CUT_DOWN}`: {REPLACED}" in line
 
 
