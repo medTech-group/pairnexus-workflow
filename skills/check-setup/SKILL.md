@@ -68,7 +68,7 @@ Gather:
 
   Each read is one page, never `--paginate`. Without `gh api` here, leave `--org`, `--commits` and `--ci` out: doctor reads them with `gh` itself where it can. Doctor counts the 7 days to now; `--now <time>` (as `2026-10-25T12:00:00Z`) is only for another end.
 
-Use `gh api` where it works in this session; else the GitHub MCP tools, where one returns GitHub's own JSON for it. Doctor reads GitHub's JSON as it is, so a file you can't fill with GitHub's own answer (no tool here gives it, or the fetch failed twice) is not written: leave its flag out. Doctor then reads it with `gh` itself where it can, else says that line can't be checked, with how to check it (the runs are the exception: see "When something goes wrong"). Never write a file you made up or pieced together from summaries. A failed `gh api` saves GitHub's error body (`{"message": "Not Found", …}`) into the file: fetch it again once, and leave the flag out if it fails again.
+Use `gh api` where it works in this session; else the GitHub MCP tools, where one returns GitHub's own JSON for it. Doctor reads GitHub's JSON as it is, so a file you can't fill with GitHub's own answer (no tool here gives it, or the fetch failed twice) is not written: leave its flag out. Doctor then reads it with `gh` itself where it can, else says that line can't be checked, with how to check it (the runs and the checks are the exceptions: see below and "When something goes wrong"). Never write a file you made up or pieced together from summaries. A failed `gh api` saves GitHub's error body (`{"message": "Not Found", …}`) into the file: fetch it again once, and leave the flag out if it fails again.
 
 Then run doctor once, with every file you have:
 

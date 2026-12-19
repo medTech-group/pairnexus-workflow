@@ -453,6 +453,17 @@ def test_checks_that_couldnt_be_read_are_doctors_own_line_to_say_where_it_reads_
             "Show it as it is. Elsewhere it reads none for that line, and no line says so: say nothing about it.") in cloud
 
 
+def test_a_file_left_out_names_the_checks_beside_the_runs_as_exceptions_to_a_cant_check_line():
+    # #1061: a checks file left out isn't always a line that can't be checked: doctor reads
+    # the checks only on a protected base branch outside solo mode, so the promise of a
+    # `cant_check` line for any file left out names them as an exception beside the runs.
+    cloud = _section(_text(), "In a cloud session", "###")
+    para = _skill_command(r"^Use `gh api` where it works in this session;.*$")
+    assert "(the runs are the exception: see \"When something goes wrong\")" not in para
+    assert "else says that line can't be checked, with how to check it (the runs and the checks are the exceptions: see below and \"When something goes wrong\")" in para
+    assert para in cloud
+
+
 def test_doctor_names_checks_it_couldnt_read_only_where_the_skill_says(tmp_path):
     # What the skill's words rest on, through the CLI (#329): an unusable --checks file is named,
     # and the line `cant_check`, only on a protected base branch outside solo mode. In solo mode
