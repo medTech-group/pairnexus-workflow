@@ -822,8 +822,10 @@ def page_texts(c: dict, plan: list[tuple[int, str | None]] | None = None, estima
     out = [(f"the charter's `{path}`", text) for path, text in _strings_at(c, "")]
     out += [(f"the `--tickets` area for #{n}", area) for n, area in plan or [] if area]
     if isinstance(estimate, dict):
-        out += [(f"the `--estimate`'s `{path}`", text) for path, text in _strings_at(
-            {k: estimate[k] for k in ("line", "basis", "warnings") if k in estimate}, "")]
+        # As `_estimate_lines` reads it: the line, the basis and only the warnings that are text.
+        warnings = estimate.get("warnings") if isinstance(estimate.get("warnings"), list) else []
+        out += [(f"the `--estimate`'s `{k}`", estimate[k]) for k in ("line", "basis") if isinstance(estimate.get(k), str)]
+        out += [(f"the `--estimate`'s `warnings[{i}]`", w) for i, w in enumerate(warnings) if isinstance(w, str)]
     return out
 
 

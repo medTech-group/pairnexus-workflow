@@ -184,3 +184,24 @@ def test_the_splice_alone_names_the_places_a_marker_can_come_from():
     msg = str(e.value)
     assert "the charter's text, a `--tickets` area or the `--estimate`" in msg, msg
     assert all(m in msg for m in MARKS), msg
+
+
+def test_estimate_warnings_nested_deep_splice_as_on_the_base(project, capsys):
+    # The page shows only the warnings that are text, so a list nested deep inside `warnings`
+    # (here around a marker the page never shows) is never read, and the splice writes the body.
+    depth = next(d for d in (5000, 3000, 2000, 1500, 1200, 1000, 900, 800, 700, 600) if _parses(d))
+    deep = "[" * depth + f'"{END}"' + "]" * depth
+    est = json.dumps(_estimate(warnings=["one ticket has no area", "DEEP"])).replace('"DEEP"', deep)
+    (project / "estimate.json").write_text(est)
+    assert _splice(project) == 0, capsys.readouterr().err
+    out = (project / "out.md").read_text()
+    assert "one ticket has no area" in out
+    assert charter.section_problem(out) is None and state.get(out) == _state()
+
+
+def _parses(depth):
+    try:
+        json.loads("[" * depth + "]" * depth)
+    except RecursionError:
+        return False
+    return True
