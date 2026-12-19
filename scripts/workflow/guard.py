@@ -8198,9 +8198,11 @@ def _may_recurse(
     if p.recurse is not None and not _push_recurses(p, cfg):
         return False, "", ""  # its own option turns it off
     env = _push_env(segs, seg, _PUSH_ENV)
-    changed, sets, tracked, moved = _reads_changed(segs, seg, root, d, glob, cfg)
+    changed, sets, tracked, moved, redirect = _reads_changed(segs, seg, root, d, glob, cfg)
     if env:
         return True, f"the command sets `{env}`, which may change what git reads", "none"
+    if redirect:
+        return True, f"its redirect to `{_brief(redirect)}` may change what git reads", "none"
     if changed:
         return True, f"another part of the command, `{changed}`, may change what git reads", "none"
     own = _push_recurses(p, cfg) or (p.recurse is None and (any(_RECURSE_KEYS.match(k) for k in cs) or bool(_push_env_config(segs, seg, _RECURSE_KEYS))))
@@ -8241,7 +8243,7 @@ def _push_memo(key: tuple, read):
     return _PUSH_MEMO[key]
 
 
-def _reads_changed(segs: list[Seg], seg: Seg, root: Path, d: str, glob: list[str], cfg: dict[str, list[str]]) -> tuple[str, str, str, str]:
+def _reads_changed(segs: list[Seg], seg: Seg, root: Path, d: str, glob: list[str], cfg: dict[str, list[str]]) -> tuple[str, str, str, str, str]:
     """What else in the command may change what git reads to push the
     submodules of the repository at `d` (the guard, #420), each the first
     such part, by `_part_label`, else "": (one that may change it), (a `git
@@ -8250,10 +8252,12 @@ def _reads_changed(segs: list[Seg], seg: Seg, root: Path, d: str, glob: list[str
     `set-head`, another push), (one that may move others). A program it
     can't read into (`npm test`), a read and a write elsewhere count as
     none. Each part is read once for the command (`_parts_read`), however
-    many pushes it holds."""
+    many pushes it holds. Last, the guard's own reading of the push's
+    redirects, else ""."""
     firsts = _push_memo(("parts read", id(segs), d, tuple(glob)), lambda: _parts_read(segs, root, d, glob, cfg))
     got = [next((label for s, label in kind if s is not seg), "") for kind in firsts]
-    return got[0], got[1], got[2], got[3]
+    own = next((r for r in seg.redirects if r != "/dev/null" and _writes_git_file(seg, r, False, False, d, glob)), "")  # the guard
+    return got[0], got[1], got[2], got[3], own
 
 
 def _parts_read(segs: list[Seg], root: Path, d: str, glob: list[str], cfg: dict[str, list[str]]) -> list[list[tuple[Seg, str]]]:
@@ -8319,15 +8323,20 @@ def _part_reads(s: Seg, root: Path, d: str, glob: list[str], cfg: dict[str, list
     if t.unknown:
         return label, sets, tracked, moved
     walk = posixpath.basename(s.words[0]) not in _RM_LIKE | _TOUCH_LIKE  # the guard
-    for tgt, tree in named:
-        places = _push_memo(("git files", d, tuple(glob)), lambda: _git_files(d, glob))
-        full = _expand_known(tgt)
-        cands = [] if _brace_overflow(full) or "$" in full or "`" in full else _candidates(full, s.cwd)
-        paths = [_abspath(c, s.cwd) for c in cands if c.strip()]
-        if places is None or not paths or any(a is None or _place_hit(a, places, tree) or _more_links(a, tree and walk) for a in paths):
-            changed = label
-            break
+    if any(_writes_git_file(s, tgt, tree, walk, d, glob) for tgt, tree in named):
+        changed = label
     return changed, sets, tracked, moved
+
+
+def _writes_git_file(s: Seg, tgt: str, tree: bool, walk: bool, d: str, glob: list[str]) -> bool:
+    """Whether a part's write `tgt` may change a file git reads for the
+    repository at `d` (`_git_files`, `_place_hit`, `_more_links`), or one
+    the guard can't place (the guard, #420)."""
+    places = _push_memo(("git files", d, tuple(glob)), lambda: _git_files(d, glob))
+    full = _expand_known(tgt)
+    cands = [] if _brace_overflow(full) or "$" in full or "`" in full else _candidates(full, s.cwd)
+    paths = [_abspath(c, s.cwd) for c in cands if c.strip()]
+    return places is None or not paths or any(a is None or _place_hit(a, places, tree) or _more_links(a, tree and walk) for a in paths)
 
 
 _CP_LINKS = re.compile(r"--l[\w-]*|--sy[\w-]*|-[a-zA-Z]*[ls][a-zA-Z]*")  # the guard (#420)

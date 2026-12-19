@@ -1036,6 +1036,21 @@ def test_the_guard_pass_2_c_too(subs, monkeypatch, capsys):
     assert hook(monkeypatch, capsys, subs, command, "conductor")[0] == "deny"
 
 
+@pytest.mark.parametrize("after", [" 2>rr/old", " >rr/old", " 2>>rr/old"])
+def test_the_guard_pass_2_d(tmp_path, monkeypatch, capsys, after):
+    """The guard (pass 2)."""
+    root = _round_2_b(tmp_path)
+    (root / "rr").symlink_to(".git/refs/remotes/origin")
+    command = "git push --recurse-submodules=on-demand origin feature" + after
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    d, why = hook(monkeypatch, capsys, root, command, "conductor")
+    assert d == "deny" and MINE in why, (command, d, why)
+    for c in (_off(command), "git push --recurse-submodules=on-demand origin feature 2>push.log", "git push --recurse-submodules=on-demand origin feature 2>&1 | tail -n 3"):
+        for role in (None, "conductor"):
+            assert hook(monkeypatch, capsys, root, c, role) == ("allow", ""), (c, role)
+
+
 @pytest.mark.parametrize("before", [REC + "docs/guide.md; ", "cp -l docs/guide.md docs/linked.md && ", "cp -s guide.md docs/sym.md && "])
 def test_the_guard_pass_1_b_too(subs, monkeypatch, capsys, before):
     """The guard (pass 1)."""
