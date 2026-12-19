@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**The guard and `charter splice` read a JSON value's texts through one walk** (#1063). `issues.strings_at` is now the kit's one walk of a JSON value's texts, giving each with its path (`amendments[0].change`), and both `guard._strings` and `charter.page_texts` read through it. `charter._strings_at` is gone. The walk keeps its own stack rather than calling itself, and builds no paths for the guard. That changes one thing the guard decides. A tool input nested deeper than about 990 levels used to make the guard fail, so it was refused in ticket and conductor sessions and left to the can't-decide fallback in attended ones, which leaves anything but a push or a merge undecided. Now it is checked like any other input: refused or asked about when it holds sensitive text, allowed when clean. An input too deep for Python's JSON reader is handled as before: refused in ticket and conductor sessions, and left to the can't-decide fallback in attended ones. `charter splice` is unchanged, since `validate` refuses a charter that deep before the walk reads it.
+
+- **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_strings_at.py`.
+
 **With no standard output, every `workflow` command ends without a traceback** (#1066). Split out of #328's pull request #1048. With descriptor 1 closed at start (`workflow pr-template >&-`, so Python has no standard output at all), `workflow pr-template`, `workflow review-record`, `workflow render` and `workflow hand-off` ended in a traceback, since they write to standard output directly rather than through `print`. `workflow`'s `main` now gives a command with no standard output one that takes what it writes and drops it, so every command ends with its usual exit code, what it would have printed going nowhere and its refusals still on standard error; `render --out` still writes its file.
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_no_standard_output.py`.
