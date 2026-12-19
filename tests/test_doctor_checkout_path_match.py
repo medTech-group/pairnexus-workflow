@@ -221,6 +221,12 @@ def test_free_text_keeps_a_path_beside_or_around_the_checkouts_whole(tmp_path, t
     ("open /w/proj/: is a directory", "open .: is a directory"),
     ('open "/w/proj/": is a directory', 'open ".": is a directory'),
     ("open /w/proj/", "open ."),
+    ("open /w/proj/, then", "open ., then"),
+    # a `.` or `..` after the separator is a name, never punctuation
+    ("open /w/proj/..: denied", "open ..: denied"),
+    ("open /w/proj/.: is a directory", "open .: is a directory"),
+    ("open /w/proj/..", "open .."),
+    ("open (/w/proj/.)", "open (.)"),
     ("open /w/proj//h.yml: denied", "open h.yml: denied"),
     ("open /w/proj/.github/h.yml: denied", "open .github/h.yml: denied"),
     # a path after `=`, `:` or `,`, and a bracket or quote closing one opened just before it

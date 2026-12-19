@@ -383,8 +383,9 @@ _CLOSES = {"'": "'", '"': '"', "`": "`", "(": ")", "[": "]", "{": "}", "<": ">"}
 # The checkout's path ends here, with no separator after it: at the text's
 # end (after any whitespace or sentence punctuation), or before `: `.
 _ENDS_BARE = re.compile(r"[\s.,;:!?]*\Z|:\s")
-# The checkout's path and a separator end here: no name follows.
-_ENDS_SEP = re.compile(r"[.,;:!?)\]}>'\"`]*(?:\s|\Z)")
+# The checkout's path and a separator end here: no name follows. A `.` after
+# the separator is never punctuation: `.` and `..` are names.
+_ENDS_SEP = re.compile(r"[,;:!?)\]}>'\"`]*(?:\s|\Z)")
 
 
 def _relative(i: Inputs, text: str) -> str:
@@ -392,12 +393,12 @@ def _relative(i: Inputs, text: str) -> str:
     relative to it, the checkout itself as `.`. The checkout's path, as given
     when absolute and through any symlink (`_given_and_real`), is matched in
     free text only at a path's start (`_PATH_START`) and at its end: a
-    separator and a name (the separators left out), else the quote or bracket
-    opened just before it, or `_ENDS_BARE` (with no separator) or `_ENDS_SEP`
-    (after one). So a folder beside it whose name starts with the checkout's
-    (`proj2`, `proj-old`, `proj x`, `proj.`, `proj- x`, `proj, x` beside
-    `proj`) and a longer path holding the checkout's (`/mnt/w/proj/c.json`)
-    keep their paths whole (#1060, #1062)."""
+    separator and a name (the separators left out; `.` and `..` are names),
+    else the quote or bracket opened just before it, or `_ENDS_BARE` (with no
+    separator) or `_ENDS_SEP` (after one). So a folder beside it whose name
+    starts with the checkout's (`proj2`, `proj-old`, `proj x`, `proj.`,
+    `proj- x`, `proj, x` beside `proj`) and a longer path holding the
+    checkout's (`/mnt/w/proj/c.json`) keep their paths whole (#1060, #1062)."""
     sep = re.escape(os.sep)
 
     def cut(m: re.Match) -> str:
