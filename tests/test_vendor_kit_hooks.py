@@ -6,7 +6,7 @@ import json
 import pytest
 from changelog_notes import entry, updating
 from conftest import run_vendor, stub_git
-from kit_text import _read
+from kit_text import _hooks_lines, _read
 from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
 
 from workflow import vendor
@@ -253,7 +253,7 @@ def test_the_changelog_note_leaves_which_hooks_are_the_kits_to_1056():
 
 
 def test_install_md_says_a_hand_edited_guard_is_reported():
-    (line,) = [l for l in _read("docs/install.md").splitlines() if l.startswith("- The hooks:")]
+    line = _hooks_lines()["install.md"]
     assert "every hook whose command names the kit's CLI (`.claude/workflow/bin/workflow.py`) is taken for the guard" in line
     assert "a hand-edited guard, a second one beside the kit's or a hook of the project's own" in line
     assert "`vendor verify` fails on any that isn't the kit's guard as the kit writes it, and `vendor update` keeps it" in line
@@ -363,27 +363,14 @@ KIT_WROTE = "one a kit version wrote (under any hook name of ASCII letters, digi
 REPLACED = "the update replaces that one, and verify no longer fails on it"
 
 
-def _the_hooks_lines() -> dict:
-    """The lines past the changelog's "For projects updating" ones that say
-    the update keeps a `PreToolUse` hook naming the kit's CLI (#1086): each
-    from the kit's own file."""
-    install = _read("docs/install.md").splitlines()
-    page = _read("docs/architecture/scripts--workflow.md").splitlines()
-    return {
-        "install.md": [l for l in install if l.startswith("- The hooks:")],
-        "#1056's note": entry("#1056").split("\n\n")[:1],
-        "architecture": [l for l in page if l.startswith("- `vendor.verify`:")],
-    }
-
-
-@pytest.mark.parametrize("where", ["install.md", "#1056's note", "architecture"])
+@pytest.mark.parametrize("where", ["install.md", "#1056's note", "vendor.verify"])
 def test_each_line_that_says_the_update_keeps_a_hook_gives_the_exception(where):
     """install.md's hooks line, #1056's note's opening paragraph and the
     architecture page's `vendor.verify` line say the update keeps a
     `PreToolUse` hook naming the kit's CLI that isn't the kit's guard, except
     one whose command a kit version wrote, under a hook name `_HOOK_NAME`
     takes out, which it replaces (#1086), in #1085's words."""
-    (line,) = _the_hooks_lines()[where]
+    line = _hooks_lines()[where]
     assert f"unless its command is {KIT_WROTE}, such as `{_CUT_DOWN}`: {REPLACED}" in line
     assert "whatever its hook's name" not in line
     assert vendor._is_kit_hook({"command": _CUT_DOWN})
@@ -447,6 +434,35 @@ def test_the_updating_lines_come_from_the_shared_helper():
     assert "updating(ticket)" in source and "splitlines()" not in source, source
     page = _read("docs/architecture/tests.md")
     assert "- `updating`: in `changelog_notes.py`" in page
+
+
+def test_the_hooks_lines_come_from_the_shared_helper(monkeypatch):
+    """install.md's hooks line, #1056's note's opening paragraph and the
+    architecture page's `vendor.verify` and `vendor._is_kit_hook` lines are
+    read by `_hooks_lines` in `kit_text.py`, listed on its architecture page,
+    never picked out by hand in the hooks tests (the architecture's "Reuse,
+    not copies")."""
+    import inspect
+
+    import kit_text
+    import test_vendor_project_hooks
+
+    lines = kit_text._hooks_lines()
+    assert set(lines) == {"install.md", "#1056's note", "vendor.verify", "vendor._is_kit_hook"}
+    assert lines["install.md"].startswith("- The hooks:")
+    assert lines["#1056's note"] == entry("#1056").split("\n\n")[0]
+    assert lines["vendor.verify"].startswith("- `vendor.verify`:")
+    assert lines["vendor._is_kit_hook"].startswith("- `vendor._is_kit_hook`:")
+    for module in (inspect.getmodule(test_the_hooks_lines_come_from_the_shared_helper), test_vendor_project_hooks):
+        source = inspect.getsource(module)
+        for by_hand in ("if l.startswith(" + '"- The hooks:")', 'split("\\n\\n")[:1]', "def " + "_the_hooks_lines"):
+            assert by_hand not in source, (module.__name__, by_hand)
+    # A file with two such lines is refused, as the hand-picked `(line,) =` was.
+    read = kit_text._read
+    monkeypatch.setattr(kit_text, "_read", lambda rel: read(rel) + ("\n- The hooks: again." if rel == "docs/install.md" else ""))
+    with pytest.raises(AssertionError):
+        kit_text._hooks_lines()
+    assert "- `_hooks_lines`: in `kit_text.py`" in _read("docs/architecture/tests.md")
 
 
 def test_update_keeps_a_project_hook_whose_command_calls_the_kits_cli(mattpocock, kit, proj):

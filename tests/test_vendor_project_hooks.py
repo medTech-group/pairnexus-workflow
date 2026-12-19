@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from changelog_notes import entry, released, updating
 from conftest import run_vendor
+from kit_text import _hooks_lines
 from test_doctor import _line, _prof, _project
 from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
 
@@ -608,16 +609,11 @@ def test_the_docs_say_what_is_taken_for_the_guard():
     page's `_is_kit_hook` line say what the update replaces and keeps and
     what verify takes for the guard, each part of the rule, so a project's
     own hook kept, replaced or reported is never a surprise."""
+    lines = _hooks_lines()
     for gone in ("may run", "`sh -c`", "`xargs`", "nested too deeply"):
-        assert gone not in entry("#1056").split("\n\n")[0], gone
-    install = (ROOT / "docs/install.md").read_text(encoding="utf-8")
-    page = (ROOT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8")
-    texts = {
-        "install.md": [l for l in install.splitlines() if l.startswith("- The hooks:")],
-        "changelog": entry("#1056").split("\n\n")[:1],
-        "architecture": [l for l in page.splitlines() if l.startswith("- `vendor._is_kit_hook`:")],
-    }
-    for where, (text,) in texts.items():
+        assert gone not in lines["#1056's note"], gone
+    for where in ("install.md", "#1056's note", "vendor._is_kit_hook"):
+        text = lines[where]
         missing = [p for p in RULE_PARTS if p not in text]
         assert not missing, (where, missing)
         # `_HOOK_NAME` takes out only such a name: `hook gärd` is kept (#1086).
@@ -645,8 +641,7 @@ def test_the_architecture_page_lists_each_entry_helper_on_its_own():
 
 
 def test_install_md_says_a_project_hook_calling_the_cli_is_kept():
-    text = (ROOT / "docs/install.md").read_text(encoding="utf-8")
-    (line,) = [l for l in text.splitlines() if l.startswith("- The hooks:")]
+    line = _hooks_lines()["install.md"]
     assert "taking it for the guard" not in line
     assert "a hook of the project's own that calls the kit's CLI is kept" in line
     assert "runs the kit's guard" in line
