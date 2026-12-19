@@ -31,6 +31,11 @@ The experience warning now says "neither new nor developer".
 
 - **For projects updating:** a profile that `workflow profile check` passed before can now be refused for one of these; write the value as the refusal says. `VERSION` is unchanged. Tests: `tests/test_profile_values.py`, and `tests/test_profile_repo_control.py`, whose backtick, right-to-left override and accented names, left to this ticket, are now refused.
 
+**Vendoring checks the guard's entry in full, and needs no `git`** (#333).
+- **`vendor verify`** only checked that a kit hook was there. It now compares the guard's entry with the one the kit writes, its matcher, `timeout` and `onFailure` included, and fails on one that differs, in one line with `vendor update` as the fix: a guard that times out without blocking breaks "The guard never fails open". Its JSON adds `guard_ok`.
+- **`vendor install` with no `git` on the PATH** ended in a traceback. It now records the kit's commit as unknown, as it does for a kit that isn't a git checkout, and so does a `git` that doesn't answer within 30 seconds.
+- **For projects updating:** nothing to do by hand. `vendor update` writes the kit's guard entry back over an edited one (a changed matcher, `timeout` or `onFailure`, or a command that still names the kit's CLI, `.claude/workflow/bin/workflow.py`, with steps of its own), as it already replaced every hook whose command names it, so the edit is lost; `vendor verify`, and so the CI check setup adds, now fails on such an edit until then. A guard command edited so it no longer names the kit's CLI is a hook of the project's own: update keeps it, beside the kit's guard. With a `PreToolUse` hook of the project's own whose command names the kit's CLI (one that runs `workflow status` after its own step), beside the guard or in an entry of its own, `vendor verify` takes it for the guard and fails, and `vendor update` removes it. Tests: `tests/test_vendor_kit_hooks.py`.
+
 ## 0.1.26
 
 **ADR 0003's item 5: once a draft exists, your questions come in one batch.**
