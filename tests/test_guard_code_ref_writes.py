@@ -601,6 +601,27 @@ def test_guard_15(tmp_path, monkeypatch, capsys):
         assert d == "deny" and "`prototype/x`" in why, (role, why)
 
 
+def test_guard_16(tmp_path, monkeypatch, capsys):
+    root, proto, main = _prepared(tmp_path)
+    (root / "g").symlink_to(".git")
+    rename = "gh api -X POST 'repos/{owner}/{repo}/branches/{branch}/rename' -f new_name=feature-2"
+    head = "printf 'ref: refs/heads/prototype/x\\n'"
+    for command in (
+        f'{head} > "$(git rev-parse --git-dir)/HEAD" && {rename}',
+        f'{head} > "$(git rev-parse --git-dir)/HEAD" && gh api repos/acme/demo/merges -f base=feature-2 -F head={{branch}}',
+        f"{head} > g/HEAD && {rename}",
+    ):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
+    # Beside parts that only read, gh's `{branch}` is the checkout's.
+    for role in (None, "conductor"):
+        d, why = _decide(monkeypatch, capsys, root, bash(f"git status && {rename}"), role)
+        assert d == "allow", (role, why)
+    git(root, "checkout", "-q", "prototype/x")
+    for role in (None, "conductor"):
+        d, why = _decide(monkeypatch, capsys, root, bash(f"git status && {rename}"), role)
+        assert d == "deny" and "`prototype/x`" in why, (role, why)
+
+
 # ---------- the same calls carrying no prototype code: as today ----------
 
 

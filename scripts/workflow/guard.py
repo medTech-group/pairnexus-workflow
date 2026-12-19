@@ -10432,12 +10432,11 @@ def _outside_ref_routes(call: _ApiCall, code: _Code) -> bool:
     return m is None or _ref_route(m.group(2)) is None or _another_repo(m.group(1), code.repo or "")
 
 
-def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: Path, moves=lambda: False) -> tuple[str | None, str | None]:
+def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: Path) -> tuple[str | None, str | None]:
     """A `gh api` call's ref write (`POST …/git/refs`, `PATCH …/git/refs/<ref>`,
     `POST …/merges`, `POST …/branches/<branch>/rename`), the part `seg` of
     the command `segs`, that may put a `prototype/*` branch's code on another
-    branch. `moves`: whether another part of the command may change which
-    branch HEAD names (`_moves_head`, or a `.git` it names)."""
+    branch."""
     method = call.method
     unknown = bool(_EXPANDS.search(method))
     split = _split_api_word(seg, toks)
@@ -10447,14 +10446,17 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
     if method in ("GET", "HEAD", "DELETE"):
         return None, None
     current: dict[str, str | None] = {}
+    # A part of the command but this one that may write a file, before the call or beside it (`&`, a pipe, a loop).
+    others = any(s is not seg and not _reads_only(s) for s in segs)
 
     def branch() -> str | None:
         """The checkout's branch, as gh fills `{branch}` in; None when the guard
-        can't tell which it will be: the command may change it, or point git
-        at another repository (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`)."""
+        can't tell which it will be: another part of the command does more
+        than read (`others`), or it points git at another repository
+        (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`)."""
         if "b" not in current:
             elsewhere = any(n.removesuffix("+") in _GIT_REPO_ENV for n, _, _ in _assignments(segs, seg))
-            current["b"] = (_head_branch(seg.cwd, []) or None) if seg.cwd and not moves() and not elsewhere else None
+            current["b"] = (_head_branch(seg.cwd, []) or None) if seg.cwd and not others and not elsewhere else None
         return current["b"]
 
     # As gh sends it: `{branch}` filled in first, then read as GitHub reads it (a `#` in a branch's name ends the path).
@@ -10464,8 +10466,6 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
     path = _api_path(sent) if call.path else ""
     # Anywhere in the path as written, the repository's slots included: what the shell fills in may hold a `?` or `#`.
     filled = bool(_EXPANDS.search(call.word)) or "{branch}" in sent
-    # A part of the command but this one that may write a file, before the call or beside it (`&`, a pipe, a loop).
-    others = any(s is not seg and not _reads_only(s) for s in segs)
 
     def read(f: str) -> str | None:
         """A body file's text; None when the command may write it (any other
@@ -10513,9 +10513,7 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
 def _ref_writes_code(segs: list[Seg], code: _Code, root: Path, command: str) -> tuple[str | None, str | None]:
     """(why a `gh api` ref write in the command puts a `prototype/*`
     branch's code on another branch, why the guard can't tell whether one
-    does), each None when it doesn't apply. The checkout's branch may change
-    when a part may move HEAD (`_moves_head`) or the command names a `.git`
-    (`_dot_git_named`), which may write its HEAD."""
+    does), each None when it doesn't apply."""
     global _PUSH_MEMO
     import time  # here, as `_judge_pushes`' does
 
@@ -10523,13 +10521,6 @@ def _ref_writes_code(segs: list[Seg], code: _Code, root: Path, command: str) -> 
     if own:
         _PUSH_MEMO = {}
     unsure, started = None, time.monotonic()
-    moved: list[bool] = []
-
-    def moves() -> bool:
-        if not moved:
-            moved.append(_moves_head(code.changers or _Changers(segs, root)) is not None or _dot_git_named(command, segs) is not None)
-        return moved[0]
-
     try:
         for seg in segs:
             k = _vcs_index(seg.words, "conductor")  # behind any wrapper, in either session
@@ -10539,7 +10530,7 @@ def _ref_writes_code(segs: list[Seg], code: _Code, root: Path, command: str) -> 
                 continue
             if time.monotonic() - started > _PUSH_RULE_SECONDS:
                 return None, "the guard can't tell what the command's GitHub calls would put on a branch: there are too many to read in time"
-            refusal, why = _gh_ref_write(segs, seg, toks, call, code, root, moves)
+            refusal, why = _gh_ref_write(segs, seg, toks, call, code, root)
             if refusal:
                 return refusal, None
             unsure = unsure or why
