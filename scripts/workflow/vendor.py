@@ -633,12 +633,48 @@ def plan(kit: Path, mattpocock: Path | None, symlinks: list[str] | None = None) 
 GIT_TIMEOUT = 30  # seconds, for `git rev-parse HEAD` in a checkout
 
 
+_COMMIT_ID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")  # SHA-1, or SHA-256
+_GIT_REPO_ENV = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"}  # which repository git reads
+
+
+def _git_commit(path: Path) -> tuple[str | None, str | None]:
+    """(the checkout's commit, None), or (None, why it is unknown), from what
+    running `git -C <path> rev-parse HEAD` reported: it couldn't start (none
+    on the PATH, or one that can't run: `proc.run` doesn't say which), didn't
+    answer in GIT_TIMEOUT, failed (not a git checkout, or git's own first
+    line), or printed nothing or no commit id.
+    The folder is given with `-C`, not as the working directory, so a folder
+    git can't enter is git's failure, never a `git` missing (#1058). Only the
+    folder's own `.git` is read (`--git-dir=.git`, and no `_GIT_REPO_ENV`
+    variable passed on), so a folder inside another checkout, or a run inside
+    a git hook, never gets another repository's commit. The lock records the
+    commit as unknown rather than ending in a traceback (#333)."""
+    cmd = "`git rev-parse HEAD`"
+    env = {k: v for k, v in os.environ.items() if k not in _GIT_REPO_ENV}
+    env["LC_ALL"] = "C"  # git's own words untranslated, so "not a git repository" reads in any locale
+    argv = ["git", "-C", str(path), "--git-dir=.git", "rev-parse", "HEAD"]
+    done = proc.run(argv, env=env, timeout=GIT_TIMEOUT, stderr=True)
+    if not done.started:
+        return None, "`git` couldn't be started (none on the PATH, or not runnable)"
+    if done.timed_out:
+        return None, f"`git` didn't answer in {GIT_TIMEOUT:g} seconds"
+    out = done.out.decode("utf-8", errors="replace").strip()
+    if done.code != 0:
+        err = done.err.decode("utf-8", errors="replace").strip()
+        if "not a git repository" in err:
+            return None, "not a git checkout"
+        first = err.splitlines()[0].strip() if err else ""
+        return None, f"{cmd} failed (exit {done.code})" + (f": {_shown(first)}" if first else "")
+    if not out:
+        return None, f"{cmd} printed nothing"
+    if not _COMMIT_ID.fullmatch(out):
+        return None, f"{cmd} printed no commit id: {_shown(out)}"
+    return out, None
+
+
 def _git_sha(path: Path) -> str | None:
-    """The checkout's commit, or None when `git` couldn't start (none on the
-    PATH), didn't answer in GIT_TIMEOUT or failed (not a git checkout): the
-    lock records the commit as unknown rather than ending in a traceback (#333)."""
-    out = proc.output(["git", "rev-parse", "HEAD"], cwd=path, timeout=GIT_TIMEOUT)
-    return out.strip() if out is not None else None
+    """The checkout's commit, or None when it can't be read (`_git_commit`)."""
+    return _git_commit(path)[0]
 
 
 def pinned_mattpocock_sha(kit: Path) -> str | None:
@@ -665,6 +701,19 @@ def read_lock(project: Path) -> dict | None:
     if not isinstance(lock, dict) or not isinstance(lock.get("files"), dict):
         raise VendorError(f"{f} has no files map; restore it from git")
     return lock
+
+
+def mattpocock_state(lock: dict) -> str:
+    """The lock's Matt Pocock state: `vendored`, `declined` or `not_vendored`.
+    A commit recorded means vendored; else `mattpocock_skills` says, when it
+    is one of those three; a lock older than that key, or with any other
+    value in it, with no commit read, is vendored when its files list the
+    skills' licence (`MP_NOTICE`) (#1058)."""
+    if lock.get("mattpocock_sha"):
+        return "vendored"
+    if lock.get("mattpocock_skills") in ("vendored", "declined", "not_vendored"):
+        return lock["mattpocock_skills"]
+    return "vendored" if MP_NOTICE.as_posix() in (lock.get("files") or {}) else "not_vendored"
 
 
 def _write_lock(project: Path, lock: dict) -> None:
@@ -765,10 +814,16 @@ def install(
     lock = lock or {}
     if mattpocock is not None and no_mattpocock:
         raise VendorError("give --mattpocock or --no-mattpocock, not both")
-    if update and lock.get("mattpocock_sha") and mattpocock is None and not no_mattpocock:
+    # Vendored with no commit read too (#1058): the update would remove them.
+    if update and mattpocock_state(lock) == "vendored" and mattpocock is None and not no_mattpocock:
+        at, checkout = (
+            (lock["mattpocock_sha"], "<checkout at SHA>")
+            if lock.get("mattpocock_sha")
+            else ("an unknown commit", "<a checkout of mattpocock/skills>")
+        )
         raise VendorError(
-            f"the lock records Matt Pocock's skills (at {lock['mattpocock_sha']}); "
-            "pass --mattpocock <checkout at SHA> so the update keeps them instead of removing them"
+            f"the lock records Matt Pocock's skills (at {at}); "
+            f"pass --mattpocock {checkout} so the update keeps them instead of removing them"
         )
     if not looks_like_kit(kit):
         raise VendorError(f"{kit} doesn't look like the kit (no skills/ and scripts/workflow.py); pass --kit <the kit's checkout>")
@@ -785,22 +840,25 @@ def install(
             f"the project's settings already have a UserPromptSubmit hook, {cmd}: if it also puts the flow in "
             "context, sessions get it twice; remove it once the kit's context hook replaces it"
         )
-    mp_sha = None
-    if mattpocock:
-        mp_sha = _git_sha(mattpocock)
-        pinned = pinned_mattpocock_sha(kit)
-        if pinned and mp_sha != pinned:
-            warnings.append(
-                f"the mattpocock checkout is at {mp_sha or 'an unknown commit (not a git checkout)'}, "
-                f"but the kit pins {pinned} (.claude-plugin/marketplace.json)"
-            )
-    if strict_pin and warnings:
-        raise VendorError(warnings[0] + "; check out the pinned SHA, or drop --strict-pin")
 
     # ---- plan everything; write nothing until it all checks out ----
     new_settings = merge_hooks(settings)
     symlinks: list[str] = []
+    # A --mattpocock that isn't a checkout gets plan's refusal first, never a word about `git` (#1058).
     files = plan(kit, mattpocock, symlinks)
+    mp_sha = None
+    pin_warning = None
+    if mattpocock:
+        mp_sha, why = _git_commit(mattpocock)
+        pinned = pinned_mattpocock_sha(kit)
+        if pinned and mp_sha != pinned:
+            pin_warning = (
+                f"the mattpocock checkout is at {mp_sha or f'an unknown commit ({why})'}, "
+                f"but the kit pins {pinned} (.claude-plugin/marketplace.json)"
+            )
+            warnings.append(pin_warning)
+    if strict_pin and warnings:
+        raise VendorError((pin_warning or warnings[0]) + "; check out the pinned SHA, or drop --strict-pin")
     old_files: dict[str, str] = dict(lock.get("files", {}))
     merged: dict[str, str] = dict(lock.get("merged", {}))
     pending: dict[str, str] = dict(lock.get("conflicts", {}))
@@ -1019,7 +1077,7 @@ def verify(project: Path) -> dict:
     plugin_too = any(
         (_settings(project, rel).get("enabledPlugins") or {}).get(PLUGIN_KEY) for rel in (SETTINGS, SETTINGS_LOCAL)
     )
-    mp = lock.get("mattpocock_skills") or ("vendored" if lock.get("mattpocock_sha") else "not_vendored")
+    mp = mattpocock_state(lock)
     return {
         "version": lock.get("kit_version"),
         "missing": missing,
