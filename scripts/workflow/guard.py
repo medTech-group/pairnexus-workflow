@@ -10418,8 +10418,7 @@ def _gh_ref_write(seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: 
     if route is None:
         if path and not _EXPANDS.search(path) and "{branch}" not in path and not seg.fed:
             return None, None  # outside a repository's routes
-        if path and _plain_resource(path) and not seg.fed:
-            return None, None
+        # Under a plain resource too: what the shell fills in may hold `..`, which GitHub reads as a step back to another route.
         if seg.fed or body.unread or any(k in _REF_FIELDS for k, _ in body.fields):
             why = "xargs gives it more words" if seg.fed else "gh fills in `{branch}` as the command runs" if "{branch}" in path else "its path is one the shell fills in"
             return None, f"`gh api {_brief(call.word) or '…'}` may put a `prototype/*` branch's code on another branch: {why}, so the guard can't tell which route it calls"

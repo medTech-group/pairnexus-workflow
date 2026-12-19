@@ -384,6 +384,20 @@ def test_guard_5(tmp_path, monkeypatch, capsys):
             assert d == "allow", (command, role, why)
 
 
+def test_guard_6(tmp_path, monkeypatch, capsys):
+    root, proto, main = _prepared(tmp_path)
+    for command in (
+        f'N=../git/refs; gh api -X POST "repos/acme/demo/issues/$N" -f ref=refs/heads/feature-2 -f sha={proto}',
+        f'gh api -X POST "repos/acme/demo/issues/$N" -f ref=refs/heads/feature-2 -f sha={proto}',
+        'gh api -X POST "repos/acme/demo/pulls/${N}" -f base=feature -f head=prototype/x',
+        f'gh api -X PATCH "repos/acme/demo/issues/$(cat n.txt)/comments" -f sha={proto} -F force=true',
+    ):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
+    for role in (None, "conductor"):
+        d, why = _decide(monkeypatch, capsys, root, bash('gh api -X POST "repos/acme/demo/issues/$N/comments" -f "body=hi <!-- workflow:agent -->"'), role)
+        assert d == "allow", (role, why)
+
+
 def test_guard_4(tmp_path, monkeypatch, capsys):
     from test_guard_code_writers import powershell
 
