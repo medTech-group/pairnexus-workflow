@@ -8183,9 +8183,11 @@ def _may_recurse(p: _Push, cfg: dict[str, list[str]], cs: list[str], segs: list[
 
 
 _GITLINK = re.compile(r":[0-7]{6} 160000 \S+ \S+ \S+\t(.*)")  # a `--raw` change whose new side is a submodule
+_REPLACE_ENV = re.compile(r"GIT_REPLACE_REF_BASE")
+_UNSEEN = "git may find submodules the guard doesn't read"
 
 
-def _submodules(d: str, glob: list[str], srcs: list[str], pseudo: set[str], remote: str | None) -> tuple[str, str]:
+def _submodules(d: str, glob: list[str], srcs: list[str], pseudo: set[str], remote: str | None, unseen: bool = False) -> tuple[str, str]:
     """(what shows the repository git runs in at `d` has submodules a push
     may push too, else ""; what it couldn't read). A bare repository pushes
     none. Else: a `.gitmodules` at its top level, anything under its git
@@ -8212,6 +8214,13 @@ def _submodules(d: str, glob: list[str], srcs: list[str], pseudo: set[str], remo
     for item in staged:
         if item.startswith("160000 "):
             return f"its index holds the submodule `{_brief(item.partition(chr(9))[2])}`", ""
+    if unseen or "GIT_REPLACE_REF_BASE" in os.environ:
+        return _UNSEEN, ""
+    held, err = _memo_read(d, glob, "for-each-ref", "--count=1", "--format=%(refname)", "refs/replace/", sep="\n")
+    if held is None:
+        return "", err
+    if held:
+        return _UNSEEN, ""
     others = ["--not", f"--remotes={remote}", "--not"] if remote else []
     got, err = _memo_read(
         d, glob, "log", "--raw", "--no-abbrev", "--format=%x01%h", "--diff-merges=separate", *_LOG_PLAIN, *others,
@@ -9719,7 +9728,7 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
         # git also runs `git push <remote> <refspecs>` in each submodule with new commits (#420), which the guard
         # doesn't read: with recursion on in a repository with submodules, a push it can't tell about.
         if kind == "push" and _may_recurse(p, cfg, cs, segs, seg, changers):
-            subs, err = _submodules(d, pglob, srcs, pseudo, named if is_remote else None)
+            subs, err = _submodules(d, pglob, srcs, pseudo, named if is_remote else None, bool(_push_env(segs, seg, _REPLACE_ENV)))
             if subs or err:
                 has = subs or f"it couldn't read whether the repository has any: {err}"
                 unsure = held(f"{cant}: {_RECURSES}, and {has}; push with `--no-recurse-submodules`")
