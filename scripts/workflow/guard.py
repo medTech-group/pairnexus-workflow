@@ -8183,6 +8183,15 @@ def _may_recurse(p: _Push, cfg: dict[str, list[str]], cs: list[str], segs: list[
     return bool(_push_env(segs, seg, _PUSH_ENV) or _push_env_config(segs, seg, _RECURSE_KEYS) or changers.first(seg, "config") or changers.first(seg, "recurse"))
 
 
+def _sets_config_only(s: Seg) -> bool:
+    """A plain `git config` part that sets nothing a push reads but
+    recursion, or reads (the guard, #420)."""
+    if s.fed or s.assigns or s.wrappers or any(r != "/dev/null" for r in s.redirects) or s.words[:2] != ["git", "config"] or _expands(s):
+        return False
+    opts, _ = _config_args(s.words[2:])
+    return opts is not None and not {"-f", "--file", "--blob"} & opts and _config_changes(s.words[2:]) in (None, "recurse")
+
+
 _GITLINK = re.compile(r":[0-7]{6} 160000 \S+ \S+ \S+\t(.*)")  # a `--raw` change whose new side is a submodule
 _REPLACE_ENV = re.compile(r"GIT_REPLACE_REF_BASE|GIT_GRAFT_FILE")
 _UNSEEN = "git may find submodules the guard doesn't read"
@@ -9731,15 +9740,16 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
             continue
         # git also runs `git push <remote> <refspecs>` in each submodule with new commits (#420), which the guard
         # doesn't read: with recursion on in a repository with submodules, a push it can't tell about.
-        if kind == "push" and _may_recurse(p, cfg, cs, segs, seg, changers):
+        if kind == "push" and (p.recurse is None or _push_recurses(p, cfg)):
             if reads_only is None:
                 reads_only = _busy_parts(segs, command)
-            sets = {id(s) for s, what, _l, _a in changers.parts if what == "recurse"}
-            busy = any(s is not seg and id(s) not in sets for s in reads_only[0])  # the guard (#420)
-            subs, err = _submodules(d, pglob, srcs, pseudo, named if is_remote else None, busy or bool(_push_env(segs, seg, _REPLACE_ENV)))
-            if subs or err:
-                has = subs or f"it couldn't read whether the repository has any: {err}"
-                unsure = held(f"{cant}: {_RECURSES}, and {has}; push with `--no-recurse-submodules`")
+            busy = any(s is not seg and not _sets_config_only(s) for s in reads_only[0])  # the guard (#420)
+            on = _may_recurse(p, cfg, cs, segs, seg, changers)
+            if on or busy:
+                subs, err = _submodules(d, pglob, srcs, pseudo, named if is_remote else None, on and busy or bool(_push_env(segs, seg, _REPLACE_ENV)))
+                if subs or err:
+                    has = subs or f"it couldn't read whether the repository has any: {err}"
+                    unsure = held(f"{cant}: {_RECURSES}, and {has}; push with `--no-recurse-submodules`")
     for s in segs:  # a git command whose subcommand the shell spells, or `xargs git`, may itself be a push (#394)
         args = _part_git(s)
         # (A fed subcommand that isn't one of git's own may be one an alias or `xargs` makes.)

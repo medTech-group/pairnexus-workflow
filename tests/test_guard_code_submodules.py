@@ -492,6 +492,59 @@ def test_the_guard_round_2_c(tmp_path, monkeypatch, capsys, way):
         assert hook(monkeypatch, capsys, root, off, role) == ("allow", ""), (off, role)
 
 
+@pytest.mark.parametrize(
+    "before",
+    [
+        "cp rec.cfg.src rec.cfg && ",
+        "git log -1 --output=rec.cfg --format='[submodule]%nrecurse = true' && ",
+        'printf "[submodule]\\n\\trecurse = true\\n" > {dir}/inc.cfg; ',
+        "git config --get user.name > rec.cfg && ",
+        "git config --file rec.cfg user.name t && ",
+    ],
+)
+def test_the_guard_round_2_d(subs, tmp_path, monkeypatch, capsys, before):
+    """The guard (round 2)."""
+    inc = tmp_path / "inc"
+    inc.mkdir()
+    git(subs, "config", "include.path", "../rec.cfg")
+    git(subs, "config", "--add", "include.path", str(inc / "inc.cfg"))
+    (subs / "rec.cfg.src").write_text("[submodule]\n\trecurse = true\n")
+    before = before.format(dir=inc)
+    command = before + "git push origin feature"
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    d, why = hook(monkeypatch, capsys, subs, command, "conductor")
+    assert d == "deny" and MINE in why, (command, d, why)
+    for off in (before + "git push --no-recurse-submodules origin feature", "git status && git push origin feature"):
+        for role in (None, "conductor"):
+            assert hook(monkeypatch, capsys, subs, off, role) == ("allow", ""), (off, role)
+
+
+def test_the_guard_round_2_d_without_submodules(tmp_path, monkeypatch, capsys):
+    """The guard (round 2)."""
+    root = _clone(tmp_path)
+    _commit(root, "docs/guide.md")
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, root, "cp docs/guide.md docs/copy.md && git push origin feature", role) == ("allow", ""), role
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo true | xargs git config submodule.recurse; git push origin feature",
+        "echo true | xargs -n1 git config submodule.recurse; git push origin feature",
+        "xargs git config submodule.recurse <<< true; git push origin feature",
+        "xargs git config submodule.recurse < /dev/null; git push origin feature",
+    ],
+)
+def test_the_guard_round_2_e(subs, monkeypatch, capsys, command):
+    """The guard (round 2)."""
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    d, why = hook(monkeypatch, capsys, subs, command, "conductor")
+    assert d == "deny", (command, d, why)
+
+
 def test_a_bare_repository_pushes_no_submodule(tmp_path, monkeypatch, capsys):
     """git recurses into submodules only from a repository with a work tree."""
     root = _with_submodule(tmp_path)
