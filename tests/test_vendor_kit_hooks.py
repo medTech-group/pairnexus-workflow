@@ -54,7 +54,11 @@ def _fails_plainly(proj, capsys) -> str:
     out = capsys.readouterr()
     assert json.loads(out.out)["guard_ok"] is False
     (line,) = [l for l in out.err.splitlines() if DIFFERS in l]
-    assert "run `vendor update`" in line
+    # It says what `vendor update` writes back and what it keeps, so it holds
+    # after an update too (#1056).
+    assert "run `vendor update`" not in line
+    assert "`vendor update` writes the kit's guard back over an edited matcher, timeout or onFailure" in line
+    assert "a PreToolUse hook naming the kit's CLI that isn't the kit's guard stays until you remove it or move it to another event" in line
     return out.err
 
 
@@ -236,6 +240,14 @@ def test_update_keeps_a_guard_command_edited_not_to_run_the_kits_cli(mattpocock,
     assert _kit_entries(after)["PreToolUse"] == vendor.KIT_HOOKS["PreToolUse"]
     capsys.readouterr()
     assert _vendor("verify", project=proj) == 0
+
+
+def test_the_changelog_note_says_what_verify_s_line_gives_as_the_fix():
+    note = entry("#333")
+    (verify,) = [l for l in note.splitlines() if l.startswith("- **`vendor verify`**")]
+    assert "with `vendor update` as the fix" not in verify
+    assert "`vendor update` writes the kit's guard back over an edited matcher, `timeout` or `onFailure`" in verify
+    assert "a `PreToolUse` hook naming the kit's CLI that isn't the kit's guard stays until it is removed or moved to another event" in verify
 
 
 def test_the_changelog_note_says_what_update_does_to_an_edited_guard_entry():
