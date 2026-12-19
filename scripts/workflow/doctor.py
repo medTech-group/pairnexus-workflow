@@ -3468,6 +3468,16 @@ def _read_runs(i: Inputs) -> _Answer:
     ) if i.runs_file is not None else _again(GIVE_RUNS))
 
 
+def _quoted(name: str, toml: bool = False) -> str:
+    """`name` as a string for a code span: a JSON string, or with `toml` a
+    TOML basic string (`adopt.toml_string`), a backtick written `\\u0060`,
+    as both read it. What can't be printed is left to `_printable` (or
+    `Words`), which escapes it once. `_named` and `_env_named` quote names
+    through it (#1121)."""
+    text = toml_string(name) if toml else json.dumps(name, ensure_ascii=False)
+    return text.replace("`", "\\u0060")
+
+
 def _named(name: str) -> str:
     """An environment's name in a code span, exactly: one with a backtick,
     a space at either end, or a character that can't be shown plainly is
@@ -3475,7 +3485,7 @@ def _named(name: str) -> str:
     if name == name.strip() and "`" not in name and name.isprintable():
         shown = name
     else:
-        shown = _printable(json.dumps(name, ensure_ascii=False).replace("`", "\\u0060"))
+        shown = _printable(_quoted(name))
     return f"`{shown if len(shown) <= 80 else shown[:39] + '…' + shown[-40:]}`"
 
 
@@ -3930,14 +3940,11 @@ BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")  # a TOML key that needs no quotes
 def _env_named(name: str, json_config: bool) -> str:
     """A Wrangler environment as its config writes it (#1121): in a JSON
     config `"env": {"<name>": …}`, the name as JSON writes it; else TOML's
-    table `[env.<name>]`, the name quoted (`adopt.toml_string`) when it isn't
-    a bare key, so `[env."a.b"]` never reads as another table. A backtick is
-    written `\\u0060`, as both read it, to keep the name in its code span.
-    What can't be printed is left to `Words`, which escapes it once."""
+    table `[env.<name>]`, the name quoted when it isn't a bare key, so
+    `[env."a.b"]` never reads as another table; both through `_quoted`."""
     if json_config:
-        key = json.dumps(name, ensure_ascii=False)
-        return '"env": {' + key.replace("`", "\\u0060") + ": …}"
-    return "[env." + (name if BARE_KEY.fullmatch(name) else toml_string(name).replace("`", "\\u0060")) + "]"
+        return '"env": {' + _quoted(name) + ": …}"
+    return "[env." + (name if BARE_KEY.fullmatch(name) else _quoted(name, toml=True)) + "]"
 
 
 def _preview_urls_open(data: dict, json_config: bool) -> list[Words]:
