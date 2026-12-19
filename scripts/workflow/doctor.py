@@ -1441,8 +1441,9 @@ def _given_fix(flag: str) -> Words:
 
 
 def _given_shown(i: Inputs, given: Path | str) -> str:
-    """A file given on the command line, as its messages name it: the
-    checkout's path left out before the cut, so the cut never goes through it."""
+    """A file given on the command line, as its messages name it: for a
+    checkout not under HOME, the checkout's path left out before the cut, so
+    the cut never goes through it (a checkout under HOME is #1060's)."""
     return "standard input" if given == "-" else _shown_middle(_relative(i, _home(i, Path(given))), 120)
 
 
