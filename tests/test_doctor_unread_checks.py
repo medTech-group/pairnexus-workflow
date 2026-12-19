@@ -8,6 +8,7 @@ import json
 
 import fake_gh
 from changelog_notes import entry
+from kit_text import _read
 from test_doctor import RULESET, _bin, _each_at_once, _project, _report, gh_routes
 from test_doctor_github import _files
 from test_doctor_require_checks import PROTECTED, SHA, TWO, _github, _given, _prof, _routes, _run, _runs
@@ -154,6 +155,15 @@ def test_a_short_path_is_shown_whole(tmp_path):
 
 
 # Docs
+
+
+def test_the_architecture_rule_claims_only_the_required_checks_line():
+    # `_status_contexts` (the merge group's line) still reads unread checks as
+    # no statuses, so the page's rule names only the line #329 changed.
+    rule, = [ln for ln in _read("docs/architecture/scripts--workflow.md").splitlines() if ln.startswith("- `doctor.py`: the checks that ran")]
+    assert "A line never reads an unread answer as none ran" not in rule, rule
+    assert "`github.required_checks` and its `require_checks` offer never read an unread answer as none ran" in rule, rule
+    assert "`_status_contexts`" in rule and "no statuses" in rule, rule
 
 
 def test_the_changelog_has_a_note_under_unreleased():
