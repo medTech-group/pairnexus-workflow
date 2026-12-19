@@ -386,6 +386,38 @@ def test_the_root_config_is_the_one_the_block_check_reads_and_every_config_is_re
     assert "apps/web" not in line["message"] and "`wrangler.toml`" not in line["message"], line
 
 
+def test_an_unclosed_comment_or_a_config_below_the_root_that_isnt_a_file_cant_be_checked(tmp_path):
+    unclosed = _with(tmp_path, "unclosed", SENSITIVE_OFF, {"wrangler.jsonc": '{"preview_urls": false /* x'})
+    # Whole JSON before it: only the unclosed `/*` keeps it from reading.
+    after = _with(tmp_path, "after", SENSITIVE_OFF, {"wrangler.jsonc": '{"preview_urls": false} /* x'})
+    folder = _with(tmp_path, "folder", SENSITIVE_OFF)
+    (folder / "apps/web/wrangler.toml").mkdir(parents=True)
+    dangling = _with(tmp_path, "dangling", SENSITIVE_OFF)
+    (dangling / "apps/web").mkdir(parents=True)
+    (dangling / "apps/web/wrangler.toml").symlink_to(dangling / "apps/web/nowhere.toml")
+    calls = [(root, (), env) for root in (unclosed, after, folder, dangling) for env in (NEW, DEV)]
+    for (root, _, _), r in zip(calls, _reports(tmp_path, calls)):
+        line = _urls(r)
+        assert line is not None and line["status"] == "cant_check", (root, r["lines"])
+        name = "`wrangler.jsonc`" if root in (unclosed, after) else "`apps/web/wrangler.toml`"
+        assert name in line["message"] and line["fix"], line
+
+
+def test_a_link_to_a_folder_is_never_followed(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "wrangler.toml").write_text(URLS_ON)
+    sensitive = _with(tmp_path, "sensitive", SENSITIVE_UNSET)
+    on = _with(tmp_path, "on", ON)
+    for root in (sensitive, on):
+        (root / "apps").mkdir()
+        (root / "apps/link").symlink_to(outside, target_is_directory=True)
+    a, b = _reports(tmp_path, [(sensitive, (), NEW), (on, (), NEW)])
+    assert _previews(a) == {}, a["lines"]
+    line = _previews(b)["previews.setup"]
+    assert line["status"] == "gap" and "below" in line["message"] and "apps/link" not in line["message"], line  # the "no config" gap
+
+
 def test_a_folders_odd_name_is_shown_on_one_line(tmp_path):
     root = _with(tmp_path, "odd", SENSITIVE_OFF, {"a`b\nc/wrangler.toml": URLS_ON})
     line = _urls(_report(tmp_path, root))
