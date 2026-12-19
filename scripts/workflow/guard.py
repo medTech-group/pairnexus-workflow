@@ -10455,9 +10455,10 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
     filled = bool(_EXPANDS.search(call.word)) or "{branch}" in sent
 
     def read(f: str) -> str | None:
-        """A body file's text; None when the command may write it (any other
-        part but one that only reads) or it holds more than the guard reads."""
-        if others or _written_before(segs, seg, f, seg.cwd, root):
+        """A body file's text; None when the shell may fill its name in, the
+        command may write it (any other part but one that only reads) or it
+        holds more than the guard reads."""
+        if _shell_spelled(f, globs=True, assignment=True) or _brace_list(f) or others or _written_before(segs, seg, f, seg.cwd, root):
             return None
         text, over = _read_capped(f, seg.cwd, _REF_BODY_CAP)
         return None if over else text

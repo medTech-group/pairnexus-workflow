@@ -634,6 +634,26 @@ def test_guard_16(tmp_path, monkeypatch, capsys):
         assert d == "deny" and "`prototype/x`" in why, (role, why)
 
 
+def test_guard_18(tmp_path, monkeypatch, capsys):
+    root, proto, main = _prepared(tmp_path)
+    clean = (root / "clean.json").read_text()
+    for name in ("${B:-ref.json}", "r[e]f.json"):
+        (root / name).write_text(clean)
+    (root / "${S:-sha.txt}").write_text(main + "\n")
+    refs = "gh api repos/acme/demo/git/refs"
+    for command in (
+        f'{refs} --input - < "${{B:-ref.json}}"',
+        f'{refs} --input "${{B:-ref.json}}"',
+        f'{refs} -f ref=refs/heads/feature-2 -F sha=@"${{S:-sha.txt}}"',
+        f"{refs} --input - < r[e]f.json",
+    ):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
+    for role in (None, "conductor"):
+        for command in (f"{refs} --input - < clean.json", f"{refs} --input clean.json"):
+            d, why = _decide(monkeypatch, capsys, root, bash(command), role)
+            assert d == "allow", (command, role, why)
+
+
 # ---------- the same calls carrying no prototype code: as today ----------
 
 
