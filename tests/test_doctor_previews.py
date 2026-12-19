@@ -126,6 +126,25 @@ def test_a_wrangler_toml_that_isnt_toml_or_isnt_a_file_cant_be_checked(tmp_path)
             assert "line " not in line["message"]  # the parser's detail is the developer's
 
 
+def test_the_block_check_reads_its_wrangler_toml_through_the_one_reader(tmp_path, monkeypatch):
+    # "Reuse, not copies": the `[previews]` block check and the `preview_urls` line share `_wrangler_data`.
+    from workflow.profile import Experience
+
+    i = doctor.Inputs(root=tmp_path, kit_root=KIT, profile=None, profile_error=None, experience=Experience(None, "unknown"))
+    read = []
+
+    def fake(i_, rel):
+        read.append(rel)
+        return ({"previews": {}}, None) if rel == "apps/web/wrangler.toml" else (None, doctor.Words("it isn't valid TOML", "it isn't valid TOML (x)"))
+
+    monkeypatch.setattr(doctor, "_wrangler_data", fake)
+    assert doctor._previews_block(i, "the page", ["apps/web/wrangler.toml"]).status == "fine"
+    assert read == ["apps/web/wrangler.toml"]
+    line = doctor._previews_block(i, "the page", ["wrangler.toml"])
+    assert line.status == "cant_check" and "TOML" in line.fix.new and "(x)" in line.message.developer, line
+    assert "(x)" not in line.message.new
+
+
 # ---------- `wrangler.json` and `wrangler.jsonc` ----------
 
 

@@ -3843,27 +3843,18 @@ def _previews_block(i: Inputs, page: str, configs: list[str]) -> Line:
             f"Check `{name}` has a top-level `\"previews\"` object (`\"previews\": {{}}`); {page}, step 6.",
         ))
     shown = _one_line(toml)
-    text, err = _read_text(i.root, toml)
-    data, detail = None, ""
-    if text is not None:
-        try:
-            data = tomllib.loads(text)
-        except tomllib.TOMLDecodeError as e:
-            err, detail = "it isn't valid TOML", f" ({e})"
-        except RecursionError:
-            err, detail = "it isn't valid TOML", " (nested too deeply)"
-    if data is None:
-        why = err or "it links to a file that isn't there"  # listed, but missing: a broken link
+    data, why = _wrangler_data(i, toml)
+    if why:
         fix = Words(
             f"Ask Claude to correct `{shown}` so it reads as TOML, then run this again ({page}, step 6, shows the block).",
             f"Make {shown} valid TOML, with `[previews]` ({page}, step 6).",
-        ) if detail else Words(
+        ) if why.new == NOT_TOML else Words(
             f"Ask Claude to look at what `{shown}` is: it should be a text file Cloudflare can read ({page}, step 6).",
             f"Make {shown} a readable UTF-8 regular file ({page}, step 6).",
         )
         return Line(g, id_, "cant_check", Words(
-            f"Can't check `{shown}` for the `[previews]` block try-it links need: {why}.",
-            f"{shown} unreadable: {why}{detail}.",
+            f"Can't check `{shown}` for the `[previews]` block try-it links need: {why.new}.",
+            f"{shown} unreadable: {why.developer}.",
         ), fix)
     block = data.get("previews")
     if isinstance(block, dict):
@@ -3883,9 +3874,14 @@ def _previews_block(i: Inputs, page: str, configs: list[str]) -> Line:
     ))
 
 
+NOT_TOML = "it isn't valid TOML"  # `_wrangler_data`'s reason, new to building, for a `wrangler.toml` TOML can't read
+
+
 def _wrangler_data(i: Inputs, rel: str) -> tuple[dict | None, Words | None]:
     """A Wrangler config's settings (TOML, or JSON read as JSONC), and why it
-    can't be read, in both wordings (the parser's detail the developer's)."""
+    can't be read, in both wordings (the parser's detail the developer's).
+    Doctor's one reader of a Wrangler config: the `[previews]` block check
+    and the `preview_urls` line both read through it."""
     text, err = _read_text(i.root, rel)
     if err or text is None:
         why = err or "it links to a file that isn't there"  # listed, but missing: a broken link
@@ -3894,9 +3890,9 @@ def _wrangler_data(i: Inputs, rel: str) -> tuple[dict | None, Words | None]:
         try:
             return tomllib.loads(text), None
         except tomllib.TOMLDecodeError as e:
-            return None, Words("it isn't valid TOML", f"it isn't valid TOML ({e})")
+            return None, Words(NOT_TOML, f"{NOT_TOML} ({e})")
         except RecursionError:
-            return None, Words("it isn't valid TOML", "it isn't valid TOML (nested too deeply)")
+            return None, Words(NOT_TOML, f"{NOT_TOML} (nested too deeply)")
     data, why = _parse_json(text, lambda t: json.loads(_jsonc_text(t)))
     if why:
         return None, Words(why.split(" (")[0], why)
