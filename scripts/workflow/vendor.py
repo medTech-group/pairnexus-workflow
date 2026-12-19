@@ -44,7 +44,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import _old_python, proc
+from . import _old_python, issues, proc
 
 LOCK = Path(".claude/workflow/lock.json")
 SETTINGS = Path(".claude/settings.json")
@@ -858,7 +858,9 @@ def install(
             )
             warnings.append(pin_warning)
     if strict_pin and warnings:
-        raise VendorError((pin_warning or warnings[0]) + "; check out the pinned SHA, or drop --strict-pin")
+        # The warning may quote a hook's command from the settings: escaped, so the refusal stays one line.
+        first = issues.escape_unprintable(pin_warning or warnings[0])
+        raise VendorError(first + "; check out the pinned SHA, or drop --strict-pin")
     old_files: dict[str, str] = dict(lock.get("files", {}))
     merged: dict[str, str] = dict(lock.get("merged", {}))
     pending: dict[str, str] = dict(lock.get("conflicts", {}))
