@@ -12,7 +12,6 @@ has no traceback to refuse: its tests here pin that.
 
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -21,9 +20,8 @@ import pytest
 
 import fake_gh
 from changelog_notes import entry
+from profile_patches import past_the_profile
 from workflow import charter, cli, state
-from workflow import issues as issues_mod
-from workflow import profile as profile_mod
 
 KIT = Path(__file__).resolve().parents[1]
 
@@ -175,8 +173,7 @@ def test_the_repo_is_shown_escaped(monkeypatch, capsys, tmp_path):
     # (`tests/test_profile_repo_control.py`), and any repo GitHub wouldn't
     # name since #327 (`tests/test_profile_values.py`): past both checks, this
     # still tests that `_gave` shows any repo it is given escaped.
-    monkeypatch.setattr(issues_mod, "CC", re.compile(r"(?!)"))  # the shared Cc test, `issues.has_control` (#823)
-    monkeypatch.setattr(profile_mod, "REPO", re.compile(r"[^/]+/[^/]+"))  # any owner/name with one `/`, as before #327
+    past_the_profile(monkeypatch)  # `tests/profile_patches.py`: `issues.CC` and `profile.REPO` (#1045)
     _project(monkeypatch, tmp_path, '"acme/de\\nmo"')
     routes = {"repos/acme/de\nmo/issues": fake_gh.pages([NO_NUMBER_790]), "repos/acme/de\nmo/pulls": fake_gh.pages([PR])}
     fake_gh.install(tmp_path, monkeypatch, routes)
