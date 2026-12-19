@@ -493,6 +493,23 @@ def test_guard_9(tmp_path, monkeypatch, capsys):
             assert d == "allow", (command, role, why)
 
 
+def test_guard_10(tmp_path, monkeypatch, capsys):
+    root, proto, main = _prepared(tmp_path)
+    tail = f'"ref": "refs/heads/feature-2", "sha": "{proto}"}}'
+    (root / "big.json").write_text("{" + " " * 1_000_050 + tail)
+    (root / "pad.json").write_text(json.dumps({"pad": "x" * 1_000_000, "ref": "refs/heads/feature-2", "sha": proto}))
+    for command in (
+        "gh api repos/acme/demo/git/refs --input big.json",
+        "gh api repos/acme/demo/git/refs --input - < big.json",
+        "gh api repos/acme/demo/git/refs --input pad.json",
+    ):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
+    (root / "small.json").write_text("{" + tail)
+    for role in (None, "conductor"):
+        d, why = _decide(monkeypatch, capsys, root, bash("gh api repos/acme/demo/git/refs --input - < small.json"), role)
+        assert d == "deny" and "`prototype/x`" in why, (role, why)
+
+
 # ---------- the same calls carrying no prototype code: as today ----------
 
 

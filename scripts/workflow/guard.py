@@ -5570,16 +5570,16 @@ def _solo_gh(toks: list[str], seg: Seg, profile: Profile, raw: str, read, depth:
     return _solo_rest(call.method, path, base, body, profile.repo)
 
 
-def _api_body(call: _ApiCall, toks: list[str], seg: Seg, branch=None, written=None) -> tuple[_Body, list[str | None]]:
+def _api_body(call: _ApiCall, toks: list[str], seg: Seg, branch=None, read=None, stdin=None) -> tuple[_Body, list[str | None]]:
     """What a `gh api` call sends, as far as the guard can read it, and its
     GraphQL queries: each `-f`/`-F` field (an `@file` one's text, trimmed
     unless it is a query) and each `--input` body, stdin's as the command
     gives it. `branch`, when given, fills in a `-F` value's `{branch}` (or
     `:branch`) as gh does, from the checkout (None: one it can't read).
-    `written`, when given, says which files the command writes first: those
-    are unread, as their text when it runs isn't here."""
+    `read` and `stdin`, when given, give a file's text and stdin's in place
+    of the guard's own reading (None: unread)."""
     def text_of(f: str) -> str | None:
-        return None if written is not None and written(f) else _read_text(f, seg.cwd)
+        return read(f) if read is not None else _read_text(f, seg.cwd)
 
     body = _Body([])
     queries: list[str | None] = []
@@ -5599,7 +5599,10 @@ def _api_body(call: _ApiCall, toks: list[str], seg: Seg, branch=None, written=No
         if k == "query":
             queries.append(val)
     for f in _input_files(toks):
-        text = (_stdin_text(seg) or _echoed(seg)) if _STDIN_FILE.fullmatch(f) else text_of(f)
+        if not _STDIN_FILE.fullmatch(f):
+            text = text_of(f)
+        else:
+            text = stdin() if stdin is not None else (_stdin_text(seg) or _echoed(seg))
         body.add_text(text)
         pairs = _json_pairs(text) if text is not None else None
         queries += [v if isinstance(v, str) else None for k, v in pairs or [] if k == "query"] if text is not None and pairs is not None else [None]
@@ -10363,6 +10366,24 @@ def _branch_names(values: list[str | None]) -> list[tuple[str | None, str]]:
     return [(f"refs/heads/{v}", f"`{v}`") if _ref_value(v) is not None else (None, "") for v in values]
 
 
+# The most of a body the rule reads: one holding more is unread, as what it sends past it isn't seen.
+_REF_BODY_CAP = 1_000_000
+
+
+def _ref_stdin(seg: Seg, read) -> str | None:
+    """What a ref write's `gh api` reads on stdin, as `_stdin_text` and
+    `_echoed` give it but read as the rule reads a body: a `<` file through
+    `read`, and None for a `cat`'s files holding more than `_REF_BODY_CAP`."""
+    if seg.stdins > 1 or seg.stdin_unseen:
+        return None
+    if seg.heredoc is not None:
+        return seg.heredoc
+    if seg.stdin:
+        return read(seg.stdin)
+    text, _, over = _piped_sized(seg, _REF_BODY_CAP)
+    return None if over else (text or _echoed(seg))
+
+
 # gh's other spelling of `{owner}`, `{repo}` and `{branch}`, which it fills in the same (`placeholderRE`).
 _GH_COLON_PLACEHOLDER = re.compile(r":(owner|repo|branch)\b", re.ASCII)
 
@@ -10432,7 +10453,15 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
     path = _api_path(written) if call.path else ""
     # Anywhere in the path as written, the repository's slots included: what the shell fills in may hold a `?` or `#`.
     filled = bool(_EXPANDS.search(call.word)) or "{branch}" in written
-    body, _ = _api_body(call, toks, seg, branch, lambda f: _written_before(segs, seg, f, seg.cwd, root))
+
+    def read(f: str) -> str | None:
+        """A body file's text; None when the command may write it first or it holds more than the guard reads."""
+        if _written_before(segs, seg, f, seg.cwd, root):
+            return None
+        text, over = _read_capped(f, seg.cwd, _REF_BODY_CAP)
+        return None if over else text
+
+    body, _ = _api_body(call, toks, seg, branch, read, lambda: _ref_stdin(seg, read))
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/(.+)", path)
     route = m.group(2) if m and not filled else None
     if route is None:
