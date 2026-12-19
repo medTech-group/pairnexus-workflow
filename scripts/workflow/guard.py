@@ -10340,20 +10340,21 @@ def _gh_ref_write(seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: 
     shown = f"`{method} {path}`" if not unknown else f"`{path}`, with a method the guard can't read,"
     if seg.fed:
         body.unread = True  # xargs may add fields
-    if re.fullmatch(r"(?i)git/refs", route) and (unknown or method == "POST"):
+    # Every method but GET, HEAD and DELETE counts as the write: GitHub takes POST for PATCH, and gh sends POST with fields.
+    if re.fullmatch(r"(?i)git/refs", route):
         refs = body.get("ref")
         dests = [(_ref_value(v), f"`{v}`") for v in refs]
         return _judge_ref_write(shown, [("commit", v) for v in body.get("sha")], dests, code, root, not unknown)
     r = re.fullmatch(r"(?i)git/refs/(.+)", route)
-    if r and (unknown or method == "PATCH"):
+    if r:
         ref = "refs/" + r.group(1)
         return _judge_ref_write(shown, [("commit", v) for v in body.get("sha")], [(ref, f"`{ref.removeprefix('refs/heads/')}`")], code, root, not unknown)
-    if re.fullmatch(r"(?i)merges", route) and (unknown or method == "POST"):
+    if re.fullmatch(r"(?i)merges", route):
         bases = body.get("base")
         dests = _branch_names(bases) if bases else [(f"refs/heads/{code.base}", "the default branch")]
         return _judge_ref_write(shown, [("either", v) for v in body.get("head")], dests, code, root, not unknown)
     r = re.fullmatch(r"(?i)branches/(.+)/rename", route)
-    if r and (unknown or method == "POST"):
+    if r:
         return _judge_ref_write(shown, [("name", r.group(1))], _branch_names(body.get("new_name")), code, root, not unknown)
     return None, None
 

@@ -88,6 +88,12 @@ CARRIES = [
     "gh api -X PATCH repos/acme/demo/git/refs/heads/feature -f sha={sha} -F force=true",
     "gh api --method PATCH repos/acme/demo/git/refs/heads/feature --input patch.json",
     "gh api -X PATCH repos/acme/demo/git/refs/heads/release/1 -f sha={sha}",
+    # GitHub takes another method but GET, HEAD and DELETE for the write too: gh sends POST with fields.
+    "gh api repos/acme/demo/git/refs/heads/feature -f sha={sha} -F force=true",
+    "gh api -X PUT repos/acme/demo/git/refs/heads/feature -f sha={sha}",
+    "gh api -X PATCH repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -f sha={sha}",
+    "gh api -X PUT repos/acme/demo/merges -f base=feature -f head=prototype/x",
+    "gh api -X PATCH repos/acme/demo/branches/prototype/x/rename -f new_name=feature-2",
     "gh api -X POST repos/acme/demo/merges -f base=feature -f head=prototype/x",
     "gh api repos/acme/demo/merges -f base=feature -f head=refs/heads/prototype/x",
     "gh api repos/acme/demo/merges -f base=feature -F head=@head.txt",
