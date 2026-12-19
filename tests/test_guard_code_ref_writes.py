@@ -250,6 +250,36 @@ def test_the_branch_gh_fills_in_is_the_checkouts(tmp_path, monkeypatch, capsys):
         assert d == "allow", (role, why)
 
 
+def _unsure_or_refused(monkeypatch, capsys, root, command):
+    """Asked or refused in a planning session, refused in the conductor."""
+    d, why = _decide(monkeypatch, capsys, root, bash(command), None)
+    assert d == "deny" or (d == "ask" and "allow it only if it puts no `prototype/*` branch's code" in why), (command, why)
+    d, why = _decide(monkeypatch, capsys, root, bash(command), "conductor")
+    assert d == "deny", (command, why)
+
+
+def test_guard_1(tmp_path, monkeypatch, capsys):
+    root, proto, main = _prepared(tmp_path, branch="feature")
+    for command in (
+        "git switch -q prototype/x && gh api -X POST 'repos/{owner}/{repo}/branches/{branch}/rename' -f new_name=feature-2",
+        "git checkout prototype/x; gh api repos/acme/demo/merges -f base=feature -F head={branch}",
+        "git switch prototype/x && gh api -X POST repos/acme/demo/merges -f base=feature2 -F head={branch}",
+        "git checkout -q prototype/x; gh api -X POST repos/acme/demo/branches/{branch}/rename -f new_name=f2",
+    ):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
+    git(root, "checkout", "-q", "prototype/x")
+    for command in (
+        f"git switch feature && gh api -X PATCH repos/acme/demo/git/refs/heads/{{branch}} -f sha={proto} -F force=true",
+        f"git switch feature && gh api -X POST repos/acme/demo/git/refs -F ref=refs/heads/{{branch}} -f sha={proto}",
+    ):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
+    # Nothing else in the command: as before.
+    git(root, "checkout", "-q", "feature")
+    for role in (None, "conductor"):
+        d, why = _decide(monkeypatch, capsys, root, bash("echo hi && gh api -X POST repos/acme/demo/branches/{branch}/rename -f new_name=f2"), role)
+        assert d == "allow", (role, why)
+
+
 # ---------- the same calls carrying no prototype code: as today ----------
 
 

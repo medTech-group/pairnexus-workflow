@@ -10303,10 +10303,11 @@ def _branch_names(values: list[str | None]) -> list[tuple[str | None, str]]:
     return [(f"refs/heads/{v}", f"`{v}`") if _ref_value(v) is not None else (None, "") for v in values]
 
 
-def _gh_ref_write(seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: Path) -> tuple[str | None, str | None]:
+def _gh_ref_write(seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: Path, moves=lambda: False) -> tuple[str | None, str | None]:
     """A `gh api` call's ref write (`POST …/git/refs`, `PATCH …/git/refs/<ref>`,
     `POST …/merges`, `POST …/branches/<branch>/rename`) that may put a
-    `prototype/*` branch's code on another branch."""
+    `prototype/*` branch's code on another branch. `moves`: whether another
+    part of the command may change which branch HEAD names (`_moves_head`)."""
     method = call.method
     unknown = bool(_EXPANDS.search(method))
     if method in ("GET", "HEAD", "DELETE"):
@@ -10314,9 +10315,9 @@ def _gh_ref_write(seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: 
     current: dict[str, str | None] = {}
 
     def branch() -> str | None:
-        """The checkout's branch, as gh fills `{branch}` in."""
+        """The checkout's branch, as gh fills `{branch}` in; None when the guard can't tell which it will be."""
         if "b" not in current:
-            current["b"] = (_head_branch(seg.cwd, []) or None) if seg.cwd else None
+            current["b"] = (_head_branch(seg.cwd, []) or None) if seg.cwd and not moves() else None
         return current["b"]
 
     path = _api_path(call.path) if call.path else ""
@@ -10331,7 +10332,7 @@ def _gh_ref_write(seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: 
         if path and _plain_resource(path) and not seg.fed:
             return None, None
         if seg.fed or body.unread or any(k in _REF_FIELDS for k, _ in body.fields):
-            why = "xargs gives it more words" if seg.fed else "its path is one the shell fills in"
+            why = "xargs gives it more words" if seg.fed else "gh fills in `{branch}` as the command runs" if "{branch}" in path else "its path is one the shell fills in"
             return None, f"`gh api {_brief(call.word) or '…'}` may put a `prototype/*` branch's code on another branch: {why}, so the guard can't tell which route it calls"
         return None, None
     if _another_repo(m.group(1), code.repo or ""):
@@ -10368,6 +10369,13 @@ def _ref_writes_code(segs: list[Seg], code: _Code, root: Path) -> tuple[str | No
     if own:
         _PUSH_MEMO = {}
     unsure, started = None, time.monotonic()
+    moved: list[bool] = []
+
+    def moves() -> bool:
+        if not moved:
+            moved.append(_moves_head(code.changers or _Changers(segs, root)) is not None)
+        return moved[0]
+
     try:
         for seg in segs:
             k = _vcs_index(seg.words, "conductor")  # behind any wrapper, in either session
@@ -10377,7 +10385,7 @@ def _ref_writes_code(segs: list[Seg], code: _Code, root: Path) -> tuple[str | No
                 continue
             if time.monotonic() - started > _PUSH_RULE_SECONDS:
                 return None, "the guard can't tell what the command's GitHub calls would put on a branch: there are too many to read in time"
-            refusal, why = _gh_ref_write(seg, toks, call, code, root)
+            refusal, why = _gh_ref_write(seg, toks, call, code, root, moves)
             if refusal:
                 return refusal, None
             unsure = unsure or why
