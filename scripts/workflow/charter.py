@@ -772,8 +772,11 @@ class SpliceError(ValueError):
 
 def section_problem(body: str) -> str | None:
     """Why the tracking issue's body has no one charter section (one
-    SECTION_BEGIN, then one SECTION_END), or None when it has. `splice` and
-    `workflow state put` refuse a body by it (#324)."""
+    SECTION_BEGIN, then one SECTION_END), or has the run's state block (either
+    of its markers) inside it, where `splice` would drop it (#1046); None when
+    neither. `splice` and `workflow state put` refuse a body by it (#324)."""
+    from . import state as state_mod  # state imports this module
+
     body = body or ""
     begins, ends = body.count(SECTION_BEGIN), body.count(SECTION_END)
     if begins != 1 or ends != 1:
@@ -781,8 +784,15 @@ def section_problem(body: str) -> str | None:
             f"the body needs exactly one {SECTION_BEGIN} and one {SECTION_END} around its charter section "
             f"(it has {begins} and {ends}); add them around the charter, as templates/tracking-issue.md has them"
         )
-    if body.index(SECTION_END) < body.index(SECTION_BEGIN) + len(SECTION_BEGIN):
+    start, end = body.index(SECTION_BEGIN) + len(SECTION_BEGIN), body.index(SECTION_END)
+    if end < start:
         return f"{SECTION_END} comes before {SECTION_BEGIN}; put the charter section between them"
+    if any(mark in body[start:end] for mark in state_mod.MARKERS):
+        return (
+            f"the state block is inside the charter section, between {SECTION_BEGIN} and {SECTION_END}, "
+            f"where splicing the charter would drop it; move the whole block, from {state_mod.MARKERS[0]} "
+            f"to {state_mod.MARKERS[1]}, below {SECTION_END}"
+        )
     return None
 
 
