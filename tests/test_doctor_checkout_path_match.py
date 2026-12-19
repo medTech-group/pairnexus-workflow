@@ -191,14 +191,23 @@ def _gh_said(tmp_path, k, stderr_of, home_above=False):
     return root, _lines(r)["github.ruleset"]["message"]
 
 
+def _uncut(text):
+    """`gh`'s line as doctor shows it with nothing taken out of it: whole, or
+    cut only at its end (`_scrubbed`'s 120 characters), however long
+    pytest's tmp_path is."""
+    from workflow import doctor
+
+    return doctor._shown(text, 120)
+
+
 def test_gh_error_text_naming_a_path_around_the_checkouts_keeps_it_whole(tmp_path):
     root, said = _gh_said(tmp_path, "around", lambda root: f"gh: open /mnt{root}/h.yml: denied")
-    assert f"open /mnt{root}/h.yml: denied" in said, said
+    assert _uncut(f"gh: open /mnt{root}/h.yml: denied") in said, said
 
 
 def test_gh_error_text_naming_a_sibling_path_keeps_it_whole(tmp_path):
     root, said = _gh_said(tmp_path, "sib", lambda root: f"gh: open {root.parent}/proj-old/h.yml: denied")
-    assert f"open {root.parent}/proj-old/h.yml: denied" in said, said
+    assert _uncut(f"gh: open {root.parent}/proj-old/h.yml: denied") in said, said
 
 
 def test_gh_error_text_naming_a_file_in_the_checkout_names_it_relative_to_it(tmp_path):
