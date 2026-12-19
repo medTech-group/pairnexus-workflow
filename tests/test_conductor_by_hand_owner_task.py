@@ -107,6 +107,9 @@ def _check_note_336(note: str) -> None:
     why = _sentence(note, "New issues to sort")
     assert "Waiting on a person" in why, why
     _sentence(note, "Nothing else changes")
+    words = note[note.index("- **Words read:**"):note.index("- **For projects updating:**")]
+    assert "a run goes up by 20 words" in words, words
+    assert "`tests/test_words_read.py`" in words, words
     updating = note[note.index("For projects updating"):]
     assert "`VERSION` is unchanged" in updating, updating
     assert "`tests/test_conductor_by_hand_owner_task.py`" in updating, updating
