@@ -26,6 +26,7 @@ from changelog_notes import entry, released, released_log, since_0110
 from conftest import KIT, git
 from kit_text import _sentence
 from test_guard_code_commits import CODE, _change, _clone
+from test_guard_code_writers import bash
 from test_guard_code_writers import hook as event_hook
 
 pytestmark = pytest.mark.usefixtures("_no_user_git_config")
@@ -66,10 +67,6 @@ def _files(root, sha, **extra):
 
 def mcp(name, **inp):
     return {"tool_name": f"mcp__github__{name}", "tool_input": inp}
-
-
-def _bash(command):
-    return {"tool_name": "Bash", "tool_input": {"command": command}}
 
 
 def _decide(monkeypatch, capsys, root, event, role):
@@ -166,7 +163,7 @@ def test_each_gh_api_ref_write_carrying_a_prototypes_code_is_refused(tmp_path, m
     role, branch = SESSIONS[who]
     root, proto, main = _prepared(tmp_path, branch=branch)
     for command in CARRIES:
-        d, why = _decide(monkeypatch, capsys, root, _bash(_fill(command, proto, main)), role)
+        d, why = _decide(monkeypatch, capsys, root, bash(_fill(command, proto, main)), role)
         assert d == "deny" and "`prototype/x`" in why and "`prototype/*` branch" in why, (who, command, why)
 
 
@@ -193,10 +190,10 @@ def test_create_branch_from_a_prototype_branch_is_refused(tmp_path, monkeypatch,
 def test_the_refusal_says_what_to_do_instead(tmp_path, monkeypatch, capsys):
     root, proto, main = _prepared(tmp_path)
     command = _fill(CARRIES[0], proto, main)
-    d, why = _decide(monkeypatch, capsys, root, _bash(command), None)
+    d, why = _decide(monkeypatch, capsys, root, bash(command), None)
     assert d == "deny" and f"commit {proto[:7]} is on `prototype/x`" in why and "`refs/heads/feature-2`" in why, why
     assert "only ticket sessions (`WORKFLOW_ROLE=ticket`) write code" in why, why
-    d, why = _decide(monkeypatch, capsys, root, _bash(command), "conductor")
+    d, why = _decide(monkeypatch, capsys, root, bash(command), "conductor")
     assert d == "deny" and "the conductor writes no code" in why, why
 
 
@@ -211,7 +208,7 @@ def test_a_commit_on_top_of_a_prototype_branch_carries_its_code(tmp_path, monkey
     top = git(root, "rev-parse", "HEAD").strip()
     git(root, "checkout", "-q", "feature")
     for role in (None, "conductor"):
-        d, why = _decide(monkeypatch, capsys, root, _bash(f"gh api repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -f sha={top}"), role)
+        d, why = _decide(monkeypatch, capsys, root, bash(f"gh api repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -f sha={top}"), role)
         assert d == "deny" and "`prototype/x`" in why, (role, why)
 
 
@@ -219,7 +216,7 @@ def test_a_prototype_branch_only_on_the_local_clone_counts_too(tmp_path, monkeyp
     """Its tracking ref gone, the local branch still says where the commit is."""
     root, proto, main = _prepared(tmp_path)
     git(root, "update-ref", "-d", "refs/remotes/origin/prototype/x")
-    d, why = _decide(monkeypatch, capsys, root, _bash(_fill(CARRIES[0], proto, main)), "conductor")
+    d, why = _decide(monkeypatch, capsys, root, bash(_fill(CARRIES[0], proto, main)), "conductor")
     assert d == "deny" and "`prototype/x`" in why, why
 
 
@@ -232,17 +229,17 @@ def test_the_branch_gh_fills_in_is_the_checkouts(tmp_path, monkeypatch, capsys):
         "gh api -X POST repos/acme/demo/merges -f base=feature -F 'head={branch}'",
     ):
         for role in (None, "conductor"):
-            d, why = _decide(monkeypatch, capsys, root, _bash(command), role)
+            d, why = _decide(monkeypatch, capsys, root, bash(command), role)
             assert d == "deny" and "`prototype/x`" in why, (command, role, why)
     # A raw field (`-f`) is sent as written: `{branch}` there names no branch.
     for role in (None, "conductor"):
-        d, why = _decide(monkeypatch, capsys, root, _bash("gh api -X POST repos/acme/demo/merges -f base=feature -f 'head={branch}'"), role)
+        d, why = _decide(monkeypatch, capsys, root, bash("gh api -X POST repos/acme/demo/merges -f base=feature -f 'head={branch}'"), role)
         assert d == "allow", (role, why)
-        d, why = _decide(monkeypatch, capsys, root, _bash("gh api -X POST 'repos/{owner}/{repo}/branches/{branch}/rename' -F 'new_name=prototype/{branch}'"), role)
+        d, why = _decide(monkeypatch, capsys, root, bash("gh api -X POST 'repos/{owner}/{repo}/branches/{branch}/rename' -F 'new_name=prototype/{branch}'"), role)
         assert d == "allow", (role, why)
     git(root, "checkout", "-q", "feature")
     for role in (None, "conductor"):
-        d, why = _decide(monkeypatch, capsys, root, _bash("gh api -X POST 'repos/{owner}/{repo}/branches/{branch}/rename' -f new_name=feature-2"), role)
+        d, why = _decide(monkeypatch, capsys, root, bash("gh api -X POST 'repos/{owner}/{repo}/branches/{branch}/rename' -f new_name=feature-2"), role)
         assert d == "allow", (role, why)
 
 
@@ -258,10 +255,10 @@ def test_the_same_calls_carrying_no_prototype_code_decide_as_today(tmp_path, mon
     other, oproto, omain = _prepared(tmp_path / "any", "any", branch=branch)
     same = who in ("attended", "attended by its role", "conductor")  # the others are ticket sessions under "any"
     for command in CLEAN:
-        d, why = _decide(monkeypatch, capsys, root, _bash(_fill(command, proto, main)), role)
+        d, why = _decide(monkeypatch, capsys, root, bash(_fill(command, proto, main)), role)
         assert d == "allow", (who, command, why)
         if same:
-            assert _decide(monkeypatch, capsys, other, _bash(_fill(command, oproto, omain)), role)[0] == "allow", (who, command)
+            assert _decide(monkeypatch, capsys, other, bash(_fill(command, oproto, omain)), role)[0] == "allow", (who, command)
     for inp in (
         {"owner": "acme", "repo": "demo", "branch": "feature-2", "from_branch": "feature"},
         {"owner": "acme", "repo": "demo", "branch": "feature-2"},
@@ -284,7 +281,7 @@ def test_a_call_the_guard_cant_place_is_asked_in_a_planning_session(tmp_path, mo
     role, branch = PLANNING[who]
     root, proto, main = _prepared(tmp_path, branch=branch)
     for command in UNSURE:
-        d, why = _decide(monkeypatch, capsys, root, _bash(_fill(command, proto, main)), role)
+        d, why = _decide(monkeypatch, capsys, root, bash(_fill(command, proto, main)), role)
         assert d == "ask" and "allow it only if it puts no `prototype/*` branch's code" in why, (who, command, why)
     d, why = _decide(monkeypatch, capsys, root, mcp("create_branch", owner="acme", repo="demo", branch="feature-2", from_branch=["prototype/x"]), role)
     assert d == "ask" and "allow it only if it puts no `prototype/*` branch's code" in why, (who, why)
@@ -293,7 +290,7 @@ def test_a_call_the_guard_cant_place_is_asked_in_a_planning_session(tmp_path, mo
 def test_a_call_the_guard_cant_place_is_refused_in_the_conductor(tmp_path, monkeypatch, capsys):
     root, proto, main = _prepared(tmp_path)
     for command in UNSURE:
-        d, why = _decide(monkeypatch, capsys, root, _bash(_fill(command, proto, main)), "conductor")
+        d, why = _decide(monkeypatch, capsys, root, bash(_fill(command, proto, main)), "conductor")
         # A `base` the conductor can't read, and fields xargs may add, are refused today already, by those rules' words.
         today = ("base=$BASE" in command and "can't tell which branch `base=$BASE` is" in why) or ("xargs" in command and "xargs gives it more words" in why)
         assert d == "deny" and ("the conductor writes no code" in why or today), (command, why)
@@ -307,14 +304,14 @@ def test_a_call_the_guard_cant_place_is_refused_in_the_conductor(tmp_path, monke
 
 def test_an_unplaced_commit_says_to_fetch_it(tmp_path, monkeypatch, capsys):
     root, proto, main = _prepared(tmp_path)
-    d, why = _decide(monkeypatch, capsys, root, _bash(_fill(UNSURE[0], proto, main)), "conductor")
+    d, why = _decide(monkeypatch, capsys, root, bash(_fill(UNSURE[0], proto, main)), "conductor")
     assert d == "deny" and f"commit `{UNKNOWN}`" in why and "git fetch" in why, why
 
 
 @pytest.mark.parametrize("mode", ["dontAsk", "bypassPermissions"])
 def test_where_nobody_is_asked_an_unsure_call_is_refused(tmp_path, monkeypatch, capsys, mode):
     root, proto, main = _prepared(tmp_path)
-    event = {**_bash(_fill(UNSURE[0], proto, main)), "permission_mode": mode}
+    event = {**bash(_fill(UNSURE[0], proto, main)), "permission_mode": mode}
     d, why = _decide(monkeypatch, capsys, root, event, None)
     assert d == "deny" and "allow it only if it puts no `prototype/*` branch's code" in why, why
 
@@ -324,9 +321,9 @@ def test_an_unsure_call_beside_another_ask_asks_both(tmp_path, monkeypatch, caps
     in the conductor its refusal stands."""
     root, proto, main = _prepared(tmp_path)
     command = _fill(UNSURE[0], proto, main) + " && gh api -X POST repos/acme/demo/merges -f head=other"
-    d, why = _decide(monkeypatch, capsys, root, _bash(command), None)
+    d, why = _decide(monkeypatch, capsys, root, bash(command), None)
     assert d == "ask" and "merges API" in why and "allow it only if it puts no `prototype/*` branch's code" in why, why
-    d, why = _decide(monkeypatch, capsys, root, _bash(command), "conductor")
+    d, why = _decide(monkeypatch, capsys, root, bash(command), "conductor")
     assert d == "deny" and "merges API" in why, why
 
 
@@ -342,7 +339,7 @@ def test_under_any_or_absent_every_case_decides_as_today(tmp_path, monkeypatch, 
     root, proto, main = _prepared(tmp_path, code_writers, branch=branch)
     ticket = who in ("mistyped WORKFLOW_ROLE", "branch-only ticket session")  # ticket sessions under "any", with their own rules
     for command in CARRIES + CLEAN + UNSURE:
-        d, why = _decide(monkeypatch, capsys, root, _bash(_fill(command, proto, main)), role)
+        d, why = _decide(monkeypatch, capsys, root, bash(_fill(command, proto, main)), role)
         assert "`prototype/*`" not in why, (code_writers, who, command, why)
         if not ticket and command in CARRIES and not ("merges" in command and "base=" not in command):  # no base: the default branch, refused today
             assert d == "allow", (code_writers, who, command, why)
@@ -358,9 +355,9 @@ def test_a_ticket_session_decides_as_today(tmp_path, monkeypatch, capsys):
     root, proto, main = _prepared(tmp_path / "ticket", branch="claude/build-1")
     other, oproto, omain = _prepared(tmp_path / "any", "any", branch="claude/build-1")
     for command in CARRIES + CLEAN + UNSURE:
-        d, why = _decide(monkeypatch, capsys, root, _bash(_fill(command, proto, main)), "ticket")
+        d, why = _decide(monkeypatch, capsys, root, bash(_fill(command, proto, main)), "ticket")
         assert "`prototype/*`" not in why, (command, why)
-        assert d == _decide(monkeypatch, capsys, other, _bash(_fill(command, oproto, omain)), "ticket")[0], command
+        assert d == _decide(monkeypatch, capsys, other, bash(_fill(command, oproto, omain)), "ticket")[0], command
     for inp in (
         {"owner": "acme", "repo": "demo", "branch": "claude/build-1-x", "from_branch": "prototype/x"},
         {"owner": "acme", "repo": "demo", "branch": "feature-2", "from_branch": "prototype/x"},
@@ -415,6 +412,15 @@ def test_an_mcp_calls_repository_is_read_through_the_shared_helper():
     for inp in ({}, {"owner": "acme"}, {"owner": "", "repo": "demo"}, {"owner": 7, "repo": "demo"}):
         assert guard._mcp_repo(inp, "acme/demo") == "acme/demo", inp
     assert "\n- `_mcp_repo`: in `guard.py`" in PAGE.read_text()
+
+
+def test_the_tests_build_a_bash_event_with_the_shared_builder():
+    """`bash` from `test_guard_code_writers`, not a copy of it."""
+    from pathlib import Path
+
+    import test_guard_code_writers
+
+    assert "def " + "_bash(" not in Path(__file__).read_text() and bash is test_guard_code_writers.bash
 
 
 # ---------- the changelog ----------
