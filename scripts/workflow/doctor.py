@@ -3692,13 +3692,12 @@ def _wrangler_configs(i: Inputs) -> tuple[list[str], list[str]]:
     folder, a broken link), to be named."""
     found, unlisted = [], []
 
-    def cant_list(e: OSError) -> None:
-        unlisted.append(PurePosixPath(*Path(os.path.relpath(e.filename or i.root, i.root)).parts).as_posix())
+    def from_root(folder, *names: str) -> str:  # a folder (and a name in it) as a POSIX path from the root
+        return PurePosixPath(*Path(os.path.relpath(folder, i.root)).parts, *names).as_posix()
 
-    for folder, folders, files in os.walk(i.root, onerror=cant_list):
+    for folder, folders, files in os.walk(i.root, onerror=lambda e: unlisted.append(from_root(e.filename or i.root))):
         here = set(files) | set(folders)
-        rel = os.path.relpath(folder, i.root)
-        found += [PurePosixPath(*Path(rel).parts, n).as_posix() for n in (*WRANGLER_JSON, WRANGLER_TOML) if n in here]
+        found += [from_root(folder, n) for n in (*WRANGLER_JSON, WRANGLER_TOML) if n in here]
         folders[:] = sorted(d for d in folders if not d.startswith(".") and d not in WRANGLER_SKIPPED)
     return found, unlisted
 
