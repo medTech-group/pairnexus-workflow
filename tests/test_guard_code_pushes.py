@@ -311,7 +311,7 @@ def test_ordinary_parts_beside_a_push_leave_it_judged(proj, monkeypatch, capsys)
     for command in (
         "git fetch && git push origin feature",
         "git fetch origin main && git push origin feature",
-        "git gc && git push origin feature",
+        "git gc && git push --no-recurse-submodules origin feature",  # #420 (the guard)
         "git status && git push -u origin HEAD",
         "git push origin feature && git push origin HEAD:refs/heads/feature-2",
         "git config user.email me@example.com && git push origin feature",
@@ -439,8 +439,8 @@ def test_a_switch_before_a_bare_push_that_seems_to_go_elsewhere(proj, tmp_path, 
         "git config -z remote.origin.url && git push origin feature",
         "git -c push.autoSetupRemote=true push origin feature",
         "git config push.autoSetupRemote true && git push origin feature",
-        "git branch --contains HEAD && git push origin feature",
-        "git branch --merged main && git push origin feature",
+        "git branch --contains HEAD && git push --no-recurse-submodules origin feature",  # #420 (the guard)
+        "git branch --merged main && git push --no-recurse-submodules origin feature",
         "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x git push https://github.com/acme/sandbox feature",
     ],
 )
@@ -555,7 +555,7 @@ def test_send_pack_with_no_repository(proj, monkeypatch, capsys, command):
     [
         "git config --type bool push.default && git push origin feature",
         "git config -f x.cfg remote.origin.url && git push origin feature",
-        "git tag -l 'v*' && git push origin feature",
+        "git tag -l 'v*' && git push --no-recurse-submodules origin feature",  # #420 (the guard)
     ],
 )
 def test_config_and_tag_reads_with_options_beside_a_push(proj, monkeypatch, capsys, command):
@@ -575,11 +575,11 @@ def test_a_code_push_beside_a_named_dot_git_or_an_upstream_is_still_refused(proj
     "command",
     [
         "git -c http.extraHeader=\"Authorization: Bearer $TOKEN\" push https://github.com/acme/sandbox feature",
-        "git branch --format '%(refname:short)' && git push origin feature",
-        "git branch --sort committerdate && git push origin feature",
+        "git branch --format '%(refname:short)' && git push --no-recurse-submodules origin feature",  # #420 (the guard)
+        "git branch --sort committerdate && git push --no-recurse-submodules origin feature",
         "git config get --show-names --all --regexp '^remote\\.' && git push https://github.com/acme/sandbox x",
         "git push -u origin feature && git push origin HEAD:refs/heads/feature-2",
-        "git branch --sort -committerdate && git push origin feature",
+        "git branch --sort -committerdate && git push --no-recurse-submodules origin feature",
         "git remote prune origin && git push https://github.com/acme/sandbox x",
         "git remote update && git push origin feature",
         "git --config-env=http.extraHeader=AUTH push https://github.com/acme/sandbox x",
