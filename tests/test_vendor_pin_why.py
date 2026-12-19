@@ -209,5 +209,66 @@ def test_an_update_keeps_skills_vendored_at_an_unknown_commit(mattpocock, kit, p
     # Skills the lock records as not vendored, with no commit either, update without it.
     lock["mattpocock_skills"] = "not_vendored"
     (proj / vendor.LOCK).write_text(json.dumps(lock))
+    assert _verified_mattpocock(proj, capsys) == "not_vendored"
     assert _vendor("update", "--kit", str(kit), project=proj) == 0
     assert "the lock records Matt Pocock's skills" not in capsys.readouterr().err
+
+
+def _verified_mattpocock(project, capsys) -> str:
+    """`vendor verify`'s `mattpocock` value for the project."""
+    capsys.readouterr()
+    assert _vendor("verify", project=project) == 0
+    return json.loads(capsys.readouterr().out)["mattpocock"]
+
+
+def test_an_update_keeps_skills_an_older_lock_lists_at_an_unknown_commit(
+    mattpocock, kit, proj, capsys, tmp_path, monkeypatch
+):
+    """A lock from a kit older than `mattpocock_skills`, with no commit read:
+    the skills its files list are vendored, for `vendor verify` and for an
+    update without `--mattpocock`, which refuses rather than remove them."""
+    path = os.environ.get("PATH", "")
+    empty = tmp_path / "empty-bin"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    older = tmp_path / "older-proj"
+    (older / ".claude").mkdir(parents=True)
+    assert _vendor("install", "--kit", str(kit), project=older) == 0
+    monkeypatch.setenv("PATH", path)
+    lock = json.loads((proj / vendor.LOCK).read_text())
+    assert lock["mattpocock_sha"] is None and vendor.MP_NOTICE.as_posix() in lock["files"]
+    del lock["mattpocock_skills"]
+    (proj / vendor.LOCK).write_text(json.dumps(lock))
+
+    assert _verified_mattpocock(proj, capsys) == "vendored"
+    assert _vendor("update", "--kit", str(kit), project=proj) == 1
+    err = capsys.readouterr().err
+    assert "the lock records Matt Pocock's skills (at an unknown commit)" in err, err
+    assert (proj / ".claude/skills/tdd/SKILL.md").exists()
+    assert json.loads((proj / vendor.LOCK).read_text()) == lock
+
+    # An older lock that lists none of them is not vendored, and updates without it.
+    old_lock = json.loads((older / vendor.LOCK).read_text())
+    assert vendor.MP_NOTICE.as_posix() not in old_lock["files"]
+    del old_lock["mattpocock_skills"]
+    (older / vendor.LOCK).write_text(json.dumps(old_lock))
+    assert _verified_mattpocock(older, capsys) == "not_vendored"
+    assert _vendor("update", "--kit", str(kit), project=older) == 0
+    assert "the lock records Matt Pocock's skills" not in capsys.readouterr().err
+
+
+def test_a_commit_in_the_lock_is_vendored_skills_for_verify_and_update(mattpocock, kit, proj, capsys):
+    """`vendor verify` and `vendor update` read the lock's Matt Pocock state
+    alike: a commit recorded means vendored, whatever `mattpocock_skills` says."""
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    lock = json.loads((proj / vendor.LOCK).read_text())
+    sha = lock["mattpocock_sha"]
+    assert sha
+    lock["mattpocock_skills"] = "not_vendored"
+    (proj / vendor.LOCK).write_text(json.dumps(lock))
+
+    assert _verified_mattpocock(proj, capsys) == "vendored"
+    assert _vendor("update", "--kit", str(kit), project=proj) == 1
+    assert f"the lock records Matt Pocock's skills (at {sha})" in capsys.readouterr().err
+    assert json.loads((proj / vendor.LOCK).read_text()) == lock

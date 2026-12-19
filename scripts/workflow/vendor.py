@@ -703,6 +703,18 @@ def read_lock(project: Path) -> dict | None:
     return lock
 
 
+def mattpocock_state(lock: dict) -> str:
+    """The lock's Matt Pocock state: `vendored`, `declined` or `not_vendored`.
+    A commit recorded means vendored; else `mattpocock_skills` says; a lock
+    older than that key, with no commit read, is vendored when its files list
+    the skills' licence (`MP_NOTICE`) (#1058)."""
+    if lock.get("mattpocock_sha"):
+        return "vendored"
+    if lock.get("mattpocock_skills"):
+        return lock["mattpocock_skills"]
+    return "vendored" if MP_NOTICE.as_posix() in (lock.get("files") or {}) else "not_vendored"
+
+
 def _write_lock(project: Path, lock: dict) -> None:
     (project / LOCK).parent.mkdir(parents=True, exist_ok=True)
     (project / LOCK).write_text(json.dumps(lock, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -802,8 +814,7 @@ def install(
     if mattpocock is not None and no_mattpocock:
         raise VendorError("give --mattpocock or --no-mattpocock, not both")
     # Vendored with no commit read too (#1058): the update would remove them.
-    mp_vendored = lock.get("mattpocock_sha") or lock.get("mattpocock_skills") == "vendored"
-    if update and mp_vendored and mattpocock is None and not no_mattpocock:
+    if update and mattpocock_state(lock) == "vendored" and mattpocock is None and not no_mattpocock:
         at, checkout = (
             (lock["mattpocock_sha"], "<checkout at SHA>")
             if lock.get("mattpocock_sha")
@@ -1065,7 +1076,7 @@ def verify(project: Path) -> dict:
     plugin_too = any(
         (_settings(project, rel).get("enabledPlugins") or {}).get(PLUGIN_KEY) for rel in (SETTINGS, SETTINGS_LOCAL)
     )
-    mp = lock.get("mattpocock_skills") or ("vendored" if lock.get("mattpocock_sha") else "not_vendored")
+    mp = mattpocock_state(lock)
     return {
         "version": lock.get("kit_version"),
         "missing": missing,
