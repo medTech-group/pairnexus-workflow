@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import time
+import tomllib
 
 from changelog_notes import since_0110
 from conftest import KIT
@@ -363,14 +364,27 @@ def test_a_toml_environment_name_that_isnt_a_bare_key_is_quoted(tmp_path):
 
 def test_an_environment_name_holding_a_control_character_is_escaped_once(tmp_path):
     # Round 2 of #1115: a JSON name holding a control character showed a literal backslash (escaped twice).
-    toml = _with(tmp_path, "toml", SENSITIVE_OFF, {"wrangler.toml": URLS_OFF + '\n[env."a\\u001bb\\tc"]\npreview_urls = true\n'})
+    # Round 1 of #1121: one past U+FFFF that can't be printed (a tag, a private-use one) is TOML's `\UXXXXXXXX`,
+    # never JSON's surrogate pair, which TOML can't read back.
+    wide = ("a\\U000E0067b", "\\U000F0000", "tag\\U000E0067")
+    # One that can be printed (an emoji) shows as it is.
+    text = URLS_OFF + "".join(f'\n[env."{k}"]\npreview_urls = true\n' for k in ("a\\u001bb\\tc", "x\U0001F600") + wide)
+    toml = _with(tmp_path, "toml", SENSITIVE_OFF, {"wrangler.toml": text})
     json_ = _with(tmp_path, "json", SENSITIVE_OFF,
-                  {"wrangler.json": json.dumps({"preview_urls": False, "env": {"a\x1bb\tc\\d\"e\u200bf": {"preview_urls": True}}})})
+                  {"wrangler.json": json.dumps({"preview_urls": False, "env": {"a\x1bb\tc\\d\"e\u200bf": {"preview_urls": True},
+                                                            "tag\U000E0067": {"preview_urls": True}}})})
     t_new, t_dev, j_new, j_dev = (_urls(r) for r in _reports(tmp_path, [(toml, (), NEW), (toml, (), DEV), (json_, (), NEW), (json_, (), DEV)]))
     for line in (t_new, t_dev):
         assert '`[env."a\\u001bb\\tc"]`' in line["message"], line
+        for k in wide:
+            assert f'`[env."{k}"]`' in line["message"], (k, line)
+        assert '`[env."x\U0001F600"]`' in line["message"], line
+        # Each table it names reads back as the config's own environment.
+        shown = re.findall(r"`(\[env\.[^`]*\])`", line["message"])
+        assert sorted(k for s in shown for k in tomllib.loads(s + "\nx = 1")["env"]) == sorted(tomllib.loads(text)["env"]), line
     for line in (j_new, j_dev):
         assert '`"env": {"a\\u001bb\\tc\\\\d\\"e\\u200bf": …}`' in line["message"], line
+        assert '`"env": {"tag\\udb40\\udc67": …}`' in line["message"], line  # JSON's own notation for it
     for line in (t_new, t_dev, j_new, j_dev):
         assert "\\\\u" not in line["message"] and "\x1b" not in line["message"] and "\\^" not in line["message"], line
 

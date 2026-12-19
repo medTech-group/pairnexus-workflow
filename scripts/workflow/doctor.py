@@ -3471,10 +3471,15 @@ def _read_runs(i: Inputs) -> _Answer:
 def _quoted(name: str, toml: bool = False) -> str:
     """`name` as a string for a code span: a JSON string, or with `toml` a
     TOML basic string (`adopt.toml_string`), a backtick written `\\u0060`,
-    as both read it. What can't be printed is left to `_printable` (or
-    `Words`), which escapes it once. `_named` and `_env_named` quote names
-    through it (#1121)."""
-    text = toml_string(name) if toml else json.dumps(name, ensure_ascii=False)
+    as both read it. In TOML, a character past U+FFFF that can't be printed
+    is written `\\UXXXXXXXX`, since TOML can't read JSON's surrogate pair.
+    What else can't be printed is left to `_printable` (or `Words`), which
+    escapes it once. `_named` and `_env_named` quote names through it
+    (#1121)."""
+    if toml:
+        text = "".join(f"\\U{ord(c):08X}" if ord(c) > 0xFFFF and not c.isprintable() else c for c in toml_string(name))
+    else:
+        text = json.dumps(name, ensure_ascii=False)
     return text.replace("`", "\\u0060")
 
 
