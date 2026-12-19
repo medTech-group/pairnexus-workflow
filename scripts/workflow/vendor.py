@@ -420,19 +420,12 @@ def plan(kit: Path, mattpocock: Path | None, symlinks: list[str] | None = None) 
 GIT_TIMEOUT = 30  # seconds, for `git rev-parse HEAD` in a checkout
 
 
-def _git_sha(path: Path) -> tuple[str | None, str]:
-    """The checkout's commit, or None and why, from what running `git` gave:
-    it couldn't start (none on the PATH), didn't answer in GIT_TIMEOUT, or
-    failed (not a git checkout). The lock records the commit as unknown rather
-    than the command ending in a traceback (#333)."""
-    done = proc.run(["git", "rev-parse", "HEAD"], cwd=path, timeout=GIT_TIMEOUT)
-    if not done.started:
-        return None, "git isn't on the PATH or won't start"
-    if done.timed_out:
-        return None, f"git didn't answer within {GIT_TIMEOUT} seconds"
-    if done.code != 0:
-        return None, "not a git checkout, or git can't read its commit"
-    return done.out.decode("utf-8", errors="replace").strip(), ""
+def _git_sha(path: Path) -> str | None:
+    """The checkout's commit, or None when `git` couldn't start (none on the
+    PATH), didn't answer in GIT_TIMEOUT or failed (not a git checkout): the
+    lock records the commit as unknown rather than ending in a traceback (#333)."""
+    out = proc.output(["git", "rev-parse", "HEAD"], cwd=path, timeout=GIT_TIMEOUT)
+    return out.strip() if out is not None else None
 
 
 def pinned_mattpocock_sha(kit: Path) -> str | None:
@@ -581,11 +574,11 @@ def install(
         )
     mp_sha = None
     if mattpocock:
-        mp_sha, why = _git_sha(mattpocock)
+        mp_sha = _git_sha(mattpocock)
         pinned = pinned_mattpocock_sha(kit)
         if pinned and mp_sha != pinned:
             warnings.append(
-                f"the mattpocock checkout is at {mp_sha or f'an unknown commit ({why})'}, "
+                f"the mattpocock checkout is at {mp_sha or 'an unknown commit (not a git checkout)'}, "
                 f"but the kit pins {pinned} (.claude-plugin/marketplace.json)"
             )
     if strict_pin and warnings:
@@ -717,7 +710,7 @@ def install(
     version = (kit / "VERSION").read_text().strip() if (kit / "VERSION").exists() else "unknown"
     new_lock = {
         "kit_version": version,
-        "kit_sha": _git_sha(kit)[0],
+        "kit_sha": _git_sha(kit),
         "mattpocock_sha": mp_sha if mattpocock else None,
         "mattpocock_skills": mp_state,
         "files": lock_files,
