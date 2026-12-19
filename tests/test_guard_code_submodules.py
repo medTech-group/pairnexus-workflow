@@ -168,6 +168,24 @@ def test_the_guard_round_1_b_without_submodules(tmp_path, monkeypatch, capsys):
         assert hook(monkeypatch, capsys, root, ROUND_1_B[0], role) == ("allow", ""), role
 
 
+@pytest.mark.parametrize("before", ["HOME={home} ", "git config submodule.recurse true && "])
+def test_recursion_set_by_the_command_for_a_push_by_url(subs, tmp_path, monkeypatch, capsys, before):
+    """A push by URL with its refspecs goes there whatever the config says,
+    but what the command sets still decides whether git recurses."""
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".gitconfig").write_text("[submodule]\n\trecurse = true\n")
+    url = _bare(tmp_path)
+    command = before.format(home=home) + f"git push {url} feature"
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    d, why = hook(monkeypatch, capsys, subs, command, "conductor")
+    assert d == "deny" and MINE in why, (command, d, why)
+    off = before.format(home=home) + f"git push --no-recurse-submodules {url} feature"
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, subs, off, role) == ("allow", ""), (off, role)
+
+
 # ---------- recursion off: as today ----------
 
 
