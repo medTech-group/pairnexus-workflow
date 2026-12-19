@@ -931,7 +931,8 @@ def cmd_charter(a) -> int:
         try:
             plan = charter_mod.parse_tickets(a.tickets) if a.tickets else None
             est = _json(a.estimate) if a.estimate else None
-            new = charter_mod.splice(_read(a.body), charter_mod.to_markdown(c, plan, _page_profile(), est))
+            page = charter_mod.to_markdown(c, plan, _page_profile(), est)
+            new = charter_mod.splice(_read(a.body), page, charter_mod.page_texts(c, plan, est))
         except (ValueError, OSError) as e:
             print(f"workflow charter splice: {e}", file=sys.stderr)
             return 1
