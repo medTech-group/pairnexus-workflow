@@ -2080,6 +2080,11 @@ def cmd_vendor(a) -> int:
             problems.append("missing: " + ", ".join(r["missing"]))
         if not r["hooks_ok"]:
             problems.append("the kit's hooks aren't all in .claude/settings.json; run `vendor update`")
+        if not r["guard_ok"]:
+            problems.append(
+                "the guard's hook entry in .claude/settings.json differs from the kit's "
+                "(its matcher, or a field of its hook such as timeout, onFailure or command); run `vendor update`"
+            )
         if r["plugin_also_enabled"]:
             problems.append(f"the {vendor_mod.PLUGIN_KEY} plugin is enabled too: pick one mode")
         if r["conflicts"]:

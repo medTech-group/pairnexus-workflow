@@ -1,0 +1,304 @@
+"""Vendoring checks the guard's hook entry in full and needs no `git` (#333).
+Through `workflow vendor …` (`cli.main`), in a temporary project."""
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+from changelog_notes import entry
+from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
+
+from workflow import cli, vendor
+
+SETTINGS = ".claude/settings.json"
+CLI_PATH = f'"$CLAUDE_PROJECT_DIR/{vendor.HOOK_TAG}"'
+
+
+def _vendor(*args, project) -> int:
+    return cli.main(["vendor", *args, "--project", str(project)])
+
+
+def _settings(project) -> dict:
+    return json.loads((project / SETTINGS).read_text())
+
+
+def _write_settings(project, settings: dict) -> None:
+    (project / SETTINGS).write_text(json.dumps(settings, indent=2))
+
+
+def _kit_entries(settings: dict) -> dict:
+    return {
+        ev: [e for e in entries if any(vendor._is_kit_hook(h) for h in e["hooks"])]
+        for ev, entries in settings["hooks"].items()
+        if any(vendor._is_kit_hook(h) for e in entries for h in e["hooks"])
+    }
+
+
+# ---------- `vendor verify` compares the guard's entry in full ----------
+
+
+def _guard(settings: dict) -> dict:
+    (entry,) = _kit_entries(settings)["PreToolUse"]
+    (hook,) = entry["hooks"]
+    return hook
+
+
+DIFFERS = "the guard's hook entry in .claude/settings.json differs from the kit's"
+
+
+def _fails_plainly(proj, capsys) -> str:
+    """verify exits 1 with the one plain line, and `guard_ok` false in its JSON."""
+    capsys.readouterr()
+    assert _vendor("verify", project=proj) == 1
+    out = capsys.readouterr()
+    assert json.loads(out.out)["guard_ok"] is False
+    (line,) = [l for l in out.err.splitlines() if DIFFERS in l]
+    assert "run `vendor update`" in line
+    return out.err
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda h: h.update(timeout=15),
+        lambda h: h.pop("timeout"),
+        lambda h: h.update(onFailure="continue"),
+        lambda h: h.pop("onFailure"),
+        lambda h: h.update(command=f"python3 {CLI_PATH} hook guard"),
+        lambda h: h.update(timeout="30"),
+        lambda h: h.update({"async": True}),
+        lambda h: h.pop("type"),
+        lambda h: h.update(type="prompt"),
+    ],
+)
+def test_verify_reports_a_guard_entry_that_differs(mattpocock, kit, proj, capsys, change):
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    s = _settings(proj)
+    change(_guard(s))
+    _write_settings(proj, s)
+    _fails_plainly(proj, capsys)
+    # `vendor update` writes it back as the kit does, and verify passes.
+    assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    capsys.readouterr()
+    assert _vendor("verify", project=proj) == 0
+    assert json.loads(capsys.readouterr().out)["guard_ok"] is True
+
+
+def test_verify_reports_a_guard_matcher_that_differs(mattpocock, kit, proj, capsys):
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    s = _settings(proj)
+    _kit_entries(s)["PreToolUse"][0]["matcher"] = "Bash"
+    _write_settings(proj, s)
+    _fails_plainly(proj, capsys)
+
+
+def test_verify_passes_a_guard_that_matches(mattpocock, kit, proj, capsys):
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    # The project's own hook beside the guard, in its entry, takes nothing from it.
+    s = _settings(proj)
+    _kit_entries(s)["PreToolUse"][0]["hooks"].append({"type": "command", "command": "mine.sh"})
+    _write_settings(proj, s)
+    capsys.readouterr()
+    assert _vendor("verify", project=proj) == 0
+    r = json.loads(capsys.readouterr().out)
+    assert r["hooks_ok"] and r["guard_ok"] is True
+
+
+def test_verify_reports_a_weaker_second_guard(mattpocock, kit, proj, capsys):
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    s = _settings(proj)
+    weak = json.loads(json.dumps(vendor.KIT_HOOKS["PreToolUse"][0]))
+    del weak["hooks"][0]["onFailure"]
+    s["hooks"]["PreToolUse"].append(weak)
+    _write_settings(proj, s)
+    _fails_plainly(proj, capsys)
+
+
+@pytest.mark.parametrize("beside_the_guard", [False, True])
+def test_verify_fails_on_a_pretooluse_hook_naming_the_kits_cli(mattpocock, kit, proj, capsys, beside_the_guard):
+    """A project's own PreToolUse hook whose command names the kit's CLI, in an
+    entry of its own or beside the guard in its entry, with the kit's guard as
+    the kit writes it: verify takes it for the guard and fails, and `vendor
+    update` removes it, as #333's changelog note and docs/install.md say."""
+    own = {"type": "command", "command": f"./lint.sh && python3 {CLI_PATH} status"}
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    s = _settings(proj)
+    if beside_the_guard:
+        s["hooks"]["PreToolUse"][0]["hooks"].append(own)
+    else:
+        s["hooks"]["PreToolUse"].append({"matcher": "Bash", "hooks": [own]})
+    _write_settings(proj, s)
+    _fails_plainly(proj, capsys)
+    assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    after = _settings(proj)
+    assert own["command"] not in json.dumps(after)
+    assert after["hooks"]["PreToolUse"] == vendor.KIT_HOOKS["PreToolUse"]
+    capsys.readouterr()
+    assert _vendor("verify", project=proj) == 0
+
+
+def test_verify_fails_on_a_guard_replaced_by_a_project_hook_naming_the_kits_cli(mattpocock, kit, proj, capsys):
+    """The other side: a guard replaced by a project hook that names the kit's
+    CLI still fails, though a kit hook is on PreToolUse (`hooks_ok`)."""
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    s = _settings(proj)
+    s["hooks"]["PreToolUse"] = [
+        {"matcher": "Bash", "hooks": [{"type": "command", "command": f"./lint.sh && python3 {CLI_PATH} status"}]}
+    ]
+    _write_settings(proj, s)
+    _fails_plainly(proj, capsys)
+
+
+def test_the_changelog_note_says_verify_fails_on_a_pretooluse_hook_naming_the_kits_cli():
+    note = entry("#333")
+    (updating,) = [l for l in note.splitlines() if l.startswith("- **For projects updating:**")]
+    assert "a `PreToolUse` hook of the project's own whose command names the kit's CLI" in updating
+    assert "`vendor verify` takes it for the guard and fails" in updating
+    assert "`vendor update` removes it" in updating
+
+
+def test_install_md_says_verify_fails_on_a_pretooluse_hook_naming_the_kits_cli():
+    text = (Path(__file__).resolve().parent.parent / "docs/install.md").read_text(encoding="utf-8")
+    (line,) = [l for l in text.splitlines() if l.startswith("- The hooks:")]
+    assert "a `PreToolUse` hook of the project's own whose command names the kit's CLI" in line
+    assert "`vendor update` removes it" in line
+
+
+def test_verify_reports_on_an_entry_whose_hooks_isnt_a_list(mattpocock, kit, proj, capsys):
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    s = _settings(proj)
+    s["hooks"]["PreToolUse"].append({"matcher": "Bash", "hooks": 5})
+    _write_settings(proj, s)
+    capsys.readouterr()
+    assert _vendor("verify", project=proj) == 0
+    out = capsys.readouterr()
+    assert "Traceback" not in out.err
+    assert json.loads(out.out)["guard_ok"] is True
+
+
+def test_verify_prints_no_value_from_the_settings(mattpocock, kit, proj, capsys):
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    s = _settings(proj)
+    _guard(s)["onFailure"] = "\x1b[2Jblock"
+    _write_settings(proj, s)
+    err = _fails_plainly(proj, capsys)
+    assert "\x1b" not in err and "2Jblock" not in err
+
+
+# ---------- an edited guard entry, as #333's changelog note says ----------
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda h: h.update(command="true; " + h["command"], onFailure="continue"),
+        lambda h: h.update(command=h["command"] + " 2>>guard.log"),
+    ],
+)
+def test_update_writes_an_edited_guard_entry_back(mattpocock, kit, proj, capsys, edit):
+    """An edited guard entry whose command still runs the kit's CLI: verify
+    fails, and update writes the kit's entry over it, never beside it."""
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    s = _settings(proj)
+    guard = _guard(s)
+    edit(guard)
+    edited = guard["command"]
+    _write_settings(proj, s)
+    _fails_plainly(proj, capsys)
+    assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    after = _settings(proj)
+    assert after["hooks"]["PreToolUse"] == vendor.KIT_HOOKS["PreToolUse"]
+    assert edited not in json.dumps(after)
+    capsys.readouterr()
+    assert _vendor("verify", project=proj) == 0
+
+
+def test_update_keeps_a_guard_command_edited_not_to_run_the_kits_cli(mattpocock, kit, proj, capsys):
+    """A guard command edited so it no longer runs the kit's CLI is the
+    project's own hook: verify fails with no guard, and update keeps it beside
+    the kit's guard."""
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    s = _settings(proj)
+    (entry,) = s["hooks"]["PreToolUse"]
+    entry["hooks"][0]["command"] = "./scripts/my-guard.sh"
+    _write_settings(proj, s)
+    capsys.readouterr()
+    assert _vendor("verify", project=proj) == 1
+    assert "the kit's hooks aren't all in .claude/settings.json" in capsys.readouterr().err
+    assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    after = _settings(proj)
+    assert entry in after["hooks"]["PreToolUse"]
+    assert _kit_entries(after)["PreToolUse"] == vendor.KIT_HOOKS["PreToolUse"]
+    capsys.readouterr()
+    assert _vendor("verify", project=proj) == 0
+
+
+def test_the_changelog_note_says_what_update_does_to_an_edited_guard_entry():
+    note = entry("#333")
+    (updating,) = [l for l in note.splitlines() if l.startswith("- **For projects updating:**")]
+    assert "`vendor update` writes the kit's guard entry back over an edited one" in updating
+    assert "a command that still names the kit's CLI" in updating
+    assert "fails on such an edit until then" in updating
+    assert "no longer names the kit's CLI is a hook of the project's own: update keeps it" in updating
+
+
+def test_update_drops_a_project_hook_whose_command_calls_the_kits_cli(mattpocock, kit, proj):
+    """What doctor's `kit.hooks` fix line says the update does: a project's own
+    hook whose command calls the kit's CLI goes, beside the guard or in an entry
+    of its own; the kit's entries are written as this kit writes them."""
+    own = f"./lint.sh && python3 {CLI_PATH} status"
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    s = _settings(proj)
+    s["hooks"]["PreToolUse"][0]["hooks"].append({"type": "command", "command": own})
+    s["hooks"]["Stop"].append({"hooks": [{"type": "command", "command": own}]})
+    _write_settings(proj, s)
+    assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    after = _settings(proj)
+    assert own not in json.dumps(after)
+    assert after["hooks"] == vendor.KIT_HOOKS
+
+
+# ---------- `vendor install` without `git` ----------
+
+
+@pytest.fixture
+def no_git(tmp_path, monkeypatch):
+    empty = tmp_path / "empty-bin"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+
+
+def test_install_without_git_records_the_commit_as_unknown(kit, proj, capsys, no_git):
+    assert _vendor("install", "--kit", str(kit), "--no-mattpocock", project=proj) == 0
+    out = capsys.readouterr()
+    assert "Traceback" not in out.err
+    lock = json.loads((proj / vendor.LOCK).read_text())
+    assert lock["kit_sha"] is None
+    assert _vendor("update", "--kit", str(kit), "--no-mattpocock", project=proj) == 0
+    assert _vendor("verify", project=proj) == 0
+
+
+@pytest.fixture
+def hung_git(tmp_path, monkeypatch):
+    """A `git` first on the PATH that never answers, and a short wait for it."""
+    stub = tmp_path / "hung-bin"
+    stub.mkdir()
+    (stub / "git").write_text("#!/bin/sh\nexec sleep 30\n")
+    (stub / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stub}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setattr(vendor, "GIT_TIMEOUT", 0.2)
+
+
+def test_install_with_a_hung_git_records_the_commit_as_unknown(kit, proj, capsys, hung_git):
+    assert _vendor("install", "--kit", str(kit), "--no-mattpocock", project=proj) == 0
+    assert "Traceback" not in capsys.readouterr().err
+    assert json.loads((proj / vendor.LOCK).read_text())["kit_sha"] is None
+
+
+def test_install_without_git_with_mattpocock_warns_in_one_line(mattpocock, kit, proj, capsys, no_git):
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    err = capsys.readouterr().err
+    assert "Traceback" not in err
+    assert len([l for l in err.splitlines() if "mattpocock checkout" in l]) == 1
+    assert json.loads((proj / vendor.LOCK).read_text())["mattpocock_sha"] is None

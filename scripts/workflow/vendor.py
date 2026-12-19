@@ -40,10 +40,9 @@ import hashlib
 import json
 import os
 import shutil
-import subprocess
 from pathlib import Path
 
-from . import _old_python
+from . import _old_python, proc
 
 LOCK = Path(".claude/workflow/lock.json")
 SETTINGS = Path(".claude/settings.json")
@@ -418,9 +417,15 @@ def plan(kit: Path, mattpocock: Path | None, symlinks: list[str] | None = None) 
     return files
 
 
+GIT_TIMEOUT = 30  # seconds, for `git rev-parse HEAD` in a checkout
+
+
 def _git_sha(path: Path) -> str | None:
-    out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, capture_output=True, text=True)
-    return out.stdout.strip() if out.returncode == 0 else None
+    """The checkout's commit, or None when `git` couldn't start (none on the
+    PATH), didn't answer in GIT_TIMEOUT or failed (not a git checkout): the
+    lock records the commit as unknown rather than ending in a traceback (#333)."""
+    out = proc.output(["git", "rev-parse", "HEAD"], cwd=path, timeout=GIT_TIMEOUT)
+    return out.strip() if out is not None else None
 
 
 def pinned_mattpocock_sha(kit: Path) -> str | None:
@@ -779,6 +784,27 @@ def resolve(project: Path, path: str, keep: bool = False) -> dict:
     return {"resolved": dst}
 
 
+def _guard_ok(hooks: dict) -> bool:
+    """Whether each kit hook on PreToolUse (the guard) is the one this kit
+    writes: its entry's matcher and every field of the hook, its `timeout` and
+    `onFailure` among them (#333). The guard blocking on a timeout is a safety
+    rule ("The guard never fails open"), so a weaker entry fails, not only a
+    missing one. Every PreToolUse hook `_is_kit_hook` matches is taken for the
+    guard, a project's own hook whose command names the kit's CLI too, so a
+    guard replaced by one fails (`vendor update` removes it); the project's
+    other hooks beside it in its entry are left out."""
+    want_entry = KIT_HOOKS["PreToolUse"][0]
+    want = want_entry["hooks"][0]
+    entries = hooks.get("PreToolUse")
+    for e in entries if isinstance(entries, list) else []:
+        if not isinstance(e, dict) or not isinstance(e.get("hooks"), list):
+            continue
+        for h in e["hooks"]:
+            if isinstance(h, dict) and _is_kit_hook(h) and (e.get("matcher") != want_entry["matcher"] or h != want):
+                return False
+    return True
+
+
 def verify(project: Path) -> dict:
     lock = read_lock(project)
     if not lock:
@@ -822,5 +848,6 @@ def verify(project: Path) -> dict:
         "conflicts": sorted(lock.get("conflicts") or {}),
         "orphaned": sorted(lock.get("orphaned") or {}),
         "hooks_ok": hooks_ok,
+        "guard_ok": _guard_ok(hooks),
         "plugin_also_enabled": bool(plugin_too),
     }

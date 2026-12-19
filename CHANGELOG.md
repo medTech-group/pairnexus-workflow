@@ -6,6 +6,10 @@
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_charter_splice_marker.py`.
 
+**Doctor says when it couldn't read the checks that ran, rather than calling the required checks fine** (#329). When doctor's own `gh` read of the checks that ran on the base branch failed, or came back short of GitHub's `total_count`, or a `--checks` file couldn't be read, doctor treated it as "no checks ran" and called `github.required_checks` fine. It now says the checks that ran couldn't be read, with the reason, and is "can't check" with the usual fix (give `--checks`, or run it again); on a gap or a note, the line says the same, its fix goes on with how to read them, and it stays a gap or a note. A read that succeeds with no checks reports as before. The line on checks that run but aren't required now says which, and that they are in neither GitHub's required checks nor the kit's profile, in place of "neither lists every check that runs on `<base>`".
+
+- **For projects updating:** nothing to do. `workflow doctor` without `gh` and without `--checks` now shows `github.required_checks` as "can't check" where it said fine; ask Claude to check the set-up, which gives doctor the checks as a file. `VERSION` is unchanged. Tests: `tests/test_doctor_unread_checks.py`.
+
 **`workflow charter splice` and `workflow state put` refuse a state block inside the charter section** (#1046). `charter splice` replaces everything between `<!-- workflow-charter:begin -->` and `<!-- workflow-charter:end -->`, so a tracking issue's body whose state block sat between them (after a hand edit, say) lost the run's state at the next splice, and `state put` accepted such a body. Both now refuse it, through the one charter section check `state put` and `charter splice` share, saying the state block is inside the charter section and to move it below `<!-- workflow-charter:end -->`, and write nothing to `--out`. A state block above or below the section is written as before. `state put`'s refusal of a body's charter section now reads "The body's charter section is wrong: …".
 
 - **For projects updating:** nothing to do, unless a run's tracking issue has its state block inside the charter section: move it below `<!-- workflow-charter:end -->` by hand. `VERSION` is unchanged. Tests: `tests/test_state_inside_charter.py`.
@@ -34,6 +38,11 @@
 The experience warning now says "neither new nor developer".
 
 - **For projects updating:** a profile that `workflow profile check` passed before can now be refused for one of these; write the value as the refusal says. `VERSION` is unchanged. Tests: `tests/test_profile_values.py`, and `tests/test_profile_repo_control.py`, whose backtick, right-to-left override and accented names, left to this ticket, are now refused.
+
+**Vendoring checks the guard's entry in full, and needs no `git`** (#333).
+- **`vendor verify`** only checked that a kit hook was there. It now compares the guard's entry with the one the kit writes, its matcher, `timeout` and `onFailure` included, and fails on one that differs, in one line with `vendor update` as the fix: a guard that times out without blocking breaks "The guard never fails open". Its JSON adds `guard_ok`.
+- **`vendor install` with no `git` on the PATH** ended in a traceback. It now records the kit's commit as unknown, as it does for a kit that isn't a git checkout, and so does a `git` that doesn't answer within 30 seconds.
+- **For projects updating:** nothing to do by hand. `vendor update` writes the kit's guard entry back over an edited one (a changed matcher, `timeout` or `onFailure`, or a command that still names the kit's CLI, `.claude/workflow/bin/workflow.py`, with steps of its own), as it already replaced every hook whose command names it, so the edit is lost; `vendor verify`, and so the CI check setup adds, now fails on such an edit until then. A guard command edited so it no longer names the kit's CLI is a hook of the project's own: update keeps it, beside the kit's guard. With a `PreToolUse` hook of the project's own whose command names the kit's CLI (one that runs `workflow status` after its own step), beside the guard or in an entry of its own, `vendor verify` takes it for the guard and fails, and `vendor update` removes it. Tests: `tests/test_vendor_kit_hooks.py`.
 
 ## 0.1.26
 
