@@ -10373,12 +10373,13 @@ _REF_BODY_CAP = 1_000_000
 def _ref_stdin(seg: Seg, read, others: bool) -> str | None:
     """What a ref write's `gh api` reads on stdin, as `_stdin_text` and
     `_echoed` give it but read as the rule reads a body: a `<` file through
-    `read`, and None for a pipe beside `others` (another part that may write
-    a file) or a `cat`'s files holding more than `_REF_BODY_CAP`."""
+    `read`, and None for a heredoc or here-string the shell expands, a pipe
+    beside `others` (another part that may write a file) or a `cat`'s files
+    holding more than `_REF_BODY_CAP`."""
     if seg.stdins > 1 or seg.stdin_unseen:
         return None
     if seg.heredoc is not None:
-        return seg.heredoc
+        return None if _EXPANDS.search(seg.expanded) else seg.heredoc
     if seg.stdin:
         return read(seg.stdin)
     if others:

@@ -538,6 +538,26 @@ def test_guard_11(tmp_path, monkeypatch, capsys):
             assert d == "allow", (command, role, why)
 
 
+def test_guard_12(tmp_path, monkeypatch, capsys):
+    root, proto, main = _prepared(tmp_path)
+    refs = "gh api repos/acme/demo/git/refs --input -"
+    for command in (
+        f'{refs} <<< "$(cat ref.json)"',
+        f"{refs} <<EOF\n$(cat ref.json)\nEOF",
+        f"{refs} <<EOF\n`cat ref.json`\nEOF",
+        f"cat <<EOF | {refs}\n$(cat ref.json)\nEOF",
+    ):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
+    clean = json.dumps({"ref": "refs/heads/feature-2", "sha": main})
+    carries = json.dumps({"ref": "refs/heads/feature-2", "sha": proto})
+    for role in (None, "conductor"):
+        d, why = _decide(monkeypatch, capsys, root, bash(f"{refs} <<'EOF'\n{clean}\nEOF"), role)
+        assert d == "allow", (role, why)
+        for command in (f"{refs} <<'EOF'\n{carries}\nEOF", f"{refs} <<< '{carries}'"):
+            d, why = _decide(monkeypatch, capsys, root, bash(command), role)
+            assert d == "deny" and "`prototype/x`" in why, (command, role, why)
+
+
 # ---------- the same calls carrying no prototype code: as today ----------
 
 
