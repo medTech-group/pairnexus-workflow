@@ -1,0 +1,302 @@
+"""#420: under `code_writers = "ticket"`, a `git push` to `project.repo`
+with submodule recursion in force (`--recurse-submodules` other than `no` or
+`check`, or, without it, `push.recurseSubmodules` or `submodule.recurse`)
+in a repository with submodules is one the guard can't tell about: git also
+runs `git push <remote> <refspecs>` in each submodule with new commits,
+whose code the push rule never reads. Asked in attended work, refused in the
+conductor (fail closed). Recursion off, or no submodules, decides as today;
+under `"any"` and with `code_writers` absent, every case decides as today.
+
+Through `workflow hook guard`, run as Claude Code runs it, in temporary git
+repositories cloned from a bare remote (`…/acme/demo.git`), the submodule a
+clone of that same remote. The commands are data given to the hook; only
+the set-up runs."""
+
+import pytest
+
+from changelog_notes import since_0110
+from conftest import KIT, git
+from kit_text import _sentence
+from test_guard_code_commits import CODE, NOT_TICKET, _change, _clone, _on, hook
+from workflow import guard as guard_mod
+
+pytestmark = pytest.mark.usefixtures("_no_user_git_config")
+
+FILE = ["-c", "protocol.file.allow=always"]  # git refuses a local submodule's URL without it
+MINE = "git also pushes the submodules' new commits"  # this rule's reason
+
+
+def _bare(tmp_path, name="proj"):
+    return tmp_path / f"{name}-remote" / "acme" / "demo.git"
+
+
+def _commit(root, path, text="changed\n", msg="x"):
+    _change(root, path, text)
+    git(root, "add", path)
+    git(root, "commit", "-qm", msg)
+
+
+def _with_submodule(tmp_path, code_writers="ticket"):
+    """A clone on `feature` with a submodule `sub` cloned from `project.repo`,
+    in which code is committed on `feature`, and the gitlink's change
+    committed outside any code path: what the outer push sends carries none."""
+    root = _clone(tmp_path, code_writers)
+    git(root, *FILE, "submodule", "add", "-q", str(_bare(tmp_path)), "sub")
+    git(root, "commit", "-qm", "add the submodule")
+    sub = root / "sub"
+    git(sub, "config", "user.email", "t@example.com")
+    git(sub, "config", "user.name", "t")
+    git(sub, "checkout", "-q", "-b", "feature")
+    _commit(sub, CODE)
+    git(root, "add", "sub")
+    git(root, "commit", "-qm", "bump the submodule")
+    return root
+
+
+@pytest.fixture
+def subs(tmp_path):
+    return _with_submodule(tmp_path)
+
+
+# What turns recursion on: (the command, the settings to set first).
+ON = [
+    ("git push --recurse-submodules=on-demand origin feature", ()),
+    ("git push --recurse-submodules on-demand origin feature", ()),
+    ("git push --recurse-submodules=only origin feature", ()),
+    ("git push --recurse on-demand origin feature", ()),
+    ("git push --no-recurse-submodules --recurse-submodules=on-demand origin feature", ()),
+    ("git push origin feature", ("push.recurseSubmodules", "on-demand")),
+    ("git push origin feature", ("push.recurseSubmodules", "only")),
+    ("git push origin feature", ("submodule.recurse", "true")),
+    ("git push origin feature", ("push.recurseSubmodules", "no", "submodule.recurse", "true")),
+    ("git push origin feature", ("submodule.recurse", "true", "push.recurseSubmodules", "no")),
+    ("git push", ("submodule.recurse", "true")),
+    ("git push origin HEAD", ("submodule.recurse", "true")),
+    ("git -c submodule.recurse=true push origin feature", ()),
+    ("git -c push.recurseSubmodules=on-demand push origin feature", ()),
+    ("git --config-env submodule.recurse=R push origin feature", ()),
+    ("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=submodule.recurse GIT_CONFIG_VALUE_0=true git push origin feature", ()),
+]
+
+
+def _set(root, settings):
+    for k in range(0, len(settings), 2):
+        git(root, "config", settings[k], settings[k + 1])
+
+
+@pytest.mark.parametrize("command, settings", ON)
+def test_a_push_with_recursion_in_a_repository_with_submodules_is_asked(tmp_path, monkeypatch, capsys, command, settings):
+    root = _with_submodule(tmp_path)
+    _set(root, settings)
+    git(root, "config", "branch.feature.remote", "origin")
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask", (command, settings, d, why)
+    assert "can't tell" in why and "submodule" in why, why
+    assert "--no-recurse-submodules" in why and "code path `" not in why, why
+
+
+@pytest.mark.parametrize("command, settings", ON)
+def test_the_conductor_is_refused_it(tmp_path, monkeypatch, capsys, command, settings):
+    root = _with_submodule(tmp_path)
+    _set(root, settings)
+    git(root, "config", "branch.feature.remote", "origin")
+    d, why = hook(monkeypatch, capsys, root, command, "conductor")
+    assert d == "deny", (command, settings, d, why)
+    if not any(w in command for w in (" -c ", "--config-env", "GIT_CONFIG_")):  # else the guard's other rules refuse it first
+        assert MINE in why and "the conductor writes no code" in why, why
+
+
+@pytest.mark.parametrize("who", list(NOT_TICKET))
+def test_every_session_that_writes_no_code_gets_it(tmp_path, monkeypatch, capsys, who):
+    role, branch = NOT_TICKET[who]
+    root = _with_submodule(tmp_path)
+    _on(root, branch)
+    command = f"git push --recurse-submodules=on-demand origin {branch}"
+    want = "deny" if role == "conductor" else "ask"
+    for mode in (None, "default"):
+        d, why = hook(monkeypatch, capsys, root, command, role, mode)
+        assert d == want and MINE in why, (who, mode, d, why)
+    for mode in ("bypassPermissions", "dontAsk"):  # nobody there to ask
+        d, why = hook(monkeypatch, capsys, root, command, role, mode)
+        assert d == "deny" and MINE in why, (who, mode, d, why)
+
+
+def test_the_ask_says_why_and_how_to_push_without_it(subs, monkeypatch, capsys):
+    d, why = hook(monkeypatch, capsys, subs, "git push --recurse-submodules=on-demand origin feature")
+    assert d == "ask", why
+    reason = why.partition("] ")[2]
+    assert reason.startswith("the guard can't tell what `git push` would send to `acme/demo`"), reason
+    assert MINE in reason, reason
+    assert "`.gitmodules`" in reason and "push with `--no-recurse-submodules`" in reason, reason
+
+
+# ---------- recursion off: as today ----------
+
+
+OFF = [
+    ("git push origin feature", ()),
+    ("git push --no-recurse-submodules origin feature", ()),
+    ("git push --recurse-submodules=check origin feature", ()),
+    ("git push --recurse-submodules=no origin feature", ()),
+    ("git push --recurse-submodules=false origin feature", ()),
+    ("git push --recurse-submodules= origin feature", ()),
+    ("git push --recurse-submodules=on-demand --no-recurse-submodules origin feature", ()),
+    ("git push --no-recurse-submodules origin feature", ("submodule.recurse", "true")),
+    ("git push --recurse-submodules=check origin feature", ("push.recurseSubmodules", "on-demand")),
+    ("git push origin feature", ("push.recurseSubmodules", "check")),
+    ("git push origin feature", ("push.recurseSubmodules", "no")),
+    ("git push origin feature", ("submodule.recurse", "false")),
+    ("git push --dry-run --recurse-submodules=on-demand origin feature", ()),
+]
+
+
+@pytest.mark.parametrize("command, settings", OFF)
+def test_recursion_off_decides_as_today(tmp_path, monkeypatch, capsys, command, settings):
+    root = _with_submodule(tmp_path)
+    _set(root, settings)
+    for role in (None, "conductor"):
+        d, why = hook(monkeypatch, capsys, root, command, role)
+        assert d == "allow", (command, settings, role, d, why)
+    _commit(root, CODE)  # a code commit the outer push sends: refused for its code, as today
+    if "--dry-run" not in command:
+        d, why = hook(monkeypatch, capsys, root, command)
+        assert d == "deny" and "code path `src/app.py` (src/**)" in why and MINE not in why, (command, why)
+
+
+@pytest.mark.parametrize("command, settings", ON)
+def test_no_submodules_decides_as_today(tmp_path, monkeypatch, capsys, command, settings):
+    root = _clone(tmp_path)
+    _set(root, settings)
+    git(root, "config", "branch.feature.remote", "origin")
+    _commit(root, "docs/guide.md")
+    # Settings given on the command line are asked about by the guard's other rules, as today.
+    other_rule = any(w in command for w in (" -c ", "--config-env", "GIT_CONFIG_"))
+    for role in (None, "conductor"):
+        d, why = hook(monkeypatch, capsys, root, command, role)
+        assert MINE not in why and (other_rule or d == "allow"), (command, settings, role, d, why)
+    _commit(root, CODE)
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "deny" and "code path `src/app.py` (src/**)" in why and MINE not in why, (command, why)
+
+
+def test_a_code_commit_beside_a_submodule_is_still_refused_for_its_code(subs, monkeypatch, capsys):
+    """A push the guard can read that carries code is refused, as today,
+    with recursion on or off."""
+    _commit(subs, CODE)
+    for command in ("git push origin feature", "git push --recurse-submodules=on-demand origin feature"):
+        for role in (None, "conductor"):
+            d, why = hook(monkeypatch, capsys, subs, command, role)
+            assert d == "deny" and "code path `src/app.py` (src/**)" in why and MINE not in why, (command, role, why)
+
+
+# ---------- what counts as having submodules ----------
+
+
+def test_a_submodule_only_in_the_commits_it_sends_counts(tmp_path, monkeypatch, capsys):
+    """No `.gitmodules`, no gitlink in the index, nothing under
+    `.git/modules`: a repository nested in the checkout, and a gitlink to it
+    only in a commit the push sends, which git reads to find what to push."""
+    root = _clone(tmp_path)
+    git(tmp_path, "clone", "-q", str(_bare(tmp_path)), str(root / "nested"))
+    git(root, "checkout", "-q", "-b", "other")
+    git(root, "add", "nested")
+    git(root, "commit", "-qm", "a gitlink")
+    git(root, "checkout", "-q", "feature")  # `nested` stays, as an untracked repository
+    assert not (root / ".gitmodules").exists() and "160000" not in git(root, "ls-files", "-s")
+    d, why = hook(monkeypatch, capsys, root, "git push --recurse-submodules=on-demand origin other")
+    assert d == "ask" and "submodule `nested`" in why, why
+    assert hook(monkeypatch, capsys, root, "git push --recurse-submodules=on-demand origin other", "conductor")[0] == "deny"
+    # Sent without recursion, or once on the remote's tracking refs, which git doesn't read again: as today.
+    assert hook(monkeypatch, capsys, root, "git push origin other") == ("allow", "")
+    git(root, "push", "-q", "origin", "other")
+    assert hook(monkeypatch, capsys, root, "git push --recurse-submodules=on-demand origin other") == ("allow", "")
+    # Given a URL, git reads every commit the push's refs reach, the remote's tracking refs among them.
+    url = str(_bare(tmp_path))
+    d, why = hook(monkeypatch, capsys, root, f"git push --recurse-submodules=on-demand {url} other")
+    assert d == "ask" and "submodule `nested`" in why, why
+
+
+def test_a_gitlink_in_the_index_counts(tmp_path, monkeypatch, capsys):
+    root = _clone(tmp_path)
+    _commit(root, "docs/guide.md")
+    git(tmp_path, "clone", "-q", str(_bare(tmp_path)), str(root / "nested"))
+    git(root, "add", "nested")  # staged, not committed: no commit the push sends holds it
+    d, why = hook(monkeypatch, capsys, root, "git push --recurse-submodules=on-demand origin feature")
+    assert d == "ask" and "index" in why, why
+
+
+def test_modules_under_the_git_directory_count(tmp_path, monkeypatch, capsys):
+    root = _with_submodule(tmp_path)
+    git(root, "push", "-q", "--no-recurse-submodules", "origin", "feature")
+    git(root, "rm", "-q", "sub")
+    (root / ".gitmodules").unlink(missing_ok=True)
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "drop the submodule")
+    assert (root / ".git/modules/sub").is_dir()
+    d, why = hook(monkeypatch, capsys, root, "git push --recurse-submodules=on-demand origin feature")
+    assert d == "ask" and "`.git/modules`" in why, why
+
+
+def test_a_bare_repository_pushes_no_submodule(tmp_path, monkeypatch, capsys):
+    """git recurses into submodules only from a repository with a work tree."""
+    root = _with_submodule(tmp_path)
+    git(root, "push", "-q", "--no-recurse-submodules", "origin", "feature")
+    git(root, "checkout", "-q", "-b", "extra")
+    _commit(root / "sub", "docs/guide.md")
+    git(root, "add", "sub")
+    git(root, "commit", "-qm", "bump it again")  # a gitlink's change on no tracking ref
+    mirror = tmp_path / "proj" / "mirror.git"
+    git(tmp_path, "clone", "-q", "--bare", str(root), str(mirror))
+    git(mirror, "remote", "add", "up", str(_bare(tmp_path)))
+    git(mirror, "fetch", "-q", "up")
+    command = f"git -C {mirror} push --recurse-submodules=on-demand up extra"
+    assert hook(monkeypatch, capsys, root, command) == ("allow", "")
+
+
+def test_a_push_to_another_repository_decides_as_today(subs, tmp_path, monkeypatch, capsys):
+    other = tmp_path / "other-remote" / "acme" / "elsewhere.git"
+    other.parent.mkdir(parents=True)
+    git(tmp_path, "init", "-q", "--bare", str(other))
+    git(subs, "remote", "add", "other", str(other))
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, subs, "git push --recurse-submodules=on-demand other feature", role) == ("allow", "")
+
+
+# ---------- a ticket session, "any" and unanswered ----------
+
+
+def test_a_ticket_session_pushes_as_today(subs, monkeypatch, capsys):
+    _on(subs, "claude/build-1")
+    command = "git push --recurse-submodules=on-demand origin claude/build-1"
+    assert hook(monkeypatch, capsys, subs, command, "ticket") == ("allow", "")
+
+
+@pytest.mark.parametrize("code_writers", ["any", None])
+def test_any_and_unanswered_decide_as_today(tmp_path, monkeypatch, capsys, code_writers):
+    root = _with_submodule(tmp_path, code_writers)
+    git(root, "config", "submodule.recurse", "true")
+    calls = []
+    real = guard_mod._push_code
+    monkeypatch.setattr(guard_mod, "_push_code", lambda *a, **k: calls.append(a) or real(*a, **k))
+    for command, _ in ON:
+        for role in (None, "conductor"):
+            d, why = hook(monkeypatch, capsys, root, command, role)
+            assert MINE not in why and "code path" not in why, (command, role, why)
+    assert calls == []  # never judged: every decision is the rest of the guard's, as today
+
+
+# ---------- docs ----------
+
+
+def test_enforcement_doc_says_it():
+    doc = (KIT / "docs/enforcement.md").read_text()
+    line = _sentence(doc[doc.index("**Who writes code**") :], "(#420)")
+    for phrase in ("`--recurse-submodules`", "`push.recurseSubmodules`", "`submodule.recurse`", "`--no-recurse-submodules`", "conductor"):
+        assert phrase in line, phrase
+
+
+def test_changelog_note():
+    notes = since_0110()
+    line = _sentence(notes, "(#420)")
+    assert "submodule" in line, line
+    assert "tests/test_guard_code_submodules.py" in notes

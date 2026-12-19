@@ -8149,6 +8149,87 @@ def _prototype_dst(ref: str) -> bool:
     return _prototype_branch(ref) and not _NOT_IN_REFS.search(ref) and ref.count("*") <= 1
 
 
+def _push_recurses(p: _Push, cfg: dict[str, list[str]]) -> bool:
+    """Whether git may push submodules too (`--recurse-submodules=on-demand`
+    or `only`). git reads `push.recurseSubmodules` and `submodule.recurse`
+    (true: on-demand) in config order, the last one set winning, and the
+    option over both: counted as no recursion only when every value it could
+    read means none (`no`, `check` or a false value)."""
+    values = [p.recurse.lower() or "no"] if p.recurse is not None else (cfg.get("push.recursesubmodules") or []) + (cfg.get("submodule.recurse") or [])
+    return any(v.lower() not in ("no", "check", *_FALSE) for v in values)
+
+
+# The settings that turn a push's submodule recursion on (#420), as `-c`, `--config-env` or a config variable sets them.
+_RECURSE_KEYS = re.compile(r"(?i)\s*(push\.recursesubmodules|submodule\.recurse)(=|$)", re.S)
+_RECURSES = (
+    "with submodule recursion on (`--recurse-submodules`, `push.recurseSubmodules` or `submodule.recurse`), git also "
+    "pushes the submodules' new commits, which the guard doesn't read"
+)
+
+
+def _may_recurse(p: _Push, cfg: dict[str, list[str]], cs: list[str], segs: list[Seg], seg: Seg, changers: "_Changers") -> bool:
+    """Whether a `git push` may push submodules too (#420): its
+    `--recurse-submodules` decides; without it, the repository's settings
+    (`_push_recurses`), or anything in the command that may set them as git
+    reads them: a `-c` or `--config-env` of either key, a config variable
+    that sets one or that the guard can't read, a variable that changes which
+    config files git reads (`HOME`, `GIT_CONFIG_GLOBAL`), or another part
+    that changes config."""
+    if p.recurse is not None or _push_recurses(p, cfg):
+        return _push_recurses(p, cfg)
+    if any(_RECURSE_KEYS.match(k) for k in cs):
+        return True
+    return bool(_push_env(segs, seg, _PUSH_ENV) or _push_env_config(segs, seg, _RECURSE_KEYS) or changers.first(seg, "config"))
+
+
+_GITLINK = re.compile(r":[0-7]{6} 160000 \S+ \S+ \S+\t(.*)")  # a `--raw` change whose new side is a submodule
+
+
+def _submodules(d: str, glob: list[str], srcs: list[str], pseudo: set[str], remote: str | None) -> tuple[str, str]:
+    """(what shows the repository git runs in at `d` has submodules a push
+    may push too, else ""; what it couldn't read). A bare repository pushes
+    none. Else: a `.gitmodules` at its top level, anything under its git
+    directory's `modules`, a submodule in its index, or a commit git reads to
+    find which submodules to push (#420): one the push's refs reach, less
+    those on the tracking refs of `remote` (git's `--remotes=<remote>`, its
+    name when pushed to by name; none for a URL), that changes a submodule."""
+    bare, err = _memo_read(d, glob, "rev-parse", "--is-bare-repository", sep="\n")
+    if bare is None:
+        return "", err
+    if bare == ["true"]:
+        return "", ""  # git pushes no submodule from a repository without a work tree
+    top, err = _memo_read(d, glob, "rev-parse", "--show-toplevel", sep="\n")
+    if not top:
+        return "", err or "it couldn't read the repository's top level"
+    if os.path.lexists(os.path.join(top[0], ".gitmodules")):
+        return "the repository has a `.gitmodules`", ""
+    common = _git_common(d, glob)
+    if common is None or _holds_entries(os.path.join(common, "modules")):
+        return "its git directory holds submodules (`.git/modules`)", ""
+    staged, err = _memo_read(d, glob, "ls-files", "--stage", "-z")
+    if staged is None:
+        return "", err
+    for item in staged:
+        if item.startswith("160000 "):
+            return f"its index holds the submodule `{_brief(item.partition(chr(9))[2])}`", ""
+    others = ["--not", f"--remotes={remote}", "--not"] if remote else []
+    got, err = _memo_read(
+        d, glob, "log", "--raw", "--no-abbrev", "--format=%x01%h", "--diff-merges=separate", *_LOG_PLAIN, *others,
+        *sorted(pseudo), "--end-of-options", *srcs, "--", sep="\n",
+    )  # fmt: skip
+    if got is None:
+        return "", err
+    sha = ""
+    for line in got:
+        if line.startswith("\x01"):
+            sha = line[1:]
+            continue
+        m = _GITLINK.match(line)
+        if m:
+            return f"commit {sha} it sends changes the submodule `{_brief(m.group(1))}`", ""
+    return "", ""
+
+
 def _to_prototypes(
     p: _Push, remote: str, cfg: dict[str, list[str]], d: str, glob: list[str], here: bool, code: _Code
 ) -> tuple[bool, str]:
@@ -8168,10 +8249,7 @@ def _to_prototypes(
         return False, "it isn't run on a `prototype/*` branch"
     if p.follow_tags or (p.follow_tags is None and (cfg.get("push.followtags") or ["false"])[-1].lower() not in _FALSE):
         return False, "it sends the tags on its commits too (`--follow-tags`, `push.followTags`)"
-    # git reads `push.recurseSubmodules` and `submodule.recurse` (true: on-demand) in config order, the last one set
-    # winning, and an option over both: counted only when every value it could read means no recursion.
-    values = [p.recurse.lower() or "no"] if p.recurse is not None else (cfg.get("push.recursesubmodules") or []) + (cfg.get("submodule.recurse") or [])
-    if any(v.lower() not in ("no", "check", *_FALSE) for v in values):
+    if _push_recurses(p, cfg):
         return False, "git may push submodules too (`--recurse-submodules`, `push.recurseSubmodules`, `submodule.recurse`): push with `--no-recurse-submodules`"
     pushes = cfg.get(f"remote.{remote}.push") if remote else None
     default = (cfg.get("push.default") or [""])[-1].lower()
@@ -9637,6 +9715,14 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
             err = _not_commits(d, pglob, srcs, pseudo)
         if err:
             unsure = held(f"{cant}: {err}")
+            continue
+        # git also runs `git push <remote> <refspecs>` in each submodule with new commits (#420), which the guard
+        # doesn't read: with recursion on in a repository with submodules, a push it can't tell about.
+        if kind == "push" and _may_recurse(p, cfg, cs, segs, seg, changers):
+            subs, err = _submodules(d, pglob, srcs, pseudo, named if is_remote else None)
+            if subs or err:
+                has = subs or f"it couldn't read whether the repository has any: {err}"
+                unsure = held(f"{cant}: {_RECURSES}, and {has}; push with `--no-recurse-submodules`")
     for s in segs:  # a git command whose subcommand the shell spells, or `xargs git`, may itself be a push (#394)
         args = _part_git(s)
         # (A fed subcommand that isn't one of git's own may be one an alias or `xargs` makes.)
