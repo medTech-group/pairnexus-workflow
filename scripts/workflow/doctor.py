@@ -109,10 +109,19 @@ COPY_CLI = vendor_mod.HOOK_TAG  # the vendored copy's CLI
 @dataclass(frozen=True)
 class Words:
     """A message or fix in both wordings: for someone new to building, and
-    for a developer."""
+    for a developer. Each is held through `issues.escape_unprintable` (what
+    `_printable` gives), as `ProfileError` holds its message, so a value a
+    line repeats (a profile's name or branch, a warning of `profile check`,
+    a path) shows escaped on its one line in doctor's text and JSON alike,
+    whichever line repeats it. Escaping again changes nothing, so a value a
+    line already gives through `_shown` reads the same (#869)."""
 
     new: str
     developer: str
+
+    def __post_init__(self) -> None:
+        for name in ("new", "developer"):
+            object.__setattr__(self, name, issues_mod.escape_unprintable(getattr(self, name)))
 
     def pick(self, level: str) -> str:
         return self.developer if level == "developer" else self.new

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Doctor escapes the profile check warnings it repeats** (#869, found in the review of #856's pull request). A security fix; its details were given to the owner. Doctor's other lines escape the values they repeat the same way. Ordinary text reads as before.
+
+- **For projects updating:** nothing to do; the fix reaches a project with the kit's next update. `VERSION` is unchanged. Tests: `tests/test_doctor_profile_warnings_escaped.py`.
+
 **`vendor install` and `vendor update` escape their warnings on the terminal** (#870, found in the review of #856's pull request). A security fix; its details were given to the owner. Another `vendor` command's messages are escaped the same way. Ordinary text reads as before.
 
 - **For projects updating:** nothing to do; the fix reaches a project with the kit's next update. `VERSION` is unchanged. Tests: `tests/test_vendor_warnings_shown.py`.
