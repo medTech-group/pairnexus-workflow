@@ -119,13 +119,13 @@ def test_check_runs_and_statuses_in_one_object_are_both_read(tmp_path):
     many = [_run(f"job {n:02}", n=n) for n in range(1, 13)]
     calls = [(_project(tmp_path / k, profile=PROTECTED), _given(tmp_path / k, checks), {}) for k, checks in (
         ("a", {"check_runs": [_run("tests")], "statuses": [_status("ci/legacy")]}),
-        # Its total_count says a page of check runs is missing: the checks that ran can't be read.
+        # Its total_count says a page of check runs is missing: the checks that ran can't be read (#329: never fine).
         ("b", {"total_count": 3, "check_runs": [_run("tests"), _run("lint", n=2)], "statuses": []}),
         ("c", [_runs(_run("tests"), *many)]),
     )]
     a, b, c = (_github(r)["github.required_checks"] for r in _each_at_once(tmp_path, _report, calls))
     assert a["offer"] == "require_checks" and "`ci/legacy`" in a["message"], a
-    assert (b["status"], b["offer"]) == ("fine", None), b
+    assert (b["status"], b["offer"]) == ("cant_check", None), b
     assert c["offer"] == "require_checks" and "`job 10`" in c["message"] and "`job 11`" not in c["message"] and "and 2 more" in c["message"], c
 
 
@@ -204,8 +204,10 @@ def test_a_check_the_ruleset_requires_but_the_profile_doesnt_list(tmp_path):
     assert "ci.required_checks" in gap["fix"] and "pull request" in gap["fix"], gap
     assert unread["status"] == "cant_check" and "`lint`" in unread["message"] and "gh" in unread["fix"], unread
     assert bad["status"] == "cant_check" and "--prs" in bad["message"], bad
-    for x in (a, b, c, d):
+    for x in (a, b, d):
         assert x["github.required_checks"]["status"] == "fine", x["github.required_checks"]
+    # Without `gh` or --checks, the checks that ran can't be read (#329).
+    assert c["github.required_checks"]["status"] == "cant_check", c["github.required_checks"]
 
 
 def test_in_solo_mode_it_is_a_note_for_the_pull_request_leaving_it(tmp_path):
@@ -298,7 +300,7 @@ def test_gh_answering_the_status_but_not_the_check_runs_makes_no_offer(tmp_path)
     calls = [(_project(tmp_path / k, profile=PROTECTED), (), {"path": _bin(tmp_path / k, gh=r)}) for k, r in (("a", routes), ("b", nosha))]
     for r in _each_at_once(tmp_path, _report, calls):
         ln = _github(r)["github.required_checks"]
-        assert (ln["status"], ln["offer"]) == ("fine", None), ln
+        assert (ln["status"], ln["offer"]) == ("cant_check", None), ln  # never fine on checks it couldn't read (#329)
 
 
 def test_gh_listing_a_pull_request_without_a_proper_number_is_cant_check_with_a_fix(tmp_path):
@@ -328,17 +330,21 @@ def test_without_a_file_or_gh_no_offer_and_59s_lines_are_unchanged(tmp_path):
         root = _project(tmp_path / str(k), profile=profile)
         files = _files(tmp_path / str(k), rulesets)
         unreadable = [*files, "--checks", str(tmp_path / "missing.json")]
+        no_checks = {k: v for k, v in gh_routes(rulesets).items() if "/commits/" not in k}  # the fake gh has no checks: GitHub's 404
         calls += [(root, files, {"path": _bin(tmp_path / f"{k}-none", gh=False)}), (root, unreadable, {"path": _bin(tmp_path / f"{k}-none", gh=False)}),
-                  (root, files, {"path": _bin(tmp_path / f"{k}-404")})]  # the fake gh has no checks: GitHub's 404
+                  (root, files, {"path": _bin(tmp_path / f"{k}-404", gh=no_checks)})]
     reports = iter(_each_at_once(tmp_path, _report, calls))
-    # #59's lines: fine, the gap naming `lint`, and "checks not required yet".
-    expected = [("fine", "GitHub requires the checks the kit's profile lists to pass before a pull request merges (`tests`)."),
-                ("gap", "GitHub doesn't require this check the kit's profile lists to pass before a pull request merges: `lint`."),
-                ("note", "Checks not required yet: the kit's profile lists no checks that must pass before a pull request merges into `main`.")]
-    for (status, message), none, unreadable, missing in zip(expected, reports, reports, reports):
-        want = _github(none)["github.required_checks"]
-        assert (want["status"], want["message"], want["offer"]) == (status, message, None), want
-        assert _github(unreadable)["github.required_checks"] == want == _github(missing)["github.required_checks"]
+    # #59's lines: the gap naming `lint` and "checks not required yet" keep their status and words, adding that
+    # the checks that ran couldn't be read; the fine line can't say fine on checks it couldn't read (#329).
+    expected = [("cant_check", "GitHub requires the checks the kit's profile lists (`tests`), but the checks that ran on `main` couldn't be read"),
+                ("gap", "GitHub doesn't require this check the kit's profile lists to pass before a pull request merges: `lint`. The checks that ran on `main` couldn't be read"),
+                ("note", "Checks not required yet: the kit's profile lists no checks that must pass before a pull request merges into `main`. The checks that ran on `main` couldn't be read")]
+    for (status, message), *read in zip(expected, reports, reports, reports):
+        for r in read:
+            ln = _github(r)["github.required_checks"]
+            assert (ln["status"], ln["offer"]) == (status, None) and ln["message"].startswith(message), ln
+        none, unreadable, missing = (_github(r)["github.required_checks"]["message"] for r in read)
+        assert "gh" in none and "missing.json" in unreadable and "404" in missing, (none, unreadable, missing)
 
 
 def test_a_checks_file_of_pages_and_plain_statuses_reads(tmp_path):

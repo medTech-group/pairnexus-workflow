@@ -77,13 +77,20 @@ ENVIRONMENTS = {
 
 
 def gh_routes(rulesets=(RULESET,), settings=SETTINGS, repo="acme/demo"):
-    """The fake `gh`'s answers: the rulesets' summaries, each in full, and the
-    repository's settings."""
+    """The fake `gh`'s answers: the rulesets' summaries, each in full, the
+    repository's settings, and the base branch's latest commit with no
+    checks that ran (read, and none: #329 makes a read that fails "can't
+    check")."""
     routes = {f"repos/{repo}/rulesets": fake_gh.pages([{k: rs[k] for k in ("id", "name") if k in rs} for rs in rulesets])}
     routes.update({f"repos/{repo}/rulesets/{rs['id']}": rs for rs in rulesets})
     if settings is not None:
         routes[f"repos/{repo}"] = settings
+    routes[f"repos/{repo}/commits/main/status"] = fake_gh.pages({"state": "success", "sha": BASE_SHA, "total_count": 0, "statuses": []})
+    routes[f"repos/{repo}/commits/{BASE_SHA}/check-runs"] = fake_gh.pages({"total_count": 0, "check_runs": []})
     return routes
+
+
+BASE_SHA = "a" * 40  # the base branch's latest commit, as the fake `gh` names it
 
 
 def _bin(tmp_path, python="3.12.1", claude="2.1.300 (Claude Code)", gh=None):
