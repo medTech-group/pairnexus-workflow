@@ -14,12 +14,13 @@ from pathlib import Path
 import pytest
 
 from changelog_notes import entry
-from test_doctor import RULESET, _bin, _each_at_once, _lines, _report, gh_routes
+from test_doctor import RULESET, _bin, _each_at_once, _lines, _prof, _project, _report, gh_routes
 from test_doctor_checkout_paths import _checks, _layout, _rulesets, _shown_both
 from test_doctor_github import _files
+from test_doctor_require_checks import PROTECTED
 
 SIBLINGS = ("proj2", "proj-old", "proj+x", "proj x", "proj.", "proj (1)", "proj~", "proj..x",
-            "proj, v2", "proj. x", "proj- x", "proj; old", "proj! x", "proj) x")
+            "proj, v2", "proj. x", "proj- x", "proj; old", "proj! x", "proj) x", "proj: x")
 DEVELOPER = {"WORKFLOW_EXPERIENCE": "developer"}
 
 
@@ -104,6 +105,74 @@ def test_a_runs_file_in_a_sibling_folder_is_named_whole(tmp_path):
     given = root.parent / "proj- x" / "runs.json"
     ln = _environments_line(tmp_path, root, "--runs", str(given), envs=_envs("Default"), path=_no_gh(tmp_path), env=DEV)
     assert f"--runs {given}: it isn't there" in ln["message"], ln
+
+
+# A given file's name, in the lines on checks, pull requests or runs that
+# couldn't be read, with a short checkout path: each shows the file's reason
+# as it is, never matched again as text (`/w/proj: x` never `.: x`).
+SHORT_GIVEN = ("/w/proj: x/f.json", "/w/x /w/proj/f.json")
+
+
+def _short_checkout(tmp_path, profile=_prof('experience = "new"\nruleset = true\n'), **given):
+    """Inputs as doctor makes them, with the checkout at `/w/proj`: the
+    profile read from a project in tmp_path, GitHub's answers from files and
+    no `gh` on the PATH."""
+    import dataclasses
+
+    from test_doctor_architecture import _env, _inputs
+
+    real = _project(tmp_path / "real", profile=profile, vendored=False)
+    rulesets, repo = _files(tmp_path, [RULESET])[1::2]
+    env = {**_env(), "HOME": str(tmp_path / "home"), "PATH": str(_bin(tmp_path, gh=False))}
+    return dataclasses.replace(_inputs(real, environ=env, rulesets_file=rulesets, repo_file=repo, **given), root=Path("/w/proj"))
+
+
+def _named(line, flag, given):
+    assert f"the {flag} file ({given}): it isn't there" in line.message.new, line.message
+    assert f"{flag} {given}: it isn't there" in line.message.developer, line.message
+
+
+@pytest.mark.parametrize("given", SHORT_GIVEN)
+def test_the_line_on_checks_that_ran_unread_names_a_given_file_whole(tmp_path, given):
+    # `_unread_ran`: the profile lists no checks.
+    from workflow import doctor
+
+    lines = {ln.id: ln for ln in doctor.check_required_checks(_short_checkout(tmp_path, checks_file=given))}
+    assert "couldn't be read, so none can be offered" in lines["github.required_checks"].message.new, lines
+    _named(lines["github.required_checks"], "--checks", given)
+
+
+@pytest.mark.parametrize("given", SHORT_GIVEN)
+def test_the_required_checks_line_on_checks_it_couldnt_see_names_a_given_file_whole(tmp_path, given):
+    # The profile lists the check GitHub requires.
+    from workflow import doctor
+
+    lines = {ln.id: ln for ln in doctor.check_required_checks(_short_checkout(tmp_path, PROTECTED, checks_file=given))}
+    assert lines["github.required_checks"].status == "cant_check", lines
+    _named(lines["github.required_checks"], "--checks", given)
+
+
+@pytest.mark.parametrize("given", SHORT_GIVEN)
+def test_the_profile_checks_line_on_pull_requests_unread_names_a_given_file_whole(tmp_path, given):
+    from workflow import doctor
+
+    lines = {ln.id: ln for ln in doctor.check_required_checks(_short_checkout(tmp_path, checks_file=given, prs_file=given))}
+    assert lines["github.profile_checks"].status == "cant_check", lines
+    _named(lines["github.profile_checks"], "--prs", given)
+
+
+@pytest.mark.parametrize("given", SHORT_GIVEN)
+def test_the_runs_note_names_a_given_file_whole(tmp_path, given):
+    import json
+
+    from test_doctor_cloud import _envs
+    from workflow import doctor
+
+    envs = tmp_path / "envs.json"
+    envs.write_text(json.dumps(_envs("Default")))
+    lines = doctor.check_environments(_short_checkout(tmp_path, environments_file=str(envs), runs_file=given))
+    assert [ln.status for ln in lines] == ["note"], lines
+    _named(lines[0], "--runs", given)
 
 
 # Free text: the checkout's path only at a path's start and end
