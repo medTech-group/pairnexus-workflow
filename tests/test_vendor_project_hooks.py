@@ -303,6 +303,14 @@ def test_the_fixture_folder_has_a_full_page():
     assert all(any(matches(f, [g]) for g in page.covers) for f in files)
 
 
+def test_the_architecture_page_lists_each_entry_helper_on_its_own():
+    """`## Helpers` holds one helper on each list item, so the pages list
+    names both of an entry's split."""
+    page = architecture.parse("p.md", (ROOT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8"))
+    names = [n for n, _ in page.helpers]
+    assert "_kit_hooks_of" in names and "_project_hooks_of" in names
+
+
 def test_install_md_says_a_project_hook_calling_the_cli_is_kept():
     text = (ROOT / "docs/install.md").read_text(encoding="utf-8")
     (line,) = [l for l in text.splitlines() if l.startswith("- The hooks:")]
