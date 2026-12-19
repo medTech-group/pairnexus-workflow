@@ -3918,12 +3918,14 @@ def _wrangler_data(i: Inputs, rel: str) -> tuple[dict | None, Words | None]:
     return data, None
 
 
-def _preview_urls_open(data: dict) -> list[Words]:
+def _preview_urls_open(data: dict, json_config: bool) -> list[Words]:
     """Where a Wrangler config leaves `preview_urls` other than `false`, in
     both wordings: at its top, where leaving it out keeps what Cloudflare has
     (Wrangler's docs: "If omitted, Wrangler does not change an existing
     setting", and a new Worker's follows `workers_dev`), and in each
-    environment (`env`) that sets it, since an environment inherits the top's."""
+    environment (`env`) that sets it, since an environment inherits the top's.
+    Only `true` is worded as turning it on; an environment is named as its
+    config writes it (`[env.x]`, or `"env": {"x": …}` in a JSON one)."""
     top = data.get("preview_urls", None)
     found = []
     if "preview_urls" not in data:
@@ -3937,8 +3939,9 @@ def _preview_urls_open(data: dict) -> list[Words]:
     for name, env in (envs.items() if isinstance(envs, dict) else ()):
         if isinstance(env, dict) and "preview_urls" in env and env["preview_urls"] is not False:
             shown = _shown(str(name))
-            found.append(Words(f"turns `preview_urls` on for its `{shown}` environment (`[env.{shown}]`)",
-                               f"[env.{shown}] preview_urls not false"))
+            where = f'"env": {{{json.dumps(shown, ensure_ascii=False)}: …}}' if json_config else f"[env.{shown}]"
+            what = "turns `preview_urls` on" if env["preview_urls"] is True else "sets `preview_urls` to something other than `false`"
+            found.append(Words(f"{what} for its `{shown}` environment (`{where}`)", f"`{where}` preview_urls not false"))
     return found
 
 
@@ -3955,7 +3958,7 @@ def _preview_urls_line(i: Inputs, page: str, configs: list[str]) -> Line:
         if why:
             unread.append((_one_line(rel), why))
         else:
-            open_ += [(_one_line(rel), w) for w in _preview_urls_open(data)]
+            open_ += [(_one_line(rel), w) for w in _preview_urls_open(data, posixpath.basename(rel) in WRANGLER_JSON)]
     files = Words(*(", ".join(dict.fromkeys(f"`{n}`" for n, _ in found)) for found in (open_, open_)))
     unread_new = "; ".join(f"`{n}` ({w.new})" for n, w in unread)
     unread_dev = "; ".join(f"`{n}` ({w.developer})" for n, w in unread)

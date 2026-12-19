@@ -284,6 +284,26 @@ def test_an_environment_turning_preview_urls_on_is_a_gap_naming_it(tmp_path):
     assert _urls(_report(tmp_path, quiet))["status"] == "fine"
 
 
+def test_an_environments_preview_urls_is_worded_by_its_value_and_its_configs_notation(tmp_path):
+    text = URLS_OFF + '\n[env.x]\npreview_urls = "false"\n\n[env.y]\npreview_urls = true\n'
+    toml = _with(tmp_path, "toml", SENSITIVE_OFF, {"wrangler.toml": text})
+    data = {"preview_urls": False, "env": {"a b'c d": {"preview_urls": True}, "z": {"preview_urls": 0}}}
+    json_ = _with(tmp_path, "json", SENSITIVE_OFF, {"wrangler.json": json.dumps(data)})
+    t_new, t_dev, j_new, j_dev = _reports(tmp_path, [(toml, (), NEW), (toml, (), DEV), (json_, (), NEW), (json_, (), DEV)])
+    msg = _urls(t_new)["message"]
+    # Only `true` turns it on; any other value isn't `false`, and is worded as the top's is.
+    assert "sets `preview_urls` to something other than `false` for its `x` environment (`[env.x]`)" in msg, msg
+    assert "turns `preview_urls` on for its `y` environment (`[env.y]`)" in msg and "on for its `x`" not in msg, msg
+    assert "[env.x]" in _urls(t_dev)["message"] and "[env.y]" in _urls(t_dev)["message"]
+    # A JSON config names its environment as JSON does.
+    for r in (j_new, j_dev):
+        msg = _urls(r)["message"]
+        assert "[env." not in msg, msg
+        assert '`"env": {"a b\'c d": …}`' in msg and '`"env": {"z": …}`' in msg, msg
+    assert "turns `preview_urls` on for its `a b'c d` environment" in _urls(j_new)["message"]
+    assert "sets `preview_urls` to something other than `false` for its `z` environment" in _urls(j_new)["message"]
+
+
 def test_preview_urls_is_read_in_json_and_jsonc_configs(tmp_path):
     on_json = _with(tmp_path, "on-json", SENSITIVE_OFF, {"wrangler.json": json.dumps({"name": "notes", "preview_urls": True})})
     off_json = _with(tmp_path, "off-json", SENSITIVE_OFF, {"wrangler.json": json.dumps({"name": "notes", "preview_urls": False})})
