@@ -4,6 +4,7 @@ temporary project."""
 
 import json
 import os
+import shutil
 
 import pytest
 from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
@@ -291,3 +292,23 @@ def test_install_without_git_with_mattpocock_warns_in_one_line(mattpocock, kit, 
     (line,) = [l for l in err.splitlines() if "mattpocock checkout" in l]
     assert "git isn't on the PATH" in line
     assert json.loads((proj / vendor.LOCK).read_text())["mattpocock_sha"] is None
+
+
+def _pin_warning(err: str) -> str:
+    (line,) = [l for l in err.splitlines() if "mattpocock checkout" in l]
+    return line
+
+
+def test_a_hung_git_with_mattpocock_says_git_didnt_answer(mattpocock, kit, proj, capsys, hung_git):
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    line = _pin_warning(capsys.readouterr().err)
+    assert "git didn't answer within 0.2 seconds" in line
+    assert "not a git checkout" not in line and "isn't on the PATH" not in line
+
+
+def test_a_mattpocock_folder_that_isnt_a_checkout_says_so(mattpocock, kit, proj, capsys):
+    shutil.rmtree(mattpocock / ".git")
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    line = _pin_warning(capsys.readouterr().err)
+    assert "not a git checkout" in line
+    assert "didn't answer" not in line and "isn't on the PATH" not in line
