@@ -205,3 +205,24 @@ def _parses(depth):
     except RecursionError:
         return False
     return True
+
+
+def test_the_page_and_the_refusal_read_the_estimate_through_one_helper(monkeypatch):
+    # One reading of the estimate's shown texts: the page's lines and the names the refusal
+    # gives both come from `_estimate_texts`, so the two never read it differently.
+    est = _estimate(warnings=["one ticket has no area", 7, "two share a file"])
+    assert charter._estimate_texts(est) == [
+        ("line", "about 6 hours"), ("basis", "from 4 earlier runs"),
+        ("warnings[0]", "one ticket has no area"), ("warnings[2]", "two share a file"),
+    ]
+    assert charter._estimate_texts(None) == [] and charter._estimate_texts({"line": 3}) == []
+    texts = [("line", "L"), ("basis", "B"), ("warnings[4]", "W")]
+    monkeypatch.setattr(charter, "_estimate_texts", lambda e: texts)
+    assert charter._estimate_lines({}) == ["- **Estimate:** L; B.", "  - W"]
+    assert charter.page_texts({}, None, {}) == [
+        ("the `--estimate`'s `line`", "L"), ("the `--estimate`'s `basis`", "B"), ("the `--estimate`'s `warnings[4]`", "W"),
+    ]
+    # Without a line or a basis that is text, it is still not an estimate.
+    monkeypatch.setattr(charter, "_estimate_texts", lambda e: [("line", "L")])
+    with pytest.raises(ValueError):
+        charter._estimate_lines({})

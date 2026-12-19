@@ -644,13 +644,29 @@ def parse_tickets(spec: str) -> list[tuple[int, str | None]]:
     return out
 
 
+def _estimate_texts(est: Any) -> list[tuple[str, str]]:
+    """The texts the one page shows from `charter estimate --json`, each with
+    its name: its line, its basis and each warning that is text, with its
+    place in the list ("warnings[2]"). `_estimate_lines` writes the page's
+    lines from them and `page_texts` names them (#1051)."""
+    if not isinstance(est, dict):
+        return []
+    warnings = est["warnings"] if isinstance(est.get("warnings"), list) else []
+    return [
+        *[(k, est[k]) for k in ("line", "basis") if isinstance(est.get(k), str)],
+        *[(f"warnings[{i}]", w) for i, w in enumerate(warnings) if isinstance(w, str)],
+    ]
+
+
 def _estimate_lines(est: Any) -> list[str]:
     """The one page's "**Estimate:**" line from `charter estimate --json`, with
     its basis and, under it, its warnings."""
-    if not (isinstance(est, dict) and isinstance(est.get("line"), str) and isinstance(est.get("basis"), str)):
+    texts = _estimate_texts(est)
+    named = dict(texts)
+    if "line" not in named or "basis" not in named:
         raise ValueError("the estimate must be `workflow charter estimate --json`'s output")
-    warnings = [w for w in est["warnings"] if isinstance(w, str)] if isinstance(est.get("warnings"), list) else []
-    return [f"- **Estimate:** {est['line']}; {est['basis']}.", *[f"  - {w}" for w in warnings]]
+    warnings = [w for k, w in texts if k not in ("line", "basis")]
+    return [f"- **Estimate:** {named['line']}; {named['basis']}.", *[f"  - {w}" for w in warnings]]
 
 
 def _size_lines(c: dict, profile: Any, estimate: Any = None) -> list[str]:
@@ -821,11 +837,7 @@ def page_texts(c: dict, plan: list[tuple[int, str | None]] | None = None, estima
     hold a marker (#1051)."""
     out = [(f"the charter's `{path}`", text) for path, text in _strings_at(c, "")]
     out += [(f"the `--tickets` area for #{n}", area) for n, area in plan or [] if area]
-    if isinstance(estimate, dict):
-        # As `_estimate_lines` reads it: the line, the basis and only the warnings that are text.
-        warnings = estimate.get("warnings") if isinstance(estimate.get("warnings"), list) else []
-        out += [(f"the `--estimate`'s `{k}`", estimate[k]) for k in ("line", "basis") if isinstance(estimate.get(k), str)]
-        out += [(f"the `--estimate`'s `warnings[{i}]`", w) for i, w in enumerate(warnings) if isinstance(w, str)]
+    out += [(f"the `--estimate`'s `{name}`", text) for name, text in _estimate_texts(estimate)]
     return out
 
 
