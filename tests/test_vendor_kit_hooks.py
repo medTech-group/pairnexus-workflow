@@ -4,7 +4,7 @@ Through `workflow vendor …` (`cli.main`), in a temporary project."""
 import json
 
 import pytest
-from changelog_notes import entry, updating
+from changelog_notes import entry, released_log, since_0110, updating
 from conftest import run_vendor, stub_git
 from kit_text import _hooks_lines, _read
 from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
@@ -410,6 +410,11 @@ def test_the_changelog_note_says_the_docs_give_the_exception():
     note = entry("#1086")
     assert "## Unreleased" in _read("CHANGELOG.md").split(note)[0]
     assert "one a kit version wrote (under any hook name of ASCII letters, digits, `.`, `_` or `-`" in note
+    # Notes run newest first, so #1056's is below this one, before and after a release.
+    assert "#1056's note below" in note and "#1056's note above" not in note
+    for log in (_read("CHANGELOG.md"), released_log(text=_read("CHANGELOG.md"))):
+        notes = since_0110(log)
+        assert notes.index(entry("#1086", notes)) < notes.index(entry("#1056", notes))
     line = updating("#1086")
     assert "nothing to do" in line and "`VERSION` is unchanged" in line
     assert "tests/test_vendor_kit_hooks.py" in line
