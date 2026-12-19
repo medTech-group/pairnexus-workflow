@@ -1,6 +1,5 @@
-"""Vendoring keeps a project's own hooks, checks the guard's hook entry in
-full, and needs no `git` (#333). Through `workflow vendor …` (`cli.main`), in a
-temporary project."""
+"""Vendoring checks the guard's hook entry in full and needs no `git` (#333).
+Through `workflow vendor …` (`cli.main`), in a temporary project."""
 
 import json
 import os
@@ -13,19 +12,6 @@ from workflow import cli, vendor
 
 SETTINGS = ".claude/settings.json"
 CLI_PATH = f'"$CLAUDE_PROJECT_DIR/{vendor.HOOK_TAG}"'
-# A project's own hooks that call the kit's CLI after their own step.
-OWN_STOP = f"./scripts/notify.sh && python3 {CLI_PATH} status"
-OWN_PRE = f'F={CLI_PATH}; ./lint.sh && python3 -B "$F" status'
-OWN_PROMPT = f"python3 {CLI_PATH} status --json > /dev/null; exit 0"
-# A project's own hooks that run a kit hook's call among steps of their own:
-# none is a command a kit version wrote, so each is the project's.
-OWN_AROUND = [
-    ("Notification", f'F={CLI_PATH}; ./scripts/pre.sh; python3 "$F" hook context'),
-    ("Stop", f'F={CLI_PATH}; python3 -B "$F" hook gate; ./scripts/notify.sh'),
-    ("Stop", f"""F={CLI_PATH}; echo 'run "$F" hook gate by hand'"""),
-    ("Stop", f'F={CLI_PATH}; python3 "$F" status # "$F" hook gate'),
-    ("SubagentStop", f'F={CLI_PATH}; python3 -B "$F" hook repair || echo failed >> log.txt'),
-]
 
 
 def _vendor(*args, project) -> int:
@@ -40,114 +26,12 @@ def _write_settings(project, settings: dict) -> None:
     (project / SETTINGS).write_text(json.dumps(settings, indent=2))
 
 
-def _commands(settings: dict, event: str) -> list[str]:
-    return [h["command"] for e in settings["hooks"].get(event, []) for h in e["hooks"]]
-
-
 def _kit_entries(settings: dict) -> dict:
     return {
         ev: [e for e in entries if any(vendor._is_kit_hook(h) for h in e["hooks"])]
         for ev, entries in settings["hooks"].items()
         if any(vendor._is_kit_hook(h) for e in entries for h in e["hooks"])
     }
-
-
-# ---------- a project hook that calls the kit's CLI survives `vendor update` ----------
-
-
-def test_update_keeps_a_project_hook_that_calls_the_kits_cli(mattpocock, kit, proj):
-    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
-    s = _settings(proj)
-    s["hooks"]["Stop"].append({"hooks": [{"type": "command", "command": OWN_STOP}]})
-    s["hooks"]["PreToolUse"].insert(0, {"matcher": "Bash", "hooks": [{"type": "command", "command": OWN_PRE}]})
-    # One in the same entry as a kit hook: only the kit's is taken out of it.
-    s["hooks"]["UserPromptSubmit"][0]["hooks"].append({"type": "command", "command": OWN_PROMPT})
-    _write_settings(proj, s)
-
-    assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
-    after = _settings(proj)
-    assert _commands(after, "Stop").count(OWN_STOP) == 1
-    assert _commands(after, "PreToolUse").count(OWN_PRE) == 1
-    assert _commands(after, "UserPromptSubmit").count(OWN_PROMPT) == 1
-    # The kit's own entries are replaced, once each, as this kit writes them.
-    assert _kit_entries(after) == vendor.KIT_HOOKS
-    assert {"matcher": "Bash", "hooks": [{"type": "command", "command": OWN_PRE}]} in after["hooks"]["PreToolUse"]
-    assert _vendor("verify", project=proj) == 0
-
-
-def test_update_replaces_the_kits_earlier_hook_commands(mattpocock, kit, proj):
-    """Commands earlier kit versions wrote are still the kit's: replaced, never kept beside the new ones."""
-    old_guard = f'python3 {CLI_PATH} hook guard'
-    old_gate = f'F={CLI_PATH}; [ -f "$F" ] || exit 0; python3 "$F" hook gate'
-    old_context = f'F={CLI_PATH}; if [ -f "$F" ]; then exec python3 -B "$F" hook context; fi; exit 0'
-    old_repair = f'F={CLI_PATH}; if [ -f "$F" ]; then exec python3 -B "$F" hook repair; fi; exit 0'
-    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
-    _write_settings(
-        proj,
-        {
-            "hooks": {
-                "PreToolUse": [{"matcher": "Bash|Edit", "hooks": [{"type": "command", "command": old_guard, "timeout": 15}]}],
-                "Stop": [{"hooks": [{"type": "command", "command": old_gate, "timeout": 15}, {"type": "command", "command": OWN_STOP}]}],
-                "UserPromptSubmit": [{"hooks": [{"type": "command", "command": old_context, "timeout": 10}]}],
-                "SessionStart": [{"matcher": "startup|resume", "hooks": [{"type": "command", "command": old_repair, "timeout": 300}]}],
-            }
-        },
-    )
-    assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
-    after = _settings(proj)
-    assert _kit_entries(after) == vendor.KIT_HOOKS
-    assert after["hooks"]["Stop"][0] == {"hooks": [{"type": "command", "command": OWN_STOP}]}
-    for old in (old_guard, old_gate, old_context, old_repair):
-        assert all(old not in _commands(after, ev) for ev in after["hooks"])
-
-
-@pytest.mark.parametrize("event, own", OWN_AROUND)
-def test_update_keeps_a_project_hook_that_runs_a_kit_hook_among_its_own_steps(mattpocock, kit, proj, event, own):
-    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
-    s = _settings(proj)
-    s["hooks"].setdefault(event, []).append({"hooks": [{"type": "command", "command": own}]})
-    _write_settings(proj, s)
-    assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
-    after = _settings(proj)
-    assert _commands(after, event).count(own) == 1
-    assert _kit_entries(after) == vendor.KIT_HOOKS
-
-
-@pytest.mark.parametrize("own", [OWN_STOP, OWN_PRE, OWN_PROMPT, f"echo {vendor.HOOK_TAG}", *(c for _, c in OWN_AROUND)])
-def test_a_command_that_only_mentions_the_cli_is_the_projects(own):
-    assert not vendor._is_kit_hook({"type": "command", "command": own})
-
-
-@pytest.mark.parametrize("sub", ["guard", "gate", "context", "repair"])
-def test_the_kits_own_commands_are_the_kits(sub):
-    # A change to hook_command adds its new commands to vendor.KIT_COMMANDS.
-    assert vendor._is_kit_hook({"type": "command", "command": vendor.hook_command(sub)})
-    assert vendor._is_kit_hook({"type": "command", "command": f"python3 {CLI_PATH} hook {sub}"})
-
-
-def test_update_replaces_a_kit_hook_this_version_doesnt_write(mattpocock, kit, proj):
-    """A kit hook of a name this version doesn't write is still the kit's: update takes it out."""
-    stale = f"python3 {CLI_PATH} hook old"
-    assert vendor._is_kit_hook({"type": "command", "command": stale})
-    assert vendor._is_kit_hook({"type": "command", "command": vendor.hook_command("old")})
-    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
-    s = _settings(proj)
-    s["hooks"]["PostToolUse"] = [{"hooks": [{"type": "command", "command": stale}]}]
-    _write_settings(proj, s)
-    assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
-    after = _settings(proj)
-    assert "PostToolUse" not in after["hooks"]
-    assert _kit_entries(after) == vendor.KIT_HOOKS
-
-
-def test_verify_doesnt_count_a_project_hook_that_calls_the_cli_as_the_guard(mattpocock, kit, proj, capsys):
-    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
-    s = _settings(proj)
-    s["hooks"]["PreToolUse"] = [{"matcher": "Bash", "hooks": [{"type": "command", "command": OWN_PRE}]}]
-    _write_settings(proj, s)
-    capsys.readouterr()
-    assert _vendor("verify", project=proj) == 1
-    assert "the kit's hooks aren't all in .claude/settings.json" in capsys.readouterr().err
 
 
 # ---------- `vendor verify` compares the guard's entry in full ----------

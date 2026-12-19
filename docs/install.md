@@ -25,7 +25,7 @@ python3 <kit>/scripts/workflow.py vendor install --project /path/to/project --ma
 
 - `vendor verify` checks the copy against `.claude/workflow/lock.json`; setup adds it to the project's CI as a required check (`--strict`).
 - `vendor update` (run by the `update-workflow` skill, with `--kit <the new release's checkout>`) replaces the files the project hasn't changed; keeps the project's edit where the kit didn't change the file (listed as `kept`); and where both changed it, keeps the project's and writes the kit's beside it as `<file>.new`, listed as a conflict. `vendor resolve <file>` records a hand-merged one.
-- The hooks: install and update put the kit's hook entries in `.claude/settings.json`, replacing the ones an earlier kit version wrote, and keep the project's own hooks, one that calls the kit's CLI included (a hook that runs `workflow status` after its own step). `vendor verify` checks the guard's entry in full against what the kit writes, its matcher, `timeout` and `onFailure` included, and fails on one that differs; `vendor update` writes it back.
+- The hooks: install and update put the kit's hook entries in `.claude/settings.json`, replacing the ones an earlier kit version wrote. `vendor verify` checks the guard's entry in full against what the kit writes, its matcher, `timeout` and `onFailure` included, and fails on one that differs; `vendor update` writes it back.
 - Without `git` on the PATH, install and update still run, and the lock records the kit's commit as unknown.
 - `--adopt` replaces files that already exist and aren't the kit's (an earlier hand-vendored copy); it lists every one. Rename the project's own skills of the same name first.
 - Install checks every file before writing any, so a refused install changes nothing.

@@ -39,7 +39,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import shutil
 from pathlib import Path
 
@@ -303,51 +302,8 @@ def plugin_hooks() -> dict:
     return {"hooks": _kit_hooks(plugin=True)}
 
 
-# A hook is the kit's when its whole command is one a kit version wrote to a
-# vendored project's settings (#333), with any hook name in the kit's call: a
-# kit hook of a name this version doesn't write is still the kit's, and a
-# project's own hook that runs the CLI, or a kit hook's call among steps of its
-# own, is never. `_shape` puts `<name>` for the hook's name; KIT_COMMANDS holds
-# the SHA-256 of each shape, the kit version that wrote it and its hooks beside
-# it. A change to `hook_command` adds its new shapes here and removes none
-# (a test fails until it does), so `vendor update` still replaces every earlier
-# version's hooks.
-_KIT_CALL = re.compile(r'("\$F"|' + re.escape(f'"$CLAUDE_PROJECT_DIR/{HOOK_TAG}"') + r") hook [A-Za-z0-9_-]+")
-KIT_COMMANDS = frozenset({
-    "c1700009c369c2ab3d8849a82872e8e0708e308bd80196305fda0d171456da09",  # 0.1.0: context, gate, guard, repair
-    "702cad64d4f7c233f64a784aabe45f8e28cbcc77f8ba440a92fdfd89b62f1804",  # 0.1.0: context, gate, guard, repair
-    "f8b0ef06d1a0e43f4989a99985afec6b055c6854dec15dbe30eebf5f7fa85f55",  # 0.1.0 to 0.1.6: guard
-    "c62679693aa0101078cef2aad614b443f6afb2d6ed6fe4835aca9d4cace49728",  # 0.1.0 to 0.1.8: context, gate, repair
-    "6d969a4564997185bd1ac15f4736b49144b855cc9f31eb4eaa2f9a357335b54c",  # 0.1.8: guard
-    "9a44727a04c27a00b0c49d28da70c7a77689a0d6f1446017ec9dbac77f4ce4bc",  # 0.1.8 to 0.1.26: context, gate
-    "b898492f908e5680bbac71849002a2fcfb8b55a83225942ce058524d7d69416d",  # 0.1.8: repair
-    "ee7423bf81b152bc2a8a17428b509ff2371cfe7adb54ef121c6eb1d22c06356e",  # 0.1.8: guard
-    "361fc158bf4b7bb30d47e1e24708c05bda669069b9119c3c5d2f1338a1c74486",  # 0.1.8: repair
-    "4d5de0bc1653ef56fd3a647515aa3740d75e10a32531052d18de11fcd33dfd1a",  # 0.1.8: guard
-    "3b2451ea25883264286013d5364237bf082b03ee03ec62de838053b1f85ad2f8",  # 0.1.8: repair
-    "d236bb88f2aa628c13bb5f9f7aaa52f252814f059cde7ef92fb9225be027cf83",  # 0.1.10: guard
-    "b9f7ad7afae9d4b549a1d70f2312da2f26e563e9ec76a7a592b2abd13b32e63d",  # 0.1.10 to 0.1.26: repair
-    "cd4f56bb2be56ae3e406e79f1093ee5c4e5234881ad696e39c017b8f46ef3610",  # 0.1.10: guard
-    "7342ff77866f6ff7ab5b14234ed163143f18eddb0e77d3a4a4afc8ffb5940fda",  # 0.1.10 to 0.1.11: guard
-    "f804960d5cf4f75fac04ef054c71c32c7dc91d4a8cf146b5c059094d9ddf15e7",  # 0.1.16: guard
-    "539f6716238cbcca3854cad3cdd49d13cf7f9373467b3add7bcaa8d900562101",  # 0.1.16: guard
-    "aaf70c0a49c9b7fab5a5b3b5efaa8677262434902d8bc1541530deac50da6130",  # 0.1.22: guard
-    "bce75ad2dbb34ee22b23f3d8afffe443bc32a769603af3c8a98e26b9ba5a7b81",  # 0.1.22: guard
-    "42c724323253315010c6098bcda8e171b4c862d751c3f065d6e3b48f643d46ff",  # 0.1.22: guard
-    "0f63858bf888fe699e0683eb0ac392c39b542ea11351b50164b2f2b8649f3c0b",  # 0.1.22: guard
-    "6ce163138409ddf5d05ba4f2ac9e3f0158afd95d14e95dbb1b4ed720a2ef5660",  # 0.1.22 to 0.1.26: guard
-})
-
-
-def _shape(command: str) -> str:
-    return _KIT_CALL.sub(r"\1 hook <name>", command)
-
-
 def _is_kit_hook(h: dict) -> bool:
-    """Whether a hook is one the kit wrote, this version or an earlier one: its
-    whole command is a kit version's, not merely the CLI's path in it."""
-    c = h.get("command")
-    return isinstance(c, str) and hashlib.sha256(_shape(c.strip()).encode("utf-8")).hexdigest() in KIT_COMMANDS
+    return HOOK_TAG in str(h.get("command", ""))
 
 
 def _check_hooks(settings: dict) -> None:
