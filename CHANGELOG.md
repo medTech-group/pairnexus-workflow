@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**The guard and `workflow charter splice` read a JSON value's texts through one shared walk** (#1063). Found by the review of #1051: `charter._strings_at`, which gives each text in the charter with its path for splice's refusal ("the charter's `amendments[0].change`"), copied the guard's `_strings` walk. The walk is now `issues.strings_at`, which both use, keeping none of their own. Nothing changes in what the guard checks or what splice refuses.
+**The guard and `workflow charter splice` read a JSON value's texts through one shared walk** (#1063). Found by the review of #1051: `charter._strings_at`, which gives each text in the charter with its path for splice's refusal ("the charter's `amendments[0].change`"), copied the guard's `_strings` walk. The walk is now `issues.strings_at`, which both use, keeping none of their own. The walk keeps its own list of the values still to read, so a tool input nested deeper than about 990 levels, which the guard used to fail on and so refused (ticket and conductor sessions) or left undecided (attended), is now checked like any other: refused or asked about when it holds sensitive text, allowed when clean. An input too deep for Python's JSON reader is refused as before. `splice` is unchanged: `validate` refuses a deep charter before the walk.
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_strings_at.py`.
 
