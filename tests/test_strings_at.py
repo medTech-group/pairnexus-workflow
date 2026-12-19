@@ -5,6 +5,8 @@ Seams: `issues.strings_at`, `guard._strings` and `charter.page_texts`."""
 
 import tracemalloc
 
+from changelog_notes import KIT, entry, released, released_log, since_0110
+from kit_text import _sentence
 from workflow import charter, guard, issues
 
 
@@ -118,3 +120,55 @@ def test_guard_round_2(profile, tmp_path):
         assert guard.decide(deep, profile, role, tmp_path, "b").action == "allow"
     assert guard._strings({"d": d}) == ["fine"]
 
+
+# --- the changelog (#1073) ----------------------------------------------------
+
+
+def _check_note_1063(note: str) -> None:
+    """What #1073's criteria list, each read in its own sentence, so a word
+    elsewhere in the note can't stand in for it."""
+    walk = _sentence(note, "`guard._strings`")
+    for words in ("`issues.strings_at`", "one walk", "`charter.page_texts`"):
+        assert words in walk, walk
+    _sentence(note, "`charter._strings_at` is gone")
+    before = _sentence(note, "990 levels")
+    assert "used to make the guard fail" in before, before
+    assert "refused in ticket and conductor sessions" in before, before
+    assert "can't-decide fallback in attended ones" in before, before
+    now = _sentence(note, "Now it is checked like any other input")
+    assert "refused or asked about when it holds sensitive text" in now, now
+    assert "allowed when clean" in now, now
+    deep = _sentence(note, "too deep for Python's JSON reader")
+    assert "as before" in deep, deep
+    assert "refused in ticket and conductor sessions" in deep, deep
+    assert "can't-decide fallback in attended ones" in deep, deep
+    assert "refused as before" not in note
+    splice = _sentence(note, "`charter splice` is unchanged")
+    assert "`validate` refuses" in splice, splice
+    updating = note[note.index("For projects updating"):]
+    assert "`VERSION` is unchanged" in updating, updating
+    assert "`tests/test_strings_at.py`" in updating, updating
+
+
+def test_the_changelog_note_1063_says_what_the_guard_now_decides():
+    _check_note_1063(entry("#1063"))
+    _check_note_1063(entry("#1063", since_0110(released_log())))
+    assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
+
+
+def test_the_changelog_note_1063_check_refuses_a_second_matching_sentence():
+    """The check reads each point from the one sentence that says it: a second
+    sentence with the same words fails it, wherever it stands."""
+    note = entry("#1063")
+    twice = note.replace(
+        " Now it is checked",
+        " A tool input nested deeper than about 990 levels used to make the guard fail. Now it is checked",
+        1,
+    )
+    assert twice != note
+    try:
+        _check_note_1063(twice)
+    except AssertionError as e:
+        assert "one sentence has '990 levels'" in str(e), e
+        return
+    raise AssertionError("a second sentence on the 990 levels went unnoticed")
