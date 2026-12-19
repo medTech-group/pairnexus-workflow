@@ -833,6 +833,58 @@ def test_matt_pocock_skills_not_vendored_is_a_note_and_declined_is_fine(tmp_path
     assert _line(tmp_path, root, "kit.vendor")["status"] == "fine"
 
 
+def _verify(tmp_path, root, *args):
+    """`vendor verify` (with `args`) through the project's own copy of the
+    CLI, as doctor runs: its exit code and its JSON."""
+    e = {k: v for k, v in os.environ.items() if k not in ("WORKFLOW_EXPERIENCE", "CLAUDE_CONFIG_DIR")}
+    e.update({"CLAUDE_PROJECT_DIR": str(root), "HOME": str(tmp_path / "home"), "PATH": str(_bin(tmp_path))})
+    p = subprocess.run([sys.executable, "-B", str(root / ".claude/workflow/bin/workflow.py"), "vendor", "verify",
+                        "--project", str(root), *args], cwd=root, env=e, capture_output=True, text=True)
+    return p.returncode, json.loads(p.stdout)
+
+
+@pytest.mark.parametrize("lock_fields", [
+    # An older lock, with no `mattpocock_skills` key and no commit read, whose files list the skills' licence.
+    {"mattpocock_sha": None},
+    # A commit recorded, whatever the key says.
+    {"mattpocock_sha": "0123456789abcdef0123456789abcdef01234567", "mattpocock_skills": "not_vendored"},
+    {"mattpocock_sha": "0123456789abcdef0123456789abcdef01234567", "mattpocock_skills": "declined"},
+], ids=["no-key-with-licence", "commit-and-not-vendored", "commit-and-declined"])
+def test_doctors_matt_pocock_state_agrees_with_vendor_verify(tmp_path, lock_fields):
+    """#1102: doctor reads the lock's Matt Pocock state through
+    `vendor.mattpocock_state`, so its `kit.vendor` line says what `vendor
+    verify`'s `mattpocock` says: vendored, and `--strict` passes."""
+    root = _project(tmp_path)
+    notice = root / vendor.MP_NOTICE
+    notice.parent.mkdir(parents=True, exist_ok=True)
+    notice.write_text("MIT License\n")
+    lock = json.loads((root / ".claude/workflow/lock.json").read_text())
+    del lock["mattpocock_skills"]
+    lock.update(lock_fields)
+    lock["files"][vendor.MP_NOTICE.as_posix()] = vendor._hash(notice)
+    (root / ".claude/workflow/lock.json").write_text(json.dumps(lock))
+    code, r = _verify(tmp_path, root)
+    assert code == 0 and r["mattpocock"] == "vendored"
+    assert _verify(tmp_path, root, "--strict")[0] == 0
+    ln = _line(tmp_path, root, "kit.vendor", env={"WORKFLOW_EXPERIENCE": "developer"})
+    assert ln["status"] == "fine", ln
+    assert "aren't vendored" not in ln["message"] and not ln.get("fix")
+
+
+def test_doctors_note_on_matt_pocock_agrees_with_vendor_verify(tmp_path):
+    """#1102: with no commit and no licence, both say not vendored: doctor's
+    note, and `vendor verify --strict` fails on it."""
+    root = _project(tmp_path)
+    lock = json.loads((root / ".claude/workflow/lock.json").read_text())
+    del lock["mattpocock_skills"]
+    (root / ".claude/workflow/lock.json").write_text(json.dumps(lock))
+    code, r = _verify(tmp_path, root)
+    assert code == 0 and r["mattpocock"] == "not_vendored"
+    assert _verify(tmp_path, root, "--strict")[0] == 1
+    ln = _line(tmp_path, root, "kit.vendor", env={"WORKFLOW_EXPERIENCE": "developer"})
+    assert ln["status"] == "note" and "aren't vendored" in ln["message"]
+
+
 def test_text_shows_fine_and_cant_check_lines(tmp_path):
     root = _project(tmp_path)
     _text_has(tmp_path, root, "[fine]", "hooks")

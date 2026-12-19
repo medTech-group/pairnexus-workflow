@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Doctor reads Matt Pocock's skills as `vendor verify` does** (#1102, found in the review of #1058's pull request #1094). Doctor's `kit.vendor` line read the lock's Matt Pocock state its own way, so on two kinds of lock it said "`vendor verify` passes, but Matt Pocock's skills aren't vendored (`vendor verify --strict` fails on this)" while `vendor verify` reported them `vendored` and `--strict` passed: a lock older than `mattpocock_skills`, with no commit read, whose files list the skills' licence; and a lock with a commit recorded and `mattpocock_skills: "not_vendored"`. Doctor now reads it through `vendor verify`'s own reading (`vendor.mattpocock_state`), so the two always agree; its note shows only when `vendor verify` reports `not_vendored`.
+
+- **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_doctor.py`.
+
 **Doctor escapes the profile check warnings it repeats** (#869, found in the review of #856's pull request). A security fix; its details were given to the owner. Doctor's other lines escape the values they repeat the same way. Ordinary text reads as before.
 
 - **For projects updating:** nothing to do; the fix reaches a project with the kit's next update. `VERSION` is unchanged. Tests: `tests/test_doctor_profile_warnings_escaped.py`.
