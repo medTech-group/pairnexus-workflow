@@ -13,6 +13,7 @@ clone of that same remote. The commands are data given to the hook; only
 the set-up runs."""
 
 import os
+import shutil
 
 import pytest
 
@@ -522,8 +523,9 @@ def test_the_guard_round_2_d_without_submodules(tmp_path, monkeypatch, capsys):
     """The guard (round 2)."""
     root = _clone(tmp_path)
     _commit(root, "docs/guide.md")
+    _fails_closed(monkeypatch, capsys, root, "cp docs/guide.md docs/copy.md && git push origin feature")
     for role in (None, "conductor"):
-        assert hook(monkeypatch, capsys, root, "cp docs/guide.md docs/copy.md && git push origin feature", role) == ("allow", ""), role
+        assert hook(monkeypatch, capsys, root, "git push origin feature", role) == ("allow", ""), role
 
 
 @pytest.mark.parametrize(
@@ -567,70 +569,123 @@ def _off(command):
     return command.replace("--recurse-submodules=on-demand ", "").replace("git push ", "git push --no-recurse-submodules ")
 
 
+def _fails_closed(monkeypatch, capsys, root, command):
+    """`command` is one the guard can't tell about (asked, refused in the
+    conductor), and decides as today with `--no-recurse-submodules`."""
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    d, why = hook(monkeypatch, capsys, root, command, "conductor")
+    assert d == "deny", (command, d, why)
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, root, _off(command), role) == ("allow", ""), (_off(command), role)
+
+
 PUSH = "git push origin feature"
-# Beside these, nothing can turn recursion on: a program, a fetch, another push, a write outside git's own files, a read.
-BESIDE = [
+# Beside these, the guard is sure nothing changes what git reads: a read, a fetch, another push, a `git config` of
+# another setting.
+SURE = [
+    "git fetch origin && {push}",
+    "git fetch && {push}",
+    "{push} && git push origin feature:refs/heads/other",
+    "git -C sub config --get remote.origin.url; {push}",
+    "git config user.name t && {push}",
+    "git status; {push}",
+    "git log --oneline | head -n 3; {push}",
+    "echo done && {push}",
+    "{push} 2>&1 | tail -n 3",
+]
+# Beside these, it isn't: a program, a write, a link, a copy, a move, a removal, a one-liner, a part `xargs` feeds, a wrapper,
+# another git command, a `git config` that may change which files git reads.
+UNSURE = [
     "npm test && {push}",
     "npm test 2>&1 | tail -n 5 && {push}",
     "make lint && {push}",
-    "git fetch origin && {push}",
-    "git fetch && {push}",
     "set -e; {push}",
     "export FOO=1; {push}",
     "sleep 1 && {push}",
     "echo $(date) && {push}",
+    "echo done > notes.md && {push}",
     "touch x && {push}",
     "cp docs/guide.md docs/copy.md && {push}",
+    "mv docs/guide.md docs/moved.md && {push}",
+    "ln -s guide.md docs/linked.md && {push}",
+    "rm docs/guide.md && {push}",
+    """python3 -c "print(1)" && {push}""",
+    "find docs -name '*.md' | xargs wc -l && {push}",
     "git add docs && {push}",
+    "git fetch origin > fetch.log && {push}",
+    "time -o fetch.log git fetch origin && {push}",
+    "git config core.bare false && {push}",
     "{push} && npm test",
-    "{push} && gh pr create --fill",
-    "{push} && git push origin feature:refs/heads/other",
-    "git -C sub config --get remote.origin.url; {push}",
-    "git status; {push}",
 ]
 
 
 @pytest.mark.parametrize("settings", [(), ("push.recurseSubmodules", "no"), ("push.recurseSubmodules", "check"), ("submodule.recurse", "false")])
-@pytest.mark.parametrize("before", BESIDE)
+@pytest.mark.parametrize("before", SURE)
 def test_other_parts_with_recursion_off_decide_as_today(subs, monkeypatch, capsys, before, settings):
-    """With recursion off, a push beside parts that can't turn it on decides
-    as the same push with `--no-recurse-submodules`."""
+    """With recursion off, a push beside parts the guard is sure leave what
+    git reads unchanged decides as today."""
     _set(subs, settings)
     command = before.format(push=PUSH)
     for role in (None, "conductor"):
-        got = hook(monkeypatch, capsys, subs, command, role)
-        assert got == hook(monkeypatch, capsys, subs, _off(command), role) and MINE not in got[1], (command, settings, role, got)
-        if "gh pr" not in command:
-            assert got == ("allow", ""), (command, settings, role, got)
+        assert hook(monkeypatch, capsys, subs, command, role) == ("allow", ""), (command, settings, role)
+        assert hook(monkeypatch, capsys, subs, _off(command), role) == ("allow", ""), (command, settings, role)
+
+
+@pytest.mark.parametrize("settings", [(), ("push.recurseSubmodules", "no"), ("submodule.recurse", "false")])
+@pytest.mark.parametrize("before", UNSURE)
+def test_other_parts_the_guard_cant_be_sure_of_fail_closed(subs, monkeypatch, capsys, before, settings):
+    """Beside a part the guard can't be sure leaves what git reads unchanged,
+    a push without `--no-recurse-submodules` is one it can't tell about,
+    recursion on or off (the cost of failing closed); with it, as today."""
+    _set(subs, settings)
+    _fails_closed(monkeypatch, capsys, subs, before.format(push=PUSH))
+
+
+def test_a_part_beside_the_push_that_posts_fails_closed_too(subs, monkeypatch, capsys):
+    """`gh pr create` after the push counts as any program does; with
+    `--no-recurse-submodules`, the guard decides it as today."""
+    command = PUSH + " && gh pr create --fill"
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and MINE in why, why
+    assert hook(monkeypatch, capsys, subs, command, "conductor")[0] == "deny"
+    for role in (None, "conductor"):
+        assert MINE not in hook(monkeypatch, capsys, subs, _off(command), role)[1], role
 
 
 @pytest.mark.parametrize("push", ["git push origin feature", "git push --recurse-submodules=on-demand origin feature"])
 @pytest.mark.parametrize(
     "before",
     [
-        "npm test && {push}",
-        "cp docs/guide.md docs/copy.md && {push}",
-        "touch x && {push}",
-        "git add docs && {push}",
         "git fetch origin && {push}",
         "git fetch --prune origin && {push}",
         "git remote prune origin && {push}",
         "git remote update && {push}",
         "{push} && git push origin feature:refs/heads/other",
-        "{push} && npm test",
         "git config submodule.recurse true && {push}",
+        "git status; {push}",
     ],
 )
 def test_other_parts_without_submodules_decide_as_today(tmp_path, monkeypatch, capsys, before, push):
     """With recursion on and no submodule in any commit the push's refs
-    reach, a push beside parts that can't change what git reads decides as
-    today, a fetch or another push among them."""
+    reach, a push beside parts the guard is sure leave what git reads
+    unchanged decides as today, a fetch or another push among them."""
     root = _clone(tmp_path)
     git(root, "config", "submodule.recurse", "true")
     _commit(root, "docs/guide.md")
     command = before.format(push=push)
     for role in (None, "conductor"):
         assert hook(monkeypatch, capsys, root, command, role) == ("allow", ""), (command, role)
+
+
+@pytest.mark.parametrize("push", ["git push origin feature", "git push --recurse-submodules=on-demand origin feature"])
+@pytest.mark.parametrize("before", ["npm test && {push}", "cp docs/guide.md docs/copy.md && {push}", "touch x && {push}", "git add docs && {push}", "{push} && npm test"])
+def test_other_parts_the_guard_cant_be_sure_of_fail_closed_without_submodules(tmp_path, monkeypatch, capsys, before, push):
+    """Without submodules too, recursion on or off: another part may add
+    them, or turn recursion on."""
+    root = _clone(tmp_path)
+    _commit(root, "docs/guide.md")
+    _fails_closed(monkeypatch, capsys, root, before.format(push=push))
 
 
 def test_the_reason_names_the_other_part(subs, monkeypatch, capsys):
@@ -806,17 +861,14 @@ def test_the_guard_round_3_g(tmp_path, monkeypatch, capsys, before):
 
 @pytest.mark.parametrize("with_submodule", [False, True])
 @pytest.mark.parametrize("before", ["git config core.bare false && ", "git config --file notes.cfg user.name t && ", "git config -fnotes.cfg core.bare true && "])
-def test_a_config_write_that_cant_turn_recursion_on_decides_as_today(tmp_path, monkeypatch, capsys, before, with_submodule):
-    """With recursion off, a `git config` of `core.*`, or of a file git
-    doesn't read, can't turn it on: the push decides as today. (With
-    recursion on, `core.bare` and the like still count: test_the_guard_round_3_b
-    and _g.)"""
+def test_a_config_write_that_may_change_which_files_git_reads_fails_closed(tmp_path, monkeypatch, capsys, before, with_submodule):
+    """A `git config` of `core.*`, or in a file of its own, counts with
+    recursion off too, submodules or none: the guard isn't sure it leaves
+    what git reads unchanged."""
     root = _with_submodule(tmp_path) if with_submodule else _clone(tmp_path)
     if not with_submodule:
         _commit(root, "docs/guide.md")
-    command = before + "git push origin feature"
-    for role in (None, "conductor"):
-        assert hook(monkeypatch, capsys, root, command, role) == ("allow", ""), (command, role)
+    _fails_closed(monkeypatch, capsys, root, before + "git push origin feature")
 
 
 @pytest.mark.parametrize("before", ["git config --file .git/config user.name t && ", "git -C sub config --file notes.cfg user.name t && "])
@@ -992,24 +1044,15 @@ def test_the_guard_pass_2_b_too(subs, monkeypatch, capsys, before):
     """The guard (pass 2)."""
     (subs / "d").mkdir()
     (subs / "d" / "notes.md").write_text("notes\n")
-    command = before + "git push origin feature"
-    for role in (None, "conductor"):
-        assert hook(monkeypatch, capsys, subs, command, role) == ("allow", ""), (command, role)
+    _fails_closed(monkeypatch, capsys, subs, before + "git push origin feature")
 
 
 def test_the_guard_pass_2_b_also(subs, monkeypatch, capsys):
     """The guard (pass 2)."""
     (subs / "d").mkdir()
     os.link(subs / ".git" / "config", subs / "d" / "hl")
-    (subs / "big").mkdir()
-    for k in range(6):
-        (subs / "big" / f"n{k}.md").write_text("n\n")
-    monkeypatch.setattr(guard_mod, "_LINKS_WALK", 5)
-    for command in ("rm -r d && git push origin feature", "chmod -R a+r d && git push origin feature"):
-        for role in (None, "conductor"):
-            assert hook(monkeypatch, capsys, subs, command, role) == ("allow", ""), (command, role)
-    d, why = hook(monkeypatch, capsys, subs, "cp -r docs/. big/ && git push origin feature")
-    assert d == "ask" and MINE in why, why
+    for command in ("rm -r d && git push origin feature", "chmod -R a+r d && git push origin feature", "cp -r docs/. d/ && git push origin feature"):
+        _fails_closed(monkeypatch, capsys, subs, command)
 
 
 def _linked_out(root, tmp_path, sub, name):
@@ -1048,12 +1091,12 @@ def test_the_guard_pass_2_c(tmp_path, monkeypatch, capsys, way):
     assert d == "deny" and MINE in why, (command, d, why)
     for role in (None, "conductor"):
         assert hook(monkeypatch, capsys, root, _off(command), role) == ("allow", ""), role
-        assert hook(monkeypatch, capsys, root, f"touch {tmp_path}/notes.md && {on}", role) == ("allow", ""), role
+    _fails_closed(monkeypatch, capsys, root, f"touch {tmp_path}/notes.md && {on}")
 
 
 def test_the_guard_pass_2_c_too(subs, monkeypatch, capsys):
     """The guard (pass 2)."""
-    command = "touch notes.md && git push origin feature"
+    command = "git push origin feature 2>push.log"
     assert hook(monkeypatch, capsys, subs, command) == ("allow", "")
     monkeypatch.setattr(guard_mod, "_GIT_DIR_WALK", 1)
     d, why = hook(monkeypatch, capsys, subs, command)
@@ -1079,33 +1122,60 @@ def test_the_guard_pass_2_d(tmp_path, monkeypatch, capsys, after):
 @pytest.mark.parametrize("before", [REC + "docs/guide.md; ", "cp -l docs/guide.md docs/linked.md && ", "cp -s guide.md docs/sym.md && "])
 def test_the_guard_pass_1_b_too(subs, monkeypatch, capsys, before):
     """The guard (pass 1)."""
-    command = before + "git push origin feature"
-    for role in (None, "conductor"):
-        assert hook(monkeypatch, capsys, subs, command, role) == ("allow", ""), (command, role)
+    _fails_closed(monkeypatch, capsys, subs, before + "git push origin feature")
 
 
 @pytest.mark.parametrize(
-    "before, asked",
+    "before",
     [
-        ("""python3 -c "open('rec.cfg','w').write('[submodule]\\n\\trecurse = true\\n')"; """, True),
-        ("""python3 -c "open('rec.cfg', 'a').write('[submodule]\\n\\trecurse = true\\n')" && """, True),
-        ("""node -e "require('fs').writeFileSync('rec.cfg', '[submodule]\\n\\trecurse = true\\n')" && """, True),
-        ("""python3 -c "open('notes.txt','w').write('[submodule]\\n\\trecurse = true\\n')"; """, False),
-        ("""python3 -c "print(open('rec.cfg').read())"; """, False),
+        """python3 -c "open('rec.cfg','w').write('[submodule]\\n\\trecurse = true\\n')"; """,
+        """python3 -c "open('rec.cfg', 'a').write('[submodule]\\n\\trecurse = true\\n')" && """,
+        """node -e "require('fs').writeFileSync('rec.cfg', '[submodule]\\n\\trecurse = true\\n')" && """,
+        """python3 -c "open('notes.txt','w').write('[submodule]\\n\\trecurse = true\\n')"; """,
+        """python3 -c "print(open('rec.cfg').read())"; """,
     ],
 )
-def test_the_guard_pass_1_c(subs, monkeypatch, capsys, before, asked):
+def test_the_guard_pass_1_c(subs, monkeypatch, capsys, before):
     """The guard (pass 1)."""
     git(subs, "config", "include.path", "../rec.cfg")
-    command = before + "git push origin feature"
-    if asked:
-        d, why = hook(monkeypatch, capsys, subs, command)
-        assert d == "ask" and MINE in why, (command, d, why)
-        d, why = hook(monkeypatch, capsys, subs, command, "conductor")
-        assert d == "deny" and MINE in why, (command, d, why)
-    for c in [_off(command)] + ([] if asked else [command]):
-        for role in (None, "conductor"):
-            assert hook(monkeypatch, capsys, subs, c, role) == ("allow", ""), (c, role)
+    _fails_closed(monkeypatch, capsys, subs, before + "git push origin feature")
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "link gd/config hl && " + REC + "hl && ",
+        'link "$(git rev-parse --git-path config)" hl && ' + REC + "hl && ",
+        """python3 -c "import os; os.link('gd/config','hl')" && """ + REC + "hl && ",
+        """perl -e 'link "gd/config", "hl"' && """ + REC + "hl && ",
+        "rsync -a --link-dest={gd} payload/ d/ && " + REC + "d/config && ",
+    ],
+)
+def test_the_guard_pass_3_a(subs, monkeypatch, capsys, before):
+    """The guard (pass 3)."""
+    (subs / "gd").symlink_to(".git")
+    (subs / "payload").mkdir()
+    shutil.copy2(subs / ".git" / "config", subs / "payload" / "config")
+    command = before.format(gd=subs / "gd") + "git push origin feature"
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    d, why = hook(monkeypatch, capsys, subs, command, "conductor")
+    assert d == "deny", (command, d, why)
+
+
+def test_the_guard_pass_3_b(subs, monkeypatch, capsys):
+    """The guard (pass 3)."""
+    (subs / "d").mkdir()
+    (subs / "d" / "config").symlink_to("../.git/config")
+    (subs / "payload").mkdir()
+    (subs / "payload" / "config").write_text((subs / ".git" / "config").read_text() + "[submodule]\n\trecurse = true\n")
+    command = "cp -r payload/. d/ && git push origin feature"
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    d, why = hook(monkeypatch, capsys, subs, command, "conductor")
+    assert d == "deny" and MINE in why, (command, d, why)
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, subs, _off(command), role) == ("allow", ""), role
 
 
 def test_many_pushes_in_one_command_read_each_part_once(tmp_path, monkeypatch, capsys):
@@ -1114,7 +1184,7 @@ def test_many_pushes_in_one_command_read_each_part_once(tmp_path, monkeypatch, c
     rule's cost grows with the parts, not with their square."""
     root = _clone(tmp_path)
     _commit(root, "docs/guide.md")
-    calls = {"_write_targets": 0, "_part_git": 0}
+    calls = {"_write_targets": 0, "_part_git": 0, "_reads_only": 0}
     for name in calls:
         real = getattr(guard_mod, name)
 
@@ -1156,7 +1226,7 @@ def test_a_write_to_the_system_config_counts(subs, tmp_path, monkeypatch, capsys
     """The file `GIT_CONFIG_SYSTEM` names is one git reads."""
     system = tmp_path / "system.cfg"
     system.write_text("")
-    command = REC + f"{system} && git push origin feature"
+    command = f"git push origin feature 2>>{system}"
     monkeypatch.delenv("GIT_CONFIG_NOSYSTEM", raising=False)
     for role in (None, "conductor"):
         assert hook(monkeypatch, capsys, subs, command, role) == ("allow", ""), role
@@ -1207,12 +1277,19 @@ def test_enforcement_doc_says_it():
 
 
 def test_the_architecture_line_says_what_a_push_reads():
-    """The `_submodules` line says what a push reads before it knows
-    whether recursion is on (`_reads_changed`, `_git_files`)."""
+    """The `_submodules` line names its caller and says what a push reads
+    before it knows whether recursion is on (`_reads_changed`, `_git_files`);
+    the helpers' lines name their callers as the code has them."""
     page = (KIT / "docs/architecture/scripts--workflow.md").read_text()
     line = next(x for x in page.splitlines() if x.startswith("- `_submodules`:"))
+    assert "The push rule (`_judge_pushes`) reads it only for a push that `_may_recurse` finds recursion on for" in line, line
     assert "whose own `--recurse-submodules` turns recursion off reads nothing more" in line, line
     assert "`_reads_changed`" in line and "once for the command" in line and "`_git_files`" in line, line
+    assert "when the push's own redirect writes a file" in line, line
+    place = next(x for x in page.splitlines() if x.startswith("- `_place_hit`:"))
+    assert "`_writes_git_file`" in place and "`_reads_changed`" not in place, place
+    one = next(x for x in page.splitlines() if x.startswith("- `_one_liner_paths`:"))
+    assert "`_reads_changed`" not in one, one
 
 
 def test_changelog_note():

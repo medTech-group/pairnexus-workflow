@@ -661,7 +661,7 @@ def test_a_push_beside_reads_or_other_pushes_is_judged_as_before(proj, monkeypat
     for command in (
         "git status && git push origin feature",
         "git fetch origin && git push origin feature",
-        "git add docs/guide.md && git push origin feature",
+        "git add docs/guide.md && git push --no-recurse-submodules origin feature",  # #420 (the guard)
         "git push origin feature && git push origin HEAD:refs/heads/feature-2",
         "git log -1 && git push origin feature",
     ):
