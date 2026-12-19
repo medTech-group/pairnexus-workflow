@@ -24,6 +24,15 @@ SIBLINGS = ("proj2", "proj-old", "proj+x", "proj x", "proj.", "proj (1)", "proj~
 DEVELOPER = {"WORKFLOW_EXPERIENCE": "developer"}
 
 
+def _whole(path):
+    """A given path as doctor names it, nothing taken out of it: whole, or
+    cut in its middle within 120 characters (`_shown_middle`), however long
+    pytest's tmp_path is."""
+    from workflow import doctor
+
+    return doctor._shown_middle(str(path), 120)
+
+
 # A folder beside the checkout whose name starts with the checkout's
 
 
@@ -32,8 +41,7 @@ def test_a_file_in_a_sibling_folder_is_named_whole_with_home_beside_or_above(tmp
     shown = _shown_both(tmp_path, lambda root: root.parent / name / "c.json")
     for flag in ("--checks", "--rulesets"):
         assert shown[(flag, "above")] == f"~/{name}/c.json", shown
-        beside = shown[(flag, "beside")]
-        assert beside.startswith(str(tmp_path)) and beside.endswith(f"/alex/{name}/c.json"), shown
+        assert shown[(flag, "beside")] == _whole(tmp_path / f"{flag[2:]}-beside" / "alex" / name / "c.json"), shown
 
 
 @pytest.mark.parametrize("name", ("proj-old", "proj x", "proj."))
@@ -43,7 +51,7 @@ def test_a_sibling_folder_given_itself_is_named_whole(tmp_path, name):
     (root.parent / name).mkdir()
     r = _report(tmp_path / "self", root, "--rulesets", str(root.parent / name), home=home)
     msgs = [ln["message"] for ln in r["lines"] if "the --rulesets file (" in ln["message"]]
-    assert msgs and all(f"the --rulesets file ({root.parent / name})" in m for m in msgs), msgs
+    assert msgs and all(f"the --rulesets file ({_whole(root.parent / name)})" in m for m in msgs), msgs
 
 
 # A path that holds the checkout's path inside it
@@ -51,11 +59,11 @@ def test_a_sibling_folder_given_itself_is_named_whole(tmp_path, name):
 
 def test_a_given_path_around_the_checkouts_is_named_whole_with_home_above(tmp_path):
     # `<D>/mirror<D>/proj/c.json`, HOME `<D>`: named `~/mirror<D>/proj/c.json`,
-    # never `~/mirrorc.json`. Short enough with HOME as `~` to be shown uncut.
+    # never `~/mirrorc.json`.
     root, home = _layout(tmp_path, "m", True)
     given = Path(f"{root.parent}/mirror{root}") / "c.json"
     r = _report(tmp_path / "m", root, "--rulesets", str(given), home=home)
-    assert _rulesets(r) == f"~/mirror{root}/c.json", _rulesets(r)
+    assert _rulesets(r) == _whole(f"~/mirror{root}/c.json"), _rulesets(r)
 
 
 def _helpers(tmp_path, root, home):
@@ -104,7 +112,7 @@ def test_a_runs_file_in_a_sibling_folder_is_named_whole(tmp_path):
     root = _project(tmp_path)
     given = root.parent / "proj- x" / "runs.json"
     ln = _environments_line(tmp_path, root, "--runs", str(given), envs=_envs("Default"), path=_no_gh(tmp_path), env=DEV)
-    assert f"--runs {given}: it isn't there" in ln["message"], ln
+    assert f"--runs {_whole(given)}: it isn't there" in ln["message"], ln
 
 
 # A given file's name, in the lines on checks, pull requests or runs that
@@ -300,7 +308,7 @@ def test_a_sibling_file_with_claude_project_dir_dot_is_named_whole(tmp_path):
     root, home = _layout(tmp_path, "dot", False)
     sibling = root.parent / "proj." / "c.json"
     r = _report(tmp_path / "dot", root, "--rulesets", str(sibling), home=home, env={"CLAUDE_PROJECT_DIR": "."})
-    assert _rulesets(r) == str(sibling), _rulesets(r)
+    assert _rulesets(r) == _whole(sibling), _rulesets(r)
 
 
 # `gh`'s error text
