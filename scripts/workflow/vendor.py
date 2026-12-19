@@ -39,6 +39,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -303,19 +304,83 @@ def plugin_hooks() -> dict:
     return {"hooks": _kit_hooks(plugin=True)}
 
 
+# Every hook command a kit version has written into a project's settings, from
+# this file's history and every release tag (#1056), as `_command_hash` gives
+# it: with its hook's name taken out, so an old kit hook under a name no kit
+# writes now (`hook old`) is still the kit's. `tests/fixtures/kit_hooks/`
+# lists them in full and says how they were gathered; a test fails when
+# `KIT_HOOKS` writes a command not listed there, or this list and it differ.
+KIT_COMMANDS = frozenset(
+    {
+        "a7812dc395c3ab1cf222a69d32dc6f810a4366aaae872b9d570b037fd1b2509c",
+        "60607c0c6999bdbf4fa8a724a66cd8531e9f2c40bf9f9039c63d774363698fcf",
+        "2626d268956ada7621eb33b1899f069e4ce2d32c42f2c63e76702551953582bc",
+        "22cd14e1de8d542e7bfc985274ba78e25dca1de9e69e9e37d785101b69b70464",
+        "c333512f0c0494de0ba388e11d5db9c52c0d427eb5db0b54b59b0441c35aa487",
+        "4fd84abb9276a5509787ef062043da27ada18c10f45645bff505e027816d211b",
+        "985920fbeed09eef9cc6980749608bfc553aeb832df751c24f9f34ed231e76cc",
+        "455b7388ece2311dbb018cbe4c2e8c68452e595913e27a6e43a015f7232934ca",
+        "b27ca9505ba7031cb45f0c1ace9ee356d24e2ed99ece38b4ae985b3d36f5ee5c",
+        "337ed64ed42a607ac9840ff59fb4fe083b3f0ca4204e45a425d4dfe4e216aa5f",
+        "169569031353a0b7d294121da935d4cff991ae528e2356d9ca9a430a3c6cd6cb",
+        "c55fe5d5190523661fd4884b5df5f32e66d1d49328838a53dd49a323f50aed43",
+        "0168b5522f86506d0bcca64cf32a86de39153ab3cf7e5fc9260ae101981419d0",
+        "894025732eec426abd5861a87fc745f854f7617c0667e30664ab4ad3a019c72d",
+        "c0e1df828ce127307c40c3700abcc1e1e594fa84a2f12156dd999caed19703e2",
+        "5adf9c884c3b27511653165387d7c2a1c7a8f734cd695a0b0ae32d2688270fd0",
+        "219c71e71ec7c2eb918270ed7361a30978ed47bcfa479e10f9d20c63163efc98",
+        "ba2936a5ea887df5bf05749cf6ef736abba976e9fed611bed3462ac49c6eb2ff",
+        "7f5e0b0085b175f7b602c0e04e24ed188d57f47ae884310abdb88b06a8f97840",
+        "8dd5b6bab9f2a89f6a9c5bf115319b931fd2c4f3c7bb8c61f8fbe7c1ca97ccdc",
+        "0105746e6a2163dd5cf208035c8bc7671a67adbca99eff0551c9e4315cb81518",
+        "61dfde3338ca3ab63b45b1c66712ce724968fd006907f3f1e5df9161d935a11c",
+    }
+)
+_HOOK_NAME = re.compile(r'(" hook )[A-Za-z0-9_.-]+')
+
+
+def _command_hash(command: str) -> str:
+    """A hook command's SHA-256, with its hook's name (`" hook <name>`) taken
+    out. A lone surrogate, which JSON holds and UTF-8 can't, is hashed as it
+    is (`surrogatepass`), so such a command is never one the kit wrote."""
+    return hashlib.sha256(_HOOK_NAME.sub(r"\1{sub}", command).encode("utf-8", "surrogatepass")).hexdigest()
+
+
 def _is_kit_hook(h: dict) -> bool:
-    return HOOK_TAG in str(h.get("command", ""))
+    """Whether a hook is the kit's, which `vendor update` replaces: its whole
+    command is one a kit version wrote, whatever its hook's name
+    (`KIT_COMMANDS`, #1056). Nothing reads what a command runs. Every other
+    hook is the project's and is kept, on every event, one that calls the
+    kit's CLI among them; on `PreToolUse` `_kit_hooks_of` takes one naming
+    the kit's CLI for the guard all the same, so `vendor verify` reports it."""
+    cmd = h.get("command")
+    return isinstance(cmd, str) and _command_hash(cmd) in KIT_COMMANDS
 
 
 def _list(v) -> list:
     return v if isinstance(v, list) else []
 
 
-def _kit_hooks_of(entry) -> list[dict]:
-    """The kit's hooks in one hook entry: those `_is_kit_hook` matches."""
+def _kit_hooks_of(entry, event: str) -> list[dict]:
+    """The kit's hooks in one hook entry on `event`, as `vendor verify` and
+    doctor read them: those `_is_kit_hook` matches, and on `PreToolUse`,
+    where a hook decides a tool call, every hook whose command names the
+    kit's CLI (`HOOK_TAG`), taken for the guard: a hand-edited guard, a
+    second one beside it and a project's own hook alike."""
     if not isinstance(entry, dict):
         return []
-    return [h for h in _list(entry.get("hooks")) if isinstance(h, dict) and _is_kit_hook(h)]
+    return [h for h in _list(entry.get("hooks")) if isinstance(h, dict) and (
+        _is_kit_hook(h) or (event == "PreToolUse" and HOOK_TAG in str(h.get("command", ""))))]
+
+
+def _project_hooks_of(entry) -> list:
+    """The hooks in one hook entry that aren't the kit's (`_is_kit_hook`), as
+    they are: the project's own, on every event, which `vendor update` keeps
+    (`merge_hooks`) and install's warning about a second prompt hook names
+    (`_other_prompt_hooks`)."""
+    if not isinstance(entry, dict):
+        return []
+    return [h for h in _list(entry.get("hooks")) if not (isinstance(h, dict) and _is_kit_hook(h))]
 
 
 @dataclass(frozen=True)
@@ -342,7 +407,7 @@ class KitHooks:
     @property
     def shared(self) -> bool:
         """A kit hook sharing its entry with hooks that aren't the kit's."""
-        return any(len(_kit_hooks_of(e)) != len(_list(e.get("hooks"))) for e in self.entries)
+        return any(len(_kit_hooks_of(e, self.event)) != len(_list(e.get("hooks"))) for e in self.entries)
 
     @property
     def same(self) -> bool:
@@ -356,21 +421,22 @@ class KitHooks:
         them. Hooks beside it that aren't the kit's, and how many entries
         hold it, are left out; with no kit hook, nothing differs."""
         want = [(w.get("matcher"), h) for w in self.want or [] for h in w["hooks"]]
-        return all((e.get("matcher"), h) in want for e in self.entries for h in _kit_hooks_of(e))
+        return all((e.get("matcher"), h) in want for e in self.entries for h in _kit_hooks_of(e, self.event))
 
 
 def kit_hooks_in(settings) -> dict[str, KitHooks]:
     """The kit's hook entries in a settings object, by event, against
     `KIT_HOOKS`: each event the kit writes, in `KIT_HOOKS`' order, then any
     other event holding a kit hook, sorted. An entry holds a kit hook when
-    one of its hooks is an object `_is_kit_hook` matches; anything that isn't
+    one of its hooks is an object `_kit_hooks_of` gives for the event (on
+    `PreToolUse`, any naming the kit's CLI); anything that isn't
     a list or an object is read past, so it never raises (#1052). `vendor
     verify` and doctor's `kit.hooks` line both read the hooks through it."""
     hooks = settings.get("hooks") if isinstance(settings, dict) else None
     hooks = hooks if isinstance(hooks, dict) else {}
     found = {}
     for event, entries in hooks.items():
-        kit = [e for e in _list(entries) if _kit_hooks_of(e)]
+        kit = [e for e in _list(entries) if _kit_hooks_of(e, event)]
         if kit:
             found[event] = kit
     events = [*KIT_HOOKS, *sorted(set(found) - set(KIT_HOOKS))]
@@ -395,16 +461,16 @@ def _check_hooks(settings: dict) -> None:
 
 
 def merge_hooks(settings: dict) -> dict:
-    """The project's settings with the kit's hooks replacing any earlier kit hooks.
-    Only the kit's commands are taken out of an entry; an entry is dropped only
-    when that leaves it empty."""
+    """The project's settings with the kit's hooks replacing any earlier kit hooks
+    (`_is_kit_hook`). Only the kit's commands are taken out of an entry; an
+    entry is dropped only when that leaves it empty."""
     _check_hooks(settings)
     out = json.loads(json.dumps(settings))
     hooks = out.setdefault("hooks", {})
     for event in list(hooks):
         kept = []
         for entry in hooks[event]:
-            mine = [h for h in entry["hooks"] if not _is_kit_hook(h)]
+            mine = _project_hooks_of(entry)
             if len(mine) == len(entry["hooks"]):
                 kept.append(entry)
             elif mine:
@@ -551,9 +617,9 @@ def _other_prompt_hooks(project: Path) -> list[str]:
     for rel in (SETTINGS, SETTINGS_LOCAL):
         hooks = _settings(project, rel).get("hooks")
         entries = hooks.get("UserPromptSubmit") if isinstance(hooks, dict) else None
-        for e in entries if isinstance(entries, list) else []:
-            for h in (e.get("hooks") if isinstance(e, dict) else None) or []:
-                if isinstance(h, dict) and not _is_kit_hook(h):
+        for e in _list(entries):
+            for h in _project_hooks_of(e):
+                if isinstance(h, dict):
                     out.append(f"{h.get('command') or h.get('type') or '?'} (in {rel})")
     return out
 
@@ -891,10 +957,11 @@ def verify(project: Path) -> dict:
         # The guard's entry compared in full (#333): its matcher and every
         # field of each kit hook on PreToolUse, `timeout` and `onFailure` among
         # them, since the guard blocking on a timeout is a safety rule ("The
-        # guard never fails open"). Every PreToolUse hook `_is_kit_hook`
-        # matches is taken for the guard, a project's own hook naming the
-        # kit's CLI too, so a guard replaced by one fails (`vendor update`
-        # removes it); the project's other hooks beside it are left out.
+        # guard never fails open"). Every PreToolUse hook whose command names
+        # the kit's CLI is taken for the guard (`_kit_hooks_of`): a
+        # hand-edited guard, a second one beside it and a project's own hook
+        # alike, which `vendor update` keeps, so it fails until it is removed
+        # by hand. The project's other hooks beside the guard are left out.
         "guard_ok": kit_hooks["PreToolUse"].hooks_match,
         "plugin_also_enabled": bool(plugin_too),
     }
