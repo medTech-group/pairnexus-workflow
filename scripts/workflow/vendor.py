@@ -44,7 +44,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import _old_python, guard, proc
+from . import _old_python, proc
 
 LOCK = Path(".claude/workflow/lock.json")
 SETTINGS = Path(".claude/settings.json")
@@ -337,15 +337,6 @@ KIT_COMMANDS = frozenset(
     }
 )
 _HOOK_NAME = re.compile(r'(" hook )[A-Za-z0-9_.-]+')
-# The CLI's hooks other than the guard (`cli.HOOKS`): a call of the CLI's
-# `hook` with any other name is taken for the guard.
-NOT_GUARD = frozenset({"context", "gate", "repair"})
-_CLI_FILE = Path(HOOK_TAG).name
-_EXPANDS = re.compile(r"[$`*?\[{]")
-_VARIABLE = re.compile(r"\$\{?(\w+)\}?")
-# A depth past any the guard's reader re-reads to: `guard.segments` then
-# gives a command's own commands, none it runs from text read again.
-_UNNESTED = 1 << 30
 
 
 def _command_hash(command: str) -> str:
@@ -356,106 +347,37 @@ def _command_hash(command: str) -> str:
 
 
 def _is_kit_hook(h: dict) -> bool:
-    """Whether a hook is the kit's, which `vendor update` replaces, by its whole
-    command (#1056). A hook whose command names the kit's CLI (`HOOK_TAG`)
-    is the kit's when it is one a kit version wrote, whatever its hook's name
-    (`KIT_COMMANDS`), or when it may run the kit's guard. It is read as the
-    guard reads a command (`guard.segments`), and may run the guard when:
-    - it runs commands from text, which the guard reads again (`sh -c`,
-      `eval`, a shell fed a heredoc, `find -exec`), or a shell, `source` or
-      `.` reads its commands from a pipe, a file, a heredoc or `<(…)`;
-    - one of its commands has the word `hook` with any name but
-      `NOT_GUARD`'s, or none, after a word that may be the CLI
-      (`_may_be_cli`);
-    - or, after a word naming the CLI (ending in its file's name, or a
-      variable the command sets to such a word), a word sh may split into
-      several (`$S guard`), or one sh expands with more words after it;
-    - or one of its commands is run by `xargs`;
-    - or the guard's reader can't read it (nested too deeply).
-    The guard is the kit's alone ("The guard never fails open"), so a
-    hand-edited guard is the kit's too, written back by the update and
-    reported by `vendor verify` until then, never left beside the kit's. Any
-    other hook is the project's, one that calls the kit's CLI among them
-    (`./lint.sh && python3 <the CLI> status`, a context hook with steps of
-    its own, `echo "hook guard"` after a call of the CLI), and is kept."""
+    """Whether a hook is the kit's, which `vendor update` replaces: its whole
+    command is one a kit version wrote, whatever its hook's name
+    (`KIT_COMMANDS`, #1056). Nothing reads what a command runs. Every other
+    hook is the project's and is kept, on every event, one that calls the
+    kit's CLI among them; on `PreToolUse` `_kit_hooks_of` takes one naming
+    the kit's CLI for the guard all the same, so `vendor verify` reports it."""
     cmd = h.get("command")
-    if not isinstance(cmd, str) or HOOK_TAG not in cmd:
-        return False
-    if _command_hash(cmd) in KIT_COMMANDS:
-        return True
-    root = Path("/")  # where the hook runs isn't known here; the rule needs no path
-    try:
-        segs = guard.segments(cmd, root, None, _UNNESTED)
-        if len(guard.segments(cmd, root, None)) != len(segs):
-            return True  # commands it runs from text
-    except RecursionError:
-        return True
-    cli_vars = {name for s in segs for a in [*s.assigns, *s.words] for name, eq, value in [a.partition("=")]
-                if eq and name.isidentifier() and value.endswith(_CLI_FILE)}
-    return any(_may_run_the_guard(s, cli_vars) for s in segs)
-
-
-def _may_run_the_guard(seg: guard.Seg, cli_vars: set[str]) -> bool:
-    """Whether one command (a `guard.Seg`) may run the kit's guard, as
-    `_is_kit_hook` says. An assignment (`F=<the CLI>`) is never a run of
-    the CLI."""
-    if seg.fed:
-        return True  # run by xargs, given words from its input
-    words = [w for w in seg.words if not _assignment(w)]
-    if words and (words[0] in ("source", ".") or Path(words[0]).name in guard._SHELLS):
-        fed = seg.piped is not None or seg.stdin is not None or seg.heredoc is not None or seg.stdin_unseen
-        if fed or any(w.startswith("<(") for w in words):
-            return True
-    after_cli = False
-    for i, w in enumerate(words):
-        if after_cli and w == "hook":
-            j = i + 1
-            while j < len(words) and words[j].startswith("-"):
-                j += 1
-            if j == len(words) or words[j] not in NOT_GUARD:
-                return True
-        after_cli = after_cli or _may_be_cli(w)
-    named = next((i for i, w in enumerate(words) if _names_cli(w, cli_vars)), None)
-    if named is not None:
-        args = words[named + 1:]
-        for i, a in enumerate(args):
-            if _EXPANDS.search(a) and (getattr(a, "splits", True) or i + 1 < len(args)):
-                return True
-    return False
-
-
-def _may_be_cli(word: str) -> bool:
-    """A word ending in the CLI's file name, or whose file name sh expands
-    (`"$F"`, `"$1"`, `${F%/*}`, `workflow.p?`, `"$(<f)"`)."""
-    name = word.rpartition("/")[2]
-    return name.endswith(_CLI_FILE) or bool(_EXPANDS.search(name)) or word.endswith((")", "`"))
-
-
-def _assignment(word: str) -> bool:
-    name, eq, _ = word.partition("=")
-    return bool(eq) and name.isidentifier()
-
-
-def _names_cli(word: str, cli_vars: set[str]) -> bool:
-    m = _VARIABLE.fullmatch(word)
-    return word.endswith(_CLI_FILE) or bool(m and m[1] in cli_vars)
+    return isinstance(cmd, str) and _command_hash(cmd) in KIT_COMMANDS
 
 
 def _list(v) -> list:
     return v if isinstance(v, list) else []
 
 
-def _kit_hooks_of(entry) -> list[dict]:
-    """The kit's hooks in one hook entry: those `_is_kit_hook` matches."""
+def _kit_hooks_of(entry, event: str) -> list[dict]:
+    """The kit's hooks in one hook entry on `event`, as `vendor verify` and
+    doctor read them: those `_is_kit_hook` matches, and on `PreToolUse`,
+    where a hook decides a tool call, every hook whose command names the
+    kit's CLI (`HOOK_TAG`), taken for the guard: a hand-edited guard, a
+    second one beside it and a project's own hook alike."""
     if not isinstance(entry, dict):
         return []
-    return [h for h in _list(entry.get("hooks")) if isinstance(h, dict) and _is_kit_hook(h)]
+    return [h for h in _list(entry.get("hooks")) if isinstance(h, dict) and (
+        _is_kit_hook(h) or (event == "PreToolUse" and HOOK_TAG in str(h.get("command", ""))))]
 
 
 def _project_hooks_of(entry) -> list:
-    """The other hooks in one hook entry, as they are: the project's own,
-    which `vendor update` keeps (`merge_hooks`) and install's warning about a
-    second prompt hook names (`_other_prompt_hooks`)."""
+    """The hooks in one hook entry that aren't the kit's (`_is_kit_hook`), as
+    they are: the project's own, on every event, which `vendor update` keeps
+    (`merge_hooks`) and install's warning about a second prompt hook names
+    (`_other_prompt_hooks`)."""
     if not isinstance(entry, dict):
         return []
     return [h for h in _list(entry.get("hooks")) if not (isinstance(h, dict) and _is_kit_hook(h))]
@@ -485,7 +407,7 @@ class KitHooks:
     @property
     def shared(self) -> bool:
         """A kit hook sharing its entry with hooks that aren't the kit's."""
-        return any(len(_kit_hooks_of(e)) != len(_list(e.get("hooks"))) for e in self.entries)
+        return any(len(_kit_hooks_of(e, self.event)) != len(_list(e.get("hooks"))) for e in self.entries)
 
     @property
     def same(self) -> bool:
@@ -499,21 +421,22 @@ class KitHooks:
         them. Hooks beside it that aren't the kit's, and how many entries
         hold it, are left out; with no kit hook, nothing differs."""
         want = [(w.get("matcher"), h) for w in self.want or [] for h in w["hooks"]]
-        return all((e.get("matcher"), h) in want for e in self.entries for h in _kit_hooks_of(e))
+        return all((e.get("matcher"), h) in want for e in self.entries for h in _kit_hooks_of(e, self.event))
 
 
 def kit_hooks_in(settings) -> dict[str, KitHooks]:
     """The kit's hook entries in a settings object, by event, against
     `KIT_HOOKS`: each event the kit writes, in `KIT_HOOKS`' order, then any
     other event holding a kit hook, sorted. An entry holds a kit hook when
-    one of its hooks is an object `_is_kit_hook` matches; anything that isn't
+    one of its hooks is an object `_kit_hooks_of` gives for the event (on
+    `PreToolUse`, any naming the kit's CLI); anything that isn't
     a list or an object is read past, so it never raises (#1052). `vendor
     verify` and doctor's `kit.hooks` line both read the hooks through it."""
     hooks = settings.get("hooks") if isinstance(settings, dict) else None
     hooks = hooks if isinstance(hooks, dict) else {}
     found = {}
     for event, entries in hooks.items():
-        kit = [e for e in _list(entries) if _kit_hooks_of(e)]
+        kit = [e for e in _list(entries) if _kit_hooks_of(e, event)]
         if kit:
             found[event] = kit
     events = [*KIT_HOOKS, *sorted(set(found) - set(KIT_HOOKS))]
@@ -1034,13 +957,11 @@ def verify(project: Path) -> dict:
         # The guard's entry compared in full (#333): its matcher and every
         # field of each kit hook on PreToolUse, `timeout` and `onFailure` among
         # them, since the guard blocking on a timeout is a safety rule ("The
-        # guard never fails open"). Every PreToolUse hook `_is_kit_hook`
-        # matches is taken for the guard: the kit's, and any hook that may run
-        # the kit's guard, a hand-edited one or a second beside it, which
-        # fails until `vendor update` writes the kit's back. A project's own
-        # hook that calls the kit's CLI for anything else
-        # (`./lint.sh && python3 <the CLI> status`) is the project's, left
-        # out with its other hooks beside the guard, and kept by the update.
+        # guard never fails open"). Every PreToolUse hook whose command names
+        # the kit's CLI is taken for the guard (`_kit_hooks_of`): a
+        # hand-edited guard, a second one beside it and a project's own hook
+        # alike, which `vendor update` keeps, so it fails until it is removed
+        # by hand. The project's other hooks beside the guard are left out.
         "guard_ok": kit_hooks["PreToolUse"].hooks_match,
         "plugin_also_enabled": bool(plugin_too),
     }

@@ -718,8 +718,8 @@ def _vendored_hooks(i: Inputs, data: dict, err: str | None) -> list[Line]:
         f"The kit's hooks in Claude Code's settings ({SETTINGS}) aren't the ones this version of the kit writes ({listed}), so they don't run as this version of the kit expects.",
         f"Kit hooks in {SETTINGS} differ from {_kit_name(version)}'s entries: {listed}.",
     ), Words(
-        "Ask Claude to update the workflow kit: the update writes the kit's hooks again over every hook a kit version wrote and any hook that may run the kit's guard, and keeps the project's own hooks that call the kit's CLI.",
-        "Rerun the kit's update (`update-workflow`, which runs `vendor update`) to rewrite its entries: it replaces every hook a kit version wrote and any hook that may run the kit's guard, and keeps the project's own hooks that call the kit's CLI.",
+        "Ask Claude to update the workflow kit: the update writes the kit's hooks again over every hook a kit version wrote, and keeps every other hook, the project's own hooks that call the kit's CLI too. A hook on `PreToolUse` that names the kit's CLI is taken for the guard, so it differs until Claude removes it or moves it to another event.",
+        "Rerun the kit's update (`update-workflow`, which runs `vendor update`) to rewrite its entries: it replaces every hook a kit version wrote and keeps every other hook, the project's own hooks that call the kit's CLI too. A hook on `PreToolUse` that names the kit's CLI is taken for the guard, so it differs until you remove it or move it to another event.",
     ))]
 
 
