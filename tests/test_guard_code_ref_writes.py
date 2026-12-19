@@ -320,6 +320,22 @@ def test_guard_1(tmp_path, monkeypatch, capsys):
         assert d == "allow", (role, why)
 
 
+def test_guard_2(tmp_path, monkeypatch, capsys):
+    root, proto, main = _prepared(tmp_path)
+    (root / "args.txt").write_text(f"-f base=feature -f head={proto}\n")
+    for command in (
+        f'X="repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -f sha={proto}"; gh api $X',
+        f'F="-f ref=refs/heads/feature-2 -f sha={proto}"; gh api repos/acme/demo/git/refs $F',
+        f'f() {{ gh api "$@"; }}; f repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -f sha={proto}',
+        "gh api repos/acme/demo/merges $(cat args.txt)",
+    ):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
+    # A path written out, outside these routes: as before.
+    for role in (None, "conductor"):
+        d, why = _decide(monkeypatch, capsys, root, bash("gh api repos/acme/demo/issues $Q"), role)
+        assert d == "allow", (role, why)
+
+
 # ---------- the same calls carrying no prototype code: as today ----------
 
 

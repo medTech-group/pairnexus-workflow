@@ -10323,6 +10323,19 @@ def _branch_names(values: list[str | None]) -> list[tuple[str | None, str]]:
     return [(f"refs/heads/{v}", f"`{v}`") if _ref_value(v) is not None else (None, "") for v in values]
 
 
+# A ref write's routes under a repository: `git/refs`, `git/refs/<ref>`, `merges`, `branches/<branch>/rename`.
+_REF_ROUTE = re.compile(r"(?i)repos/([^/]+/[^/]+)/(?:git/refs(?:/.*)?|merges|branches/.+/rename)")
+
+
+def _outside_ref_routes(call: _ApiCall, code: _Code) -> bool:
+    """Whether a `gh api` call's path, written out with nothing the shell
+    fills in, is plainly none of a ref write's routes in `project.repo`."""
+    if not call.path or _ref_value(call.word) is None or re.search(r"[*?\[]", call.word):
+        return False
+    m = _REF_ROUTE.fullmatch(_api_path(call.path))
+    return m is None or _another_repo(m.group(1), code.repo or "")
+
+
 def _gh_ref_write(seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: Path, moves=lambda: False) -> tuple[str | None, str | None]:
     """A `gh api` call's ref write (`POST …/git/refs`, `PATCH …/git/refs/<ref>`,
     `POST …/merges`, `POST …/branches/<branch>/rename`) that may put a
@@ -10330,6 +10343,9 @@ def _gh_ref_write(seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: 
     part of the command may change which branch HEAD names (`_moves_head`)."""
     method = call.method
     unknown = bool(_EXPANDS.search(method))
+    split = _split_api_word(seg, toks)
+    if split and not _outside_ref_routes(call, code):
+        return None, f"`gh api {_brief(call.word) or '…'}` may put a `prototype/*` branch's code on another branch: {split}, so the guard can't tell which route it calls or what it sends"
     if method in ("GET", "HEAD", "DELETE"):
         return None, None
     current: dict[str, str | None] = {}
