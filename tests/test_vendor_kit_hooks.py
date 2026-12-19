@@ -5,8 +5,9 @@ import json
 from pathlib import Path
 
 import pytest
-from changelog_notes import entry
+from changelog_notes import entry, updating
 from conftest import run_vendor, stub_git
+from kit_text import _read
 from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
 
 from workflow import vendor
@@ -352,6 +353,60 @@ def test_the_changelog_note_says_what_update_does_to_an_edited_guard_entry():
     assert "nothing to do" not in updating
     assert "the update keeps it beside the kit's guard, and verify fails on it until you remove it" in updating
     assert "no longer names the kit's CLI is a hook of the project's own: update keeps it" in updating
+
+
+# The guard edited down to a command a kit version wrote, as
+# `test_verify_reports_a_guard_entry_that_differs` edits it: `vendor update`
+# writes the kit's guard back over it, and verify then passes (#1085).
+_CUT_DOWN = f"python3 {CLI_PATH} hook guard"
+
+# Each line's own words for the rule the exception is to: a hand-edited guard
+# is kept beside the kit's, and verify fails on it until it is removed.
+_KEPT_AND_REPORTED = {
+    "#333": "the update keeps it beside the kit's guard, and verify fails on it until you remove it",
+    "#1056": (
+        "the update now keeps it beside the kit's own, where it used to replace it, and both run; "
+        "`vendor verify` fails on an edited guard until you do"
+    ),
+}
+
+
+@pytest.mark.parametrize("ticket", ["#333", "#1056"])
+def test_the_updating_lines_say_the_update_replaces_a_command_a_kit_version_wrote(ticket):
+    """#333's and #1056's "For projects updating" lines say a hand-edited
+    guard is kept and reported, except one whose command is one a kit version
+    wrote, under a hook name `_command_hash` takes out, which the update
+    replaces (`_is_kit_hook`, `merge_hooks`), so verify no longer fails on it."""
+    line = updating(ticket)
+    assert _KEPT_AND_REPORTED[ticket] in line
+    assert "is one a kit version wrote (under any hook name of ASCII letters, digits, `.`, `_` or `-`)" in line
+    assert f"`{_CUT_DOWN}`" in line
+    assert "the update replaces that one, and verify no longer fails on it" in line
+    # What the lines say still holds: the example is a command a kit version
+    # wrote, and the hook names they give are the ones it takes out.
+    assert vendor._is_kit_hook({"command": _CUT_DOWN})
+    assert vendor._HOOK_NAME.pattern.endswith("[A-Za-z0-9_.-]+")
+
+
+def test_the_updating_lines_come_from_the_shared_helper():
+    """A note's one "For projects updating" line is read by `updating` in
+    `changelog_notes.py`, listed on its architecture page, never picked out
+    here by hand (the architecture's "Reuse, not copies", #1085)."""
+    import inspect
+
+    import changelog_notes
+
+    notes = "**A note** (#7).\n- **For projects updating:** do this.\n- Other.\n\n**Next** (#8).\n- Other.\n\n**Last** (#9).\n"
+    assert changelog_notes.updating("#7", notes) == "- **For projects updating:** do this."
+    with pytest.raises(ValueError):
+        changelog_notes.updating("#8", notes)
+    two = "**Two** (#5).\n- **For projects updating:** a.\n- **For projects updating:** b.\n\n**End** (#6).\n"
+    with pytest.raises(ValueError):
+        changelog_notes.updating("#5", two)
+    source = inspect.getsource(test_the_updating_lines_say_the_update_replaces_a_command_a_kit_version_wrote)
+    assert "updating(ticket)" in source and "splitlines()" not in source, source
+    page = _read("docs/architecture/tests.md")
+    assert "- `updating`: in `changelog_notes.py`" in page
 
 
 def test_update_keeps_a_project_hook_whose_command_calls_the_kits_cli(mattpocock, kit, proj):
