@@ -400,6 +400,9 @@ def test_the_updating_lines_come_from_the_shared_helper():
     assert changelog_notes.updating("#7", notes) == "- **For projects updating:** do this."
     with pytest.raises(ValueError):
         changelog_notes.updating("#8", notes)
+    two = "**Two** (#5).\n- **For projects updating:** a.\n- **For projects updating:** b.\n\n**End** (#6).\n"
+    with pytest.raises(ValueError):
+        changelog_notes.updating("#5", two)
     source = inspect.getsource(test_the_updating_lines_say_the_update_replaces_a_command_a_kit_version_wrote)
     assert "updating(ticket)" in source and "splitlines()" not in source, source
     page = _read("docs/architecture/tests.md")
