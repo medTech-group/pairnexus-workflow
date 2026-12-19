@@ -3,6 +3,7 @@ full, and needs no `git` (#333). Through `workflow vendor …` (`cli.main`), in 
 temporary project."""
 
 import json
+import os
 
 import pytest
 from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
@@ -212,6 +213,23 @@ def test_install_without_git_records_the_commit_as_unknown(kit, proj, capsys, no
     assert lock["kit_sha"] is None
     assert _vendor("update", "--kit", str(kit), "--no-mattpocock", project=proj) == 0
     assert _vendor("verify", project=proj) == 0
+
+
+@pytest.fixture
+def hung_git(tmp_path, monkeypatch):
+    """A `git` first on the PATH that never answers, and a short wait for it."""
+    stub = tmp_path / "hung-bin"
+    stub.mkdir()
+    (stub / "git").write_text("#!/bin/sh\nexec sleep 30\n")
+    (stub / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stub}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setattr(vendor, "GIT_TIMEOUT", 0.2)
+
+
+def test_install_with_a_hung_git_records_the_commit_as_unknown(kit, proj, capsys, hung_git):
+    assert _vendor("install", "--kit", str(kit), "--no-mattpocock", project=proj) == 0
+    assert "Traceback" not in capsys.readouterr().err
+    assert json.loads((proj / vendor.LOCK).read_text())["kit_sha"] is None
 
 
 def test_install_without_git_with_mattpocock_warns_in_one_line(mattpocock, kit, proj, capsys, no_git):
