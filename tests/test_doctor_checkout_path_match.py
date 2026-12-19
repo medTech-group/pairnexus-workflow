@@ -123,6 +123,17 @@ def test_a_runs_file_in_a_sibling_folder_is_named_whole(tmp_path):
     "open /w/projé/c.json: denied",
     "/w/proj…ddd…/checks.json",               # a cut path
     "x/w/proj/c.json",                        # not at a path's start
+    # punctuation and a space mid-text: a folder beside it (`proj, x`)
+    # reads the same as the checkout and a word after it, so it is kept whole
+    "open /w/proj- x/h.yml: denied",
+    "open /w/proj, x/h.yml: denied",
+    "open /w/proj  x/h.yml: denied",
+    "open /w/proj; x/h.yml: denied",
+    "in /w/proj, then",
+    "open /w/proj-",                          # a name going on at the text's end
+    "open /w/proj~",
+    "open /w/proj) x/h.yml: denied",          # a bracket closing none opened before it
+    "path=/w/mirror/w/proj/h.yml",
 ])
 def test_free_text_keeps_a_path_beside_or_around_the_checkouts_whole(tmp_path, text):
     from workflow import doctor
@@ -136,8 +147,19 @@ def test_free_text_keeps_a_path_beside_or_around_the_checkouts_whole(tmp_path, t
     ("/w/proj/c.json", "c.json"),
     ("open /w/proj/input/c.json: denied", "open input/c.json: denied"),
     ("in /w/proj: denied", "in .: denied"),
-    ("in /w/proj, then", "in ., then"),
     ("could not read /w/proj.", "could not read .."),
+    # the checkout followed by a bare separator: the checkout itself
+    ("open /w/proj/: is a directory", "open .: is a directory"),
+    ('open "/w/proj/": is a directory', 'open ".": is a directory'),
+    ("open /w/proj/", "open ."),
+    ("open /w/proj//h.yml: denied", "open h.yml: denied"),
+    ("open /w/proj/.github/h.yml: denied", "open .github/h.yml: denied"),
+    # a path after `=`, `:` or `,`, and a bracket or quote closing one opened just before it
+    ("config path=/w/proj/h.yml denied", "config path=h.yml denied"),
+    ("file:/w/proj/h.yml denied", "file:h.yml denied"),
+    ("a,/w/proj/h.yml", "a,h.yml"),
+    ("could not read (/w/proj).", "could not read (.)."),
+    ("could not read '/w/proj' or [/w/proj] now", "could not read '.' or [.] now"),
     ("in /w/proj", "in ."),
     ("'/w/proj/c.json' is missing", "'c.json' is missing"),
     ('"/w/proj" is missing', '"." is missing'),
@@ -151,6 +173,38 @@ def test_free_text_still_names_the_checkout_and_its_files_relative_to_it(tmp_pat
 
     i = _helpers(tmp_path, Path("/w/proj"), tmp_path / "home")
     assert doctor._relative(i, text) == shown
+
+
+@pytest.mark.parametrize("text, shown", [
+    ("gh: open /w/proj- x/h.yml: denied", "gh: open ~/proj- x/h.yml: denied"),
+    ("gh: open /w/proj, x/h.yml: denied", "gh: open ~/proj, x/h.yml: denied"),
+    ("gh: open /w/proj  x/h.yml: denied", "gh: open ~/proj x/h.yml: denied"),
+    ("gh: open /w/proj/h.yml: denied", "gh: open h.yml: denied"),
+    ("gh: open /w/proj/: is a directory", "gh: open .: is a directory"),
+])
+def test_gh_error_text_naming_a_folder_beside_the_checkout_under_home_shows_home_as_a_tilde(tmp_path, text, shown):
+    # `_scrubbed` names a file in the checkout relative to it before HOME is
+    # made `~`, so a folder beside it is never taken for the checkout first.
+    from workflow import doctor
+
+    i = _helpers(tmp_path, Path("/w/proj"), Path("/w"))
+    assert doctor._scrubbed(i, text) == shown
+
+
+@pytest.mark.parametrize("text, shown", [
+    ("gh: open /w/proj/: is a directory", "gh: open .: is a directory"),
+    ('gh: open "/w/proj/": is a directory', 'gh: open ".": is a directory'),
+    ("gh: open /w/proj//h.yml: denied", "gh: open h.yml: denied"),
+    ("gh: config path=/w/proj/h.yml denied", "gh: config path=h.yml denied"),
+    ("gh: file:/w/proj/h.yml denied", "gh: file:h.yml denied"),
+    ("gh: could not read (/w/proj).", "gh: could not read (.)."),
+    ("gh: open /w/proj) x/h.yml: denied", "gh: open /w/proj) x/h.yml: denied"),
+])
+def test_gh_error_text_naming_the_checkout_or_a_file_in_it(tmp_path, text, shown):
+    from workflow import doctor
+
+    i = _helpers(tmp_path, Path("/w/proj"), tmp_path / "home")
+    assert doctor._scrubbed(i, text) == shown
 
 
 def test_a_relative_checkout_path_never_cuts_dot_slash_out_of_text(tmp_path, monkeypatch):

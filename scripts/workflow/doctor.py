@@ -376,8 +376,15 @@ def _hash_file(path: Path) -> str | None:
 
 
 # Where a path starts in free text: the text's start, or after whitespace, a
-# quote or a bracket (#1062).
-_PATH_START = r"(?<![^\s'\"`(\[{<])"
+# quote, a bracket, `=`, `:` or `,` (#1062).
+_PATH_START = r"(?<![^\s'\"`(\[{<=:,])"
+# A quote or bracket opened just before a path, and what closes it.
+_CLOSES = {"'": "'", '"': '"', "`": "`", "(": ")", "[": "]", "{": "}", "<": ">"}
+# The checkout's path ends here, with no separator after it: at the text's
+# end (after any whitespace or sentence punctuation), or before `: `.
+_ENDS_BARE = re.compile(r"[\s.,;:!?]*\Z|:\s")
+# The checkout's path and a separator end here: no name follows.
+_ENDS_SEP = re.compile(r"[.,;:!?)\]}>'\"`]*(?:\s|\Z)")
 
 
 def _relative(i: Inputs, text: str) -> str:
@@ -385,15 +392,24 @@ def _relative(i: Inputs, text: str) -> str:
     relative to it, the checkout itself as `.`. The checkout's path, as given
     when absolute and through any symlink (`_given_and_real`), is matched in
     free text only at a path's start (`_PATH_START`) and at its end: a
-    separator and a name, else a separator, the text's end, or whitespace or
-    punctuation followed by the end or a space. So a folder beside it whose
-    name starts with the checkout's (`proj2`, `proj-old`, `proj x`, `proj.`
-    beside `proj`) and a longer path holding the checkout's
-    (`/mnt/w/proj/c.json`) keep their paths whole (#1060, #1062)."""
+    separator and a name (the separators left out), else the quote or bracket
+    opened just before it, or `_ENDS_BARE` (with no separator) or `_ENDS_SEP`
+    (after one). So a folder beside it whose name starts with the checkout's
+    (`proj2`, `proj-old`, `proj x`, `proj.`, `proj- x`, `proj, x` beside
+    `proj`) and a longer path holding the checkout's (`/mnt/w/proj/c.json`)
+    keep their paths whole (#1060, #1062)."""
     sep = re.escape(os.sep)
+
+    def cut(m: re.Match) -> str:
+        after = m.string[m.end():]
+        closer = _CLOSES.get(m.string[m.start() - 1:m.start()])
+        closed = closer is not None and after.startswith(closer)
+        if m.group(1):
+            return "." if closed or _ENDS_SEP.match(after) else ""
+        return "." if closed or _ENDS_BARE.match(after) else m.group(0)
+
     for r in sorted((r for r in _given_and_real(str(i.root)) if os.path.isabs(r)), key=len, reverse=True):
-        found = re.compile(_PATH_START + re.escape(r) + rf"(?:({sep})(?=\S)|(?={sep}|\Z|[^\w{sep}…](?:\s|\Z)))")
-        text = found.sub(lambda m: "" if m.group(1) else ".", text)
+        text = re.sub(_PATH_START + re.escape(r) + rf"({sep}*)", cut, text)
     return text
 
 
