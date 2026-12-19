@@ -423,6 +423,82 @@ class KitHooks:
         want = [(w.get("matcher"), h) for w in self.want or [] for h in w["hooks"]]
         return all((e.get("matcher"), h) in want for e in self.entries for h in _kit_hooks_of(e, self.event))
 
+    def differences(self) -> list[str]:
+        """How each kit hook differs from the one this kit writes on the event,
+        one phrase each (#1057): empty exactly when `hooks_match`. Each kit
+        hook that isn't one the kit writes there is set beside the kit's hook
+        with the same matcher, else its first: its entry's matcher, then the
+        hook's fields in the order the kit writes them, then the fields the
+        kit doesn't write, sorted. A field missing reads "it has no …", one
+        the kit doesn't write "it has …, which the kit doesn't write", and a
+        command that isn't the kit's says so without printing either; every
+        value from the settings is shown through `_shown`. With more than one
+        kit hook on the event, each phrase names its hook's place. At most
+        `MOST_DIFFERENCES` phrases, then how many more."""
+        hooks = [(e, h) for e in self.entries for h in _kit_hooks_of(e, self.event)]
+        want = [(w.get("matcher"), h) for w in self.want or [] for h in w["hooks"]]
+        out: list[str] = []
+        for i, (entry, h) in enumerate(hooks, 1):
+            matcher = entry.get("matcher")
+            if (matcher, h) in want:
+                continue
+            place = f"hook {i} of {len(hooks)} naming the kit's CLI: " if len(hooks) > 1 else ""
+            if not want:
+                out.append(f"{place}the kit writes no hook on {_shown(self.event)}")
+                continue
+            w_matcher, w = next(((m, x) for m, x in want if m == matcher), want[0])
+            found = []
+            if matcher != w_matcher and w_matcher is None:
+                found.append(f"it has the matcher {_shown(matcher)}, which the kit doesn't write")
+            elif matcher != w_matcher:
+                found.append(_field_difference("matcher", matcher, w_matcher, has="matcher" in entry))
+            for key in [*w, *sorted(k for k in h if k not in w)]:
+                if key not in w:
+                    found.append(f"it has {_shown(key)}, which the kit doesn't write")
+                elif key not in h or h[key] != w[key]:
+                    found.append(_field_difference(key, h.get(key), w[key], has=key in h))
+            out += [place + f for f in found]
+        if len(out) > MOST_DIFFERENCES:
+            more = len(out) - MOST_DIFFERENCES
+            out = [*out[:MOST_DIFFERENCES], f"and {more} more difference{'' if more == 1 else 's'}"]
+        return out
+
+
+# The phrases `KitHooks.differences` gives at most, so `vendor verify`'s line
+# stays readable whatever the settings hold.
+MOST_DIFFERENCES = 12
+# The characters of a value from the settings `_shown` prints at most.
+MOST_SHOWN = 60
+# The fields the kit writes that a phrase names bare; any other is shown as JSON.
+_NAMED = ("matcher", "command", "timeout", "onFailure")
+
+
+def _shown(v) -> str:
+    """A value from the settings, as JSON in ASCII, so a control character,
+    an invisible one or an escape sequence in it is printed escaped, never
+    raw; past `MOST_SHOWN` characters, cut there with "…"."""
+    try:
+        text = json.dumps(v)
+    except (ValueError, TypeError, RecursionError):
+        return "a value too large to show"
+    return text if len(text) <= MOST_SHOWN else text[:MOST_SHOWN] + "…"
+
+
+def _field_difference(key: str, value, kit, has: bool) -> str:
+    """One field of a kit hook, or its entry's matcher, beside the kit's:
+    missing ("it has no …"), or its value and the kit's. The guard's command
+    is never printed: the kit's is long, and the settings' may be too."""
+    name = key if key in _NAMED else _shown(key)
+    if key == "command":
+        return "it has no command (the kit writes the guard's)" if not has else "its command isn't the one this kit writes"
+    kit_text = json.dumps(kit)
+    if not has:
+        return f"it has no {name} (the kit writes {kit_text})"
+    unit = ""
+    if key == "timeout" and type(value) in (int, float):
+        unit = " second" if value == 1 else " seconds"
+    return f"its {name} is {_shown(value)}{unit} (the kit writes {kit_text})"
+
 
 def kit_hooks_in(settings) -> dict[str, KitHooks]:
     """The kit's hook entries in a settings object, by event, against
@@ -963,5 +1039,8 @@ def verify(project: Path) -> dict:
         # alike, which `vendor update` keeps, so it fails until it is removed
         # by hand. The project's other hooks beside the guard are left out.
         "guard_ok": kit_hooks["PreToolUse"].hooks_match,
+        # How it differs, one phrase each, values from the settings shown
+        # escaped as JSON and cut short (#1057): empty exactly when guard_ok.
+        "guard_differs": kit_hooks["PreToolUse"].differences(),
         "plugin_also_enabled": bool(plugin_too),
     }
