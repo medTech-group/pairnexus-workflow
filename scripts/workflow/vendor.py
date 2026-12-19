@@ -638,9 +638,10 @@ _COMMIT_ID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")  # SHA-1, or SHA-256
 
 def _git_commit(path: Path) -> tuple[str | None, str | None]:
     """(the checkout's commit, None), or (None, why it is unknown), from what
-    running `git -C <path> rev-parse HEAD` reported: it couldn't start (no
-    `git` on the PATH), didn't answer in GIT_TIMEOUT, failed (not a git
-    checkout, or git's own first line), or printed nothing or no commit id.
+    running `git -C <path> rev-parse HEAD` reported: it couldn't start (none
+    on the PATH, or one that can't run: `proc.run` doesn't say which), didn't
+    answer in GIT_TIMEOUT, failed (not a git checkout, or git's own first
+    line), or printed nothing or no commit id.
     The folder is given with `-C`, not as the working directory, so a folder
     git can't enter is git's failure, never a `git` missing (#1058). The
     lock records the commit as unknown rather than ending in a traceback (#333)."""
@@ -648,7 +649,7 @@ def _git_commit(path: Path) -> tuple[str | None, str | None]:
     env = {**os.environ, "LC_ALL": "C"}  # git's own words untranslated, so "not a git repository" reads in any locale
     done = proc.run(["git", "-C", str(path), "rev-parse", "HEAD"], env=env, timeout=GIT_TIMEOUT, stderr=True)
     if not done.started:
-        return None, "no `git` on the PATH"
+        return None, "`git` couldn't be started (none on the PATH, or not runnable)"
     if done.timed_out:
         return None, f"`git` didn't answer in {GIT_TIMEOUT:g} seconds"
     out = done.out.decode("utf-8", errors="replace").strip()

@@ -50,11 +50,29 @@ def _install_and_strict(kit, proj, mattpocock, capsys, why: str) -> None:
     assert json.loads((proj / vendor.LOCK).read_text())["mattpocock_sha"] is None
 
 
+NOT_STARTED = "`git` couldn't be started (none on the PATH, or not runnable)"
+
+
 def test_no_git_on_the_path(mattpocock, kit, proj, capsys, tmp_path, monkeypatch):
     empty = tmp_path / "empty-bin"
     empty.mkdir()
     monkeypatch.setenv("PATH", str(empty))
-    _install_and_strict(kit, proj, mattpocock, capsys, "no `git` on the PATH")
+    _install_and_strict(kit, proj, mattpocock, capsys, NOT_STARTED)
+
+
+@pytest.mark.parametrize("make", ["not executable", "no such interpreter", "a folder"])
+def test_a_git_on_the_path_that_cannot_run(mattpocock, kit, proj, capsys, tmp_path, monkeypatch, make):
+    """A `git` that is on the PATH but can't be started is never worded as
+    none on the PATH: the reason says only what is known."""
+    bin_ = tmp_path / "bad-bin"
+    bin_.mkdir()
+    if make == "a folder":
+        (bin_ / "git").mkdir()
+    else:
+        (bin_ / "git").write_text("#!/no/such/sh\nexit 0\n")
+        (bin_ / "git").chmod(0o644 if make == "not executable" else 0o755)
+    monkeypatch.setenv("PATH", str(bin_))
+    _install_and_strict(kit, proj, mattpocock, capsys, NOT_STARTED)
 
 
 def test_a_git_that_does_not_answer_in_time(mattpocock, kit, proj, capsys, tmp_path, monkeypatch):
