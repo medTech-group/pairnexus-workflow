@@ -2195,8 +2195,8 @@ def cmd_vendor(a) -> int:
             )
         if a.strict and r["mattpocock"] == "not_vendored":
             problems.append(vendor_mod.MP_MISSING)
-        for x in problems:
-            print(f"workflow vendor verify: {x}", file=sys.stderr)
+        for x in problems:  # paths from the lock among them: escaped, one line each
+            print(f"workflow vendor verify: {issues_mod.escape_unprintable(x)}", file=sys.stderr)
         return 1 if problems else 0
     if a.action == "resolve":
         _out(vendor_mod.resolve(project, a.path, keep=a.keep))
@@ -2212,8 +2212,8 @@ def cmd_vendor(a) -> int:
         strict_pin=a.strict_pin,
         no_mattpocock=a.no_mattpocock,
     )
-    for w in r["warnings"]:
-        print(f"warning: {w}", file=sys.stderr)
+    for w in r["warnings"]:  # a hook's command from the settings among them: escaped, one line each
+        print(f"warning: {issues_mod.escape_unprintable(w)}", file=sys.stderr)
     # Counts for the routine lists; every path that needs a look in full, the
     # project's own edits kept over the kit's included.
     _out({k: (len(v) if k in ("written", "unchanged") else v) for k, v in r.items()})
