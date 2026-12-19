@@ -1178,6 +1178,33 @@ def test_the_guard_pass_3_b(subs, monkeypatch, capsys):
         assert hook(monkeypatch, capsys, subs, _off(command), role) == ("allow", ""), role
 
 
+def test_a_variable_that_changes_what_git_reads_is_asked_with_both_ways_out(tmp_path, monkeypatch, capsys):
+    """`HOME` set for the push, in a repository with no submodules, is asked
+    (the fallback's cost): its reason says why and both ways out, and the push
+    with `--no-recurse-submodules`, or without it, decides as today. A removal
+    stays asked too."""
+    root = _clone(tmp_path)
+    _commit(root, "docs/guide.md")
+    home = tmp_path / "home"
+    home.mkdir()
+    url = _bare(tmp_path)
+    command = f"HOME={home} git push {url} feature"
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask" and MINE in why and "the command sets `HOME`, which may change what git reads" in why, why
+    assert "push with `--no-recurse-submodules`, or without setting `HOME`" in why, why
+    assert hook(monkeypatch, capsys, root, command, "conductor")[0] == "deny"
+    for c in (f"HOME={home} git push --no-recurse-submodules {url} feature", f"git push {url} feature"):
+        for role in (None, "conductor"):
+            assert hook(monkeypatch, capsys, root, c, role) == ("allow", ""), (c, role)
+    os.link(root / ".git" / "config", root / "hl")
+    command = "rm hl && git push origin feature"
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask" and MINE in why, why
+    assert hook(monkeypatch, capsys, root, command, "conductor")[0] == "deny"
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, root, _off(command), role) == ("allow", ""), role
+
+
 def test_many_pushes_in_one_command_read_each_part_once(tmp_path, monkeypatch, capsys):
     """300 pushes in one command (`test_many_pushes_in_one_command_stay_within_time`):
     each part is read once for the command, not once for each push, so the

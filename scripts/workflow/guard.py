@@ -9951,7 +9951,8 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
         # doesn't read: with recursion on in a repository with submodules, a push it can't tell about.
         if kind == "push" and (p.recurse is None or _push_recurses(p, cfg)):
             on, cause, walk = _may_recurse(p, cfg, cs, segs, seg, d, pglob, bool(pseudo - {"--branches"}), tuple(srcs))
-            alone = ", or in a command of its own" if cause.startswith("another part") else ""
+            env = re.match(r"the command sets (`[^`]+`)", cause)
+            alone = ", or in a command of its own" if cause.startswith("another part") else f", or without setting {env.group(1)}" if env else ""
             if on and walk == "none":
                 unsure = held(f"{cant}: {cause}, and {_RECURSES}; push with `--no-recurse-submodules`{alone}")
             elif on:
