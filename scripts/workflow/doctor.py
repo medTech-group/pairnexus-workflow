@@ -1446,6 +1446,11 @@ def _given_fix(flag: str) -> Words:
     )
 
 
+def _given_shown(i: Inputs, given: Path | str) -> str:
+    """A file given on the command line, as its messages name it."""
+    return "standard input" if given == "-" else _shown_middle(_home(i, Path(given)), 120)
+
+
 def _given(i: Inputs, given: Path | str, flag: str, fix: Words | None = None, what: str = "GitHub's answer") -> _Answer:
     """A file given on the command line (`-`: standard input), read as doctor
     reads files: `what` it should hold, and the `fix` when it can't be read
@@ -1453,11 +1458,10 @@ def _given(i: Inputs, given: Path | str, flag: str, fix: Words | None = None, wh
     fix = fix or _given_fix(flag)
     if given == "":
         return _Answer(why=Words(f"the {flag} file was given no path", f"{flag} was given no path"), fix=fix)
-    elif given == "-":
-        shown = "standard input"
+    shown = _given_shown(i, given)
+    if given == "-":
         value, err = _stdin(what)
     else:
-        shown = _shown_middle(_home(i, Path(given)), 120)
         value, err = _read_value(i.root, given, protection_mod.loads)
         if err is None and value is None:
             err = f"it holds null, not {what}" if _file(i.root, given)[0].exists() else "it isn't there"
@@ -1932,7 +1936,7 @@ def _ran(i: Inputs, rep: protection_mod.Report) -> _Answer:
             try:
                 i._checks = given if given.why else _Answer(_split_checks(given.value))
             except protection_mod.ProtectionError as e:
-                i._checks = _Answer(why=Words(f"the --checks file: {e}", f"--checks: {e}"), fix=_given_fix("--checks"))
+                i._checks = _checks_unread(i, e)
         else:
             i._checks = _read_checks(i)
     if i._checks.why:
@@ -1940,9 +1944,30 @@ def _ran(i: Inputs, rep: protection_mod.Report) -> _Answer:
     try:
         return _Answer(protection_mod.checks_ran(*i._checks.value, rep.required_checks))
     except protection_mod.ProtectionError as e:
-        if i.checks_file is not None:
-            return _Answer(why=Words(f"the --checks file: {e}", f"--checks: {e}"), fix=_given_fix("--checks"))
-        return _Answer(why=Words(f"GitHub's answer: {e}", f"`gh api .../check-runs`: {e}"), fix=_again(GIVE_CHECKS))
+        return _checks_unread(i, e)
+
+
+# `protection`'s reason a check-runs or statuses answer is short.
+_SHORT = re.compile(r"the (check runs|statuses) file holds (\d+) of the commit's (\d+):")
+
+
+def _checks_unread(i: Inputs, e: protection_mod.ProtectionError) -> _Answer:
+    """Why the checks that ran couldn't be read, worded for where they came
+    from (#329): the --checks file, named as `_given` names it, or GitHub's
+    answer, never called a file."""
+    text, given = str(e), i.checks_file is not None
+    short = _SHORT.match(text)
+    if short:
+        what, have, total = short.groups()
+        held = f"holds {have} of the commit's {total} {what}"
+        new, developer = (f"it {held}", f"it {held}{text[short.end() - 1:]}") if given else (f"GitHub's answer {held}", f"`gh api`'s answer {held}")
+    else:
+        reason = re.sub(r"^the (check runs|statuses) file\b", r"its \1", text)
+        new = developer = reason if given else f"GitHub's answer: {reason}"
+    if given:
+        shown = _given_shown(i, i.checks_file)
+        return _Answer(why=Words(f"the --checks file ({shown}): {new}", f"--checks {shown}: {developer}"), fix=_given_fix("--checks"))
+    return _Answer(why=Words(new, developer), fix=_again(GIVE_CHECKS))
 
 
 def _checks_ran(i: Inputs, rep: protection_mod.Report) -> list[dict] | None:

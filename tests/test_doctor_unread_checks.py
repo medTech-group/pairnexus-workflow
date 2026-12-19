@@ -68,6 +68,22 @@ def test_a_read_that_comes_back_short_is_unread_never_none(tmp_path):
         assert "couldn't be read" in ln["message"] and "of the commit's" in ln["message"], ln
 
 
+def test_an_unread_reason_is_worded_for_where_the_checks_came_from(tmp_path):
+    # GitHub's answer is never called a file, and a new person gets no `gh` flags.
+    short = _routes([RULESET], runs={"total_count": 400, "check_runs": [_run("tests")]})
+    calls = [(_project(tmp_path / "gh", profile=PROTECTED), (), {"path": _bin(tmp_path / "gh", gh=short)})]
+    # A --checks file is named by its path, as every other --checks error names it.
+    for k, checks in (("two", {"total_count": 5, "check_runs": [_run("tests"), _run("lint", n=2)]}), ("empty", {}), ("other", {"foo": 1}), ("number", 5)):
+        calls.append((_project(tmp_path / k, profile=PROTECTED), _given(tmp_path / k, checks), {}))
+    gh, two, *odd = (_line(r) for r in _each_at_once(tmp_path, _report, calls))
+    assert gh["status"] == "cant_check" and "GitHub's answer holds 1 of the commit's 400 check runs." in gh["message"], gh
+    assert " file" not in gh["message"] and "--paginate" not in gh["message"], gh
+    assert two["status"] == "cant_check" and "checks.json): it holds 2 of the commit's 5 check runs." in two["message"], two
+    assert two["message"].count(" file") == 1, two
+    for ln in odd:
+        assert ln["status"] == "cant_check" and "checks.json): it isn't check runs or statuses, as GitHub gives them." in ln["message"], ln
+
+
 def test_a_read_that_succeeds_with_no_check_runs_reports_as_before(tmp_path):
     calls = [
         (_project(tmp_path / "a", profile=PROTECTED), _given(tmp_path / "a", [_runs()]), {}),
