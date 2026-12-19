@@ -533,7 +533,7 @@ def test_guard_11(tmp_path, monkeypatch, capsys):
     ):
         _unsure_or_refused(monkeypatch, capsys, root, command)
     for role in (None, "conductor"):
-        for command in (f"git status && {refs}", f"{refs} | cat", f"echo start; {refs}", "cat clean.json | gh api repos/acme/demo/git/refs --input -"):
+        for command in (f"git status && {refs}", f"{refs} | cat", f"echo start; {refs}"):
             d, why = _decide(monkeypatch, capsys, root, bash(command), role)
             assert d == "allow", (command, role, why)
 
@@ -583,22 +583,34 @@ def test_guard_14(tmp_path, monkeypatch, capsys):
     root, proto, main = _prepared(tmp_path)
     refs = "gh api repos/acme/demo/git/refs --input -"
     split = '{"ref": "refs/heads/feature-2", "sha": "' + proto[:20] + "\\\n" + proto[20:] + '"}'
-    for command in (f"{refs} <<EOF\n{split}\nEOF", f"cat <<EOF | {refs}\n{split}\nEOF"):
-        _unsure_or_refused(monkeypatch, capsys, root, command)
     carries = json.dumps({"ref": "refs/heads/feature-2", "sha": proto})
+    for command in (f"{refs} <<EOF\n{split}\nEOF", f"cat <<EOF | {refs}\n{split}\nEOF", f"cat <<EOF | {refs}\n{carries}\nEOF"):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
     for role in (None, "conductor"):
-        for command in (f"{refs} <<EOF\n{carries}\nEOF", f"cat <<EOF | {refs}\n{carries}\nEOF"):
-            d, why = _decide(monkeypatch, capsys, root, bash(command), role)
-            assert d == "deny" and "`prototype/x`" in why, (command, role, why)
+        d, why = _decide(monkeypatch, capsys, root, bash(f"{refs} <<EOF\n{carries}\nEOF"), role)
+        assert d == "deny" and "`prototype/x`" in why, (role, why)
 
 
 def test_guard_15(tmp_path, monkeypatch, capsys):
     root, proto, main = _prepared(tmp_path)
     refs = "gh api repos/acme/demo/git/refs --input -"
-    _unsure_or_refused(monkeypatch, capsys, root, f"echo '{{\"ref\": \"refs/heads/feature-2\", \"s\\x68a\": \"{proto}\"}}' | {refs}")
-    for role in (None, "conductor"):
-        d, why = _decide(monkeypatch, capsys, root, bash(f"echo '{{\"ref\": \"refs/heads/feature-2\", \"sha\": \"{proto}\"}}' | {refs}"), role)
-        assert d == "deny" and "`prototype/x`" in why, (role, why)
+    for command in (f"echo '{{\"ref\": \"refs/heads/feature-2\", \"s\\x68a\": \"{proto}\"}}' | {refs}", f"echo '{{\"ref\": \"refs/heads/feature-2\", \"sha\": \"{proto}\"}}' | {refs}"):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
+
+
+def test_guard_17(tmp_path, monkeypatch, capsys):
+    root, proto, main = _prepared(tmp_path)
+    refs = "gh api repos/acme/demo/git/refs --input -"
+    clean = json.dumps({"ref": "refs/heads/feature-2", "sha": main})
+    carries = json.dumps({"ref": "refs/heads/feature-2", "sha": proto})
+    (root / "-").write_text(clean)
+    (root / "-n").write_text(carries)
+    for command in (
+        f"cat /dev/null - <<'EOF' | {refs}\n{carries}\nEOF",
+        f"cat -- -n <<'EOF' | {refs}\n{clean}\nEOF",
+        f"cat clean.json | {refs}",
+    ):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
 
 
 def test_guard_16(tmp_path, monkeypatch, capsys):

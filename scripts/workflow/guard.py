@@ -10370,29 +10370,16 @@ def _branch_names(values: list[str | None]) -> list[tuple[str | None, str]]:
 _REF_BODY_CAP = 1_000_000
 
 
-def _ref_stdin(seg: Seg, read, others: bool) -> str | None:
-    """What a ref write's `gh api` reads on stdin, as `_stdin_text` and
-    `_echoed` give it but read as the rule reads a body: a `<` file through
-    `read`, and None for a heredoc or here-string the shell may change (a
-    `$`, a backtick or a backslash in one it expands, its own or a piped
-    `cat`'s), a pipe beside `others` (another part that may write a file),
-    an `echo` or `printf` with a backslash, or a `cat`'s files holding more
-    than `_REF_BODY_CAP`."""
+def _ref_stdin(seg: Seg, read) -> str | None:
+    """What a ref write's `gh api` reads on stdin: its own heredoc or
+    here-string, or its own `<` file through `read`. None for one the shell
+    may change (a `$`, a backtick or a backslash in one it expands) and for
+    anything piped in, whatever pipes it."""
     if seg.stdins > 1 or seg.stdin_unseen:
         return None
     if seg.heredoc is not None:
         return None if re.search(r"[$`\\]", seg.expanded) else seg.heredoc
-    if seg.stdin:
-        return read(seg.stdin)
-    if others or (seg.piped is not None and re.search(r"[$`\\]", seg.piped.expanded)):
-        return None
-    text, _, over = _piped_sized(seg, _REF_BODY_CAP)
-    if over:
-        return None
-    p = seg.piped
-    if not text and p is not None and p.words and Path(p.words[0]).name in ("echo", "printf") and any("\\" in w for w in p.words[1:]):
-        return None
-    return text or _echoed(seg)
+    return read(seg.stdin) if seg.stdin else None
 
 
 # gh's other spelling of `{owner}`, `{repo}` and `{branch}`, which it fills in the same (`placeholderRE`).
@@ -10475,7 +10462,7 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
         text, over = _read_capped(f, seg.cwd, _REF_BODY_CAP)
         return None if over else text
 
-    body, _ = _api_body(call, toks, seg, branch, read, lambda: _ref_stdin(seg, read, others))
+    body, _ = _api_body(call, toks, seg, branch, read, lambda: _ref_stdin(seg, read))
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/(.+)", path)
     route = m.group(2) if m and not filled else None
     if route is None:
