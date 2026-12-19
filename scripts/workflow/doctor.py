@@ -3702,8 +3702,11 @@ def _jsonc_text(text: str) -> str:
     out, its line breaks kept so an error's line still matches, and each comma
     just before a `}` or `]` left out, nothing inside a string touched.
     Both JSON configs are read through it: plain JSON reads the same. An
-    unclosed `/*` raises `json.JSONDecodeError`."""
+    unclosed `/*` raises `json.JSONDecodeError`. One pass over the text: a
+    comma is dropped when a `}` or `]` follows it with only blank space or
+    comments between."""
     out, at, n, in_str = [], 0, len(text), False
+    comma = None  # where in `out` the last comma outside a string is, while only blank space follows it
     while at < n:
         c = text[at]
         if in_str:
@@ -3712,8 +3715,6 @@ def _jsonc_text(text: str) -> str:
                 at += 2
                 continue
             in_str = c != '"'
-        elif c == '"':
-            in_str = True
         elif text.startswith("//", at):
             end = text.find("\n", at)
             at = n if end == -1 else end
@@ -3725,14 +3726,16 @@ def _jsonc_text(text: str) -> str:
             out.append("\n" * text.count("\n", at, end) or " ")
             at = end + 2
             continue
+        elif c in "}]" and comma is not None:
+            out[comma], comma = "", None
+        elif c == ",":
+            comma = len(out)
+        elif not c.isspace():
+            comma = None
+            in_str = c == '"'
         out.append(c)
         at += 1
-    return _TRAILING_COMMA.sub(r"\1", "".join(out))
-
-
-# A comma, then only blank space, before a `}` or `]`: outside a string,
-# since a string is matched whole first and kept.
-_TRAILING_COMMA = re.compile(r'("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])')
+    return "".join(out)
 
 
 def _access_gap(page: str) -> Line:

@@ -6,6 +6,7 @@ a temporary checkout, its profile and its Wrangler config, and the fake
 import json
 import re
 import shutil
+import time
 
 from changelog_notes import since_0110
 from conftest import KIT
@@ -297,6 +298,17 @@ def test_preview_urls_is_read_in_json_and_jsonc_configs(tmp_path):
     assert _urls(b)["status"] == "fine", _urls(b)
     assert _urls(c)["status"] == "fine", _urls(c)
     assert _urls(d)["status"] == "gap" and "`wrangler.jsonc`" in _urls(d)["message"], _urls(d)
+
+
+def test_a_jsonc_config_cut_off_in_a_string_is_read_in_one_pass():
+    # 80 KB cut off inside a string of escaped quotes: well under a second, not one scan to the end per quote.
+    text = '{"vars": {"CONFIG": "' + '\\"' * 40_000 + "\n"
+    start = time.monotonic()
+    out = doctor._jsonc_text(text)
+    assert time.monotonic() - start < 1, "the JSONC reader scans the text more than once"
+    assert out == text  # inside a string, nothing is touched
+    # Trailing commas still go, after a comment too, but never inside a string.
+    assert json.loads(doctor._jsonc_text('{"a": [1, 2, /* x */ ],\n "b": ",}", // y\n}')) == {"a": [1, 2], "b": ",}"}
 
 
 def test_a_config_that_cant_be_read_for_preview_urls_cant_be_checked(tmp_path):
