@@ -796,15 +796,59 @@ def section_problem(body: str) -> str | None:
     return None
 
 
-def splice(body: str, markdown: str) -> str:
+def _markers() -> tuple[str, ...]:
+    """The charter section's markers and the state block's (`state.MARKERS`)."""
+    from . import state as state_mod  # state imports this module
+
+    return (SECTION_BEGIN, SECTION_END, *state_mod.MARKERS)
+
+
+def _strings_at(value: Any, path: str) -> list[tuple[str, str]]:
+    """(path, text) for each text in `value`, e.g. ("amendments[0].change", "…")."""
+    if isinstance(value, str):
+        return [(path, value)]
+    if isinstance(value, dict):
+        return [x for k, v in value.items() for x in _strings_at(v, f"{path}.{k}" if path else str(k))]
+    if isinstance(value, list):
+        return [x for i, v in enumerate(value) for x in _strings_at(v, f"{path}[{i}]")]
+    return []
+
+
+def page_texts(c: dict, plan: list[tuple[int, str | None]] | None = None, estimate: Any = None) -> list[tuple[str, str]]:
+    """Each text `to_markdown` may copy onto the one page as written, with the
+    words naming where it is: the charter's own texts, each `--tickets` area
+    and the estimate's line, basis and warnings. `splice` names the ones that
+    hold a marker (#1051)."""
+    out = [(f"the charter's `{path}`", text) for path, text in _strings_at(c, "")]
+    out += [(f"the `--tickets` area for #{n}", area) for n, area in plan or [] if area]
+    if isinstance(estimate, dict):
+        out += [(f"the `--estimate`'s `{path}`", text) for path, text in _strings_at(
+            {k: estimate[k] for k in ("line", "basis", "warnings") if k in estimate}, "")]
+    return out
+
+
+def splice(body: str, markdown: str, texts: list[tuple[str, str]] = ()) -> str:
     """The tracking issue's body with its charter section (between the two
-    markers) replaced by `markdown`; the rest of the body as it was."""
+    markers) replaced by `markdown`; the rest of the body as it was. Never a
+    body `section_problem` refuses: a page that would leave one (a charter or
+    state marker in the text it copies) is refused, naming each of `texts`
+    (`page_texts`) that holds a marker (#1051)."""
     body = body or ""
     problem = section_problem(body)
     if problem:
         raise SpliceError(problem)
     start, end = body.index(SECTION_BEGIN) + len(SECTION_BEGIN), body.index(SECTION_END)
-    return body[:start] + "\n" + markdown.strip("\n") + "\n" + body[end:]
+    new = body[:start] + "\n" + markdown.strip("\n") + "\n" + body[end:]
+    if section_problem(new):
+        marks = _markers()
+        named = [where for where, text in texts if any(m in text for m in marks)]
+        where = " and ".join(named) if named else "the charter's text, a `--tickets` area or the `--estimate`"
+        raise SpliceError(
+            f"the new charter section would hold a charter or state marker ({', '.join(marks)}), so the next "
+            f"`charter splice` and `state put` would refuse the body; {where} "
+            f"{'each hold one: take them' if len(named) > 1 else 'holds one: take it'} out and splice again"
+        )
+    return new
 
 
 def diff(old: dict, new: dict) -> list[str]:
