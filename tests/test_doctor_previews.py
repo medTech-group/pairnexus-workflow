@@ -510,6 +510,16 @@ def test_a_folder_that_cant_be_listed_is_never_passed_over_as_holding_no_config(
     assert _urls(d)["status"] == "cant_check", _urls(d)
 
 
+def test_a_folder_that_cant_be_listed_with_no_config_found_gives_no_line_as_its_page_says(tmp_path):
+    # #1122: the `cant_check` comes only beside a config doctor found; with none found there's no `preview_urls` line.
+    root = _with(tmp_path, "deep-only", SENSITIVE_OFF)
+    _too_long_to_open(root, URLS_ON)
+    assert _urls(_report(tmp_path, root)) is None
+    page = (KIT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8")
+    line = next(ln for ln in page.splitlines() if ln.startswith("- `_wrangler_configs`:"))
+    assert "when it found a config" in line and "with none found, there's no `preview_urls` line" in line, line
+
+
 def test_a_folders_odd_name_is_shown_on_one_line(tmp_path):
     root = _with(tmp_path, "odd", SENSITIVE_OFF, {"a`b\nc/wrangler.toml": URLS_ON})
     line = _urls(_report(tmp_path, root))
