@@ -82,6 +82,8 @@ The guard also recognises ticket sessions by their branch (`run.ticket_branch`) 
 It reads each command the way a shell would, well enough to catch a well-meaning session's mistakes and the obvious tricks:
 - operators and subshells wherever they sit (`;(`, `&&(`, `$(…)`, backticks, `<(…)`, function bodies);
 - heredocs (scanned when they feed a shell, or when their delimiter can't be read);
+- arithmetic, where `<<` is a shift (#418), and a redirect after `esac` (#417);
+- where it can't be sure how the shell splits the text (a `#` zsh or bash may read as part of a word, a quote they read differently: #422), both bash's and zsh's readings, the command asked in an attended session and refused in a ticket or conductor session unless a reading refuses it;
 - the shell's working directory, from the hook event and through `cd`/`pushd`;
 - wrappers (`sudo`, `env`, `timeout`, `xargs`, `script -c` …), and a `git` or `gh` anywhere in a command's words;
 - file-descriptor redirects (`2>&1` is a redirect, not an argument).

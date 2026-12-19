@@ -104,6 +104,8 @@ A small page: only the lines changes have written so far. The rest of the folder
 
 ## Rules
 
+- `guard.py`: the shell reader (`_lex`, with `_expansions` for a heredoc's text) records in its `hashes` each place it can't be sure how the shell splits the text: a `#` it reads as a comment that bash or zsh may read as part of a word, a quote bash and zsh read differently, arithmetic that may be nested subshells. `segments` then reads the command again as zsh reads it (`zsh=True`), both readings judged from the same directory, and `check_bash` makes such a command unsure: asked in an attended session, refused in a ticket or conductor session, unless a reading refuses it (#422). A construct the reader can't read as both shells do is recorded there, never given a rule of its own; one it can read alike is read as the shell does, in the same single pass.
+
 - `findings.py`: a finding marked `ticket` names why in `floor` (`security`, `safety`, `data`, `test`, `reuse` or `late`), and `known` marks a note below the floor for "Known defects" (#900). Both, like `reproducer`, are the file's alone: the checks that only the file can make live in `_finding` and `_floor`, and `checked`, which the record's reader shares, never sees them, so a record's lines read as before.
 - `findings.py`: what holds the merge is `Finding.blocks`: a finding marked `blocks`, or a security problem the change adds (`security: change`) marked `ticket`, which takes the floor `security` (`_floor`), carries no `issue` (`checked`, so the reader refuses one too) and is fixed in the pull request (#923). `Findings.clean`, so a record's result and `merge-check`, and the hand-off's open blocking findings read it, never `mark` alone.
 
