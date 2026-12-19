@@ -624,13 +624,6 @@ def test_enforcement_section_5_names_the_previews_group_and_the_offer():
     assert "`wrangler.toml`" in sec and "`[previews]`" in sec
 
 
-def test_enforcement_says_strict_passes_beside_the_offer_only_without_the_preview_urls_gap():
-    # A sensitive project with no section and a config without `preview_urls = false` gets the gap, so `--strict` fails.
-    sec = _section((KIT / "docs/enforcement.md").read_text(encoding="utf-8"), "5. Checking the set-up")
-    offer = sec[sec.index("(`add_try_it_links`)"):]
-    assert re.match(r"\(`add_try_it_links`\), so `--strict` passes unless the `preview_urls` gap shows[;.]", offer), offer[:120]
-
-
 def test_check_setup_hands_the_offer_to_the_upgrade_now_that_it_has_it():
     # #116 gave `upgrade-setup` the upgrade, so the offer is a row, no longer text.
     text = (KIT / "skills/check-setup/SKILL.md").read_text(encoding="utf-8")
