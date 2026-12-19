@@ -330,8 +330,14 @@ def test_the_changelog_note_says_what_verify_s_line_gives_as_the_fix():
     note = entry("#333")
     (verify,) = [l for l in note.splitlines() if l.startswith("- **`vendor verify`**")]
     assert "with `vendor update` as the fix" not in verify
-    assert "`vendor update` writes the kit's guard back over an edited matcher, `timeout` or `onFailure`" in verify
-    assert "a `PreToolUse` hook naming the kit's CLI that no kit version wrote stays until it is removed or moved to another event" in verify
+    # What verify's line says (#1056): a command a kit version wrote, under
+    # any hook's name, is replaced; any other naming the kit's CLI stays.
+    assert "no kit version wrote" not in verify
+    assert (
+        "`vendor update` takes out every `PreToolUse` hook whose command is one a kit version wrote but for its "
+        "hook's name, whatever its matcher, `timeout` or `onFailure`, and writes the kit's guard back" in verify
+    )
+    assert "any other `PreToolUse` hook naming the kit's CLI stays until it is removed or moved to another event" in verify
 
 
 def test_the_changelog_note_says_what_update_does_to_an_edited_guard_entry():
