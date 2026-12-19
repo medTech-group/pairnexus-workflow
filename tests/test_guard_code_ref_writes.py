@@ -656,6 +656,23 @@ def test_a_call_the_guard_cant_place_is_refused_in_the_conductor(tmp_path, monke
         assert d == "deny" and "the conductor writes no code" in why, (inp, why)
 
 
+def test_the_merge_async_call_the_guard_advises_goes_through_in_the_conductor(tmp_path, monkeypatch, capsys):
+    """Written as the guard's advice says (the pull request's number written
+    out, only `sha` filled in), a `merge-async` call goes through; with a
+    number the shell fills in, it is refused, and each refusal says to write
+    the number out."""
+    root, proto, main = _prepared(tmp_path)
+    queue = '-f merge_action=merge_queue -f sha="$SHA"'
+    for command in (f"gh api -i -X PUT repos/acme/demo/pulls/12/merge-async {queue}", f"gh api -X PUT 'repos/{{owner}}/{{repo}}/pulls/12/merge-async' {queue}"):
+        d, why = _decide(monkeypatch, capsys, root, bash(command), "conductor")
+        assert d == "allow", (command, why)
+    for command in (f'gh api -i -X PUT repos/acme/demo/pulls/"$N"/merge-async {queue}', f'gh api -X PUT "repos/acme/demo/pulls/$PR/merge" -f merge_method=merge -f sha="$SHA"'):
+        d, why = _decide(monkeypatch, capsys, root, bash(command), "conductor")
+        assert d == "deny" and "write the path out" in why and "a pull request's number too" in why, (command, why)
+    d, why = _decide(monkeypatch, capsys, root, bash(f'gh api -X PUT repos/acme/demo/pulls/12/"$X" {queue}'), "conductor")
+    assert d == "deny" and "`merge-async`" in why and "the pull request's number written out" in why and 'pulls/"$N"' not in why, why
+
+
 def test_the_ref_write_rules_own_time_limit(tmp_path, monkeypatch, capsys):
     from workflow import guard as guard_mod
 

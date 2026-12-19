@@ -3138,8 +3138,8 @@ def _merge_async_problem(seg: Seg, toks: list[str], profile: Profile, role: str,
         split = f"the shell fills in the path `{call.word}`, which may be `merge-async`"
     if split:
         return (
-            "write this `merge-async` call out, quoting what the shell fills in (`-f sha=\"$SHA\"`, "
-            f"`pulls/\"$N\"/merge-async`) and with its fields as plain `-f name=value` fields: {split}, so the guard can't tell which fields it sends"
+            "write this `merge-async` call out, with the pull request's number written out (`pulls/<n>/merge-async`), "
+            f"quoting only a `sha` the shell fills in (`-f sha=\"$SHA\"`), and with its fields as plain `-f name=value` fields: {split}, so the guard can't tell which fields it sends"
         )
     unplain = next((k for k in keys if not re.fullmatch(r"[A-Za-z_]\w*", k)), None)
     if unplain is not None:
@@ -10477,7 +10477,8 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
         # Under a plain resource too: what the shell fills in may hold `..`, which GitHub reads as a step back to another route.
         if seg.fed or body.unread or any(k in _REF_FIELDS for k, _ in body.fields):
             why = "xargs gives it more words" if seg.fed else "gh fills in `{branch}` as the command runs" if "{branch}" in written else "its path is one the shell fills in"
-            return None, f"`gh api {_brief(call.word) or '…'}` may put a `prototype/*` branch's code on another branch: {why}, so the guard can't tell which route it calls"
+            fix = "; write the path out, a pull request's number too" if why.startswith("its path") else ""
+            return None, f"`gh api {_brief(call.word) or '…'}` may put a `prototype/*` branch's code on another branch: {why}, so the guard can't tell which route it calls{fix}"
         return None, None
     if _another_repo(m.group(1), code.repo or ""):
         return None, None
