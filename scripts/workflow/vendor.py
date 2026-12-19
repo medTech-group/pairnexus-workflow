@@ -1044,9 +1044,12 @@ def verify(project: Path) -> dict:
         # field of each kit hook on PreToolUse, `timeout` and `onFailure` among
         # them, since the guard blocking on a timeout is a safety rule ("The
         # guard never fails open"). Every PreToolUse hook `_is_kit_hook`
-        # matches is taken for the guard, a project's own hook naming the
-        # kit's CLI too, so a guard replaced by one fails (`vendor update`
-        # removes it); the project's other hooks beside it are left out.
+        # matches is taken for the guard: the kit's, and any hook that runs
+        # the kit's guard, a hand-edited one or a second beside it, which
+        # fails until `vendor update` writes the kit's back. A project's own
+        # hook that calls the kit's CLI for anything else
+        # (`./lint.sh && python3 <the CLI> status`) is the project's, left
+        # out with its other hooks beside the guard, and kept by the update.
         "guard_ok": kit_hooks["PreToolUse"].hooks_match,
         "plugin_also_enabled": bool(plugin_too),
     }
