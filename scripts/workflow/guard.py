@@ -8184,7 +8184,7 @@ def _may_recurse(p: _Push, cfg: dict[str, list[str]], cs: list[str], segs: list[
 
 
 _GITLINK = re.compile(r":[0-7]{6} 160000 \S+ \S+ \S+\t(.*)")  # a `--raw` change whose new side is a submodule
-_REPLACE_ENV = re.compile(r"GIT_REPLACE_REF_BASE")
+_REPLACE_ENV = re.compile(r"GIT_REPLACE_REF_BASE|GIT_GRAFT_FILE")
 _UNSEEN = "git may find submodules the guard doesn't read"
 
 
@@ -8215,7 +8215,7 @@ def _submodules(d: str, glob: list[str], srcs: list[str], pseudo: set[str], remo
     for item in staged:
         if item.startswith("160000 "):
             return f"its index holds the submodule `{_brief(item.partition(chr(9))[2])}`", ""
-    if unseen or "GIT_REPLACE_REF_BASE" in os.environ:
+    if unseen or any(_REPLACE_ENV.fullmatch(n) for n in os.environ):
         return _UNSEEN, ""
     held, err = _memo_read(d, glob, "for-each-ref", "--count=1", "--format=%(refname)", "refs/replace/", sep="\n")
     if held is None:

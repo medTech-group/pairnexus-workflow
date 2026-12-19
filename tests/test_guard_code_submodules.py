@@ -359,6 +359,61 @@ def test_the_guard_round_1_a_too(tmp_path, monkeypatch, capsys):
     assert hook(monkeypatch, capsys, root, "git push origin feature") == ("allow", "")
 
 
+def _round_2_a(tmp_path):
+    root = _clone(tmp_path)
+    nested = root / "nested"
+    git(tmp_path, "clone", "-q", str(_bare(tmp_path)), str(nested))
+    git(nested, "config", "user.email", "t@example.com")
+    git(nested, "config", "user.name", "t")
+    git(nested, "checkout", "-q", "-b", "feature")
+    _commit(nested, CODE)
+    git(root, "add", "nested")
+    _commit(root, "docs/guide.md")
+    git(root, "push", "-q", "--no-recurse-submodules", "origin", "feature:refs/heads/base-p")
+    _commit(root, "docs/guide.md", "again\n")
+    tip = git(root, "rev-parse", "HEAD").strip()
+    first = git(root, "rev-list", "--max-parents=0", "HEAD").strip()
+    git(root, "checkout", "-q", "-b", "work", "origin/main")
+    g = tmp_path / "g"
+    g.write_text(f"{tip} {first}\n")
+    return root, g
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "GIT_GRAFT_FILE={g} git push --recurse-submodules=on-demand origin feature",
+        "export GIT_GRAFT_FILE={g}; git push --recurse-submodules=on-demand origin feature",
+        "env GIT_GRAFT_FILE={g} git push --recurse-submodules=on-demand origin feature",
+        "GIT_GRAFT_FILE={g} git -c submodule.recurse=true push origin feature",
+    ],
+)
+def test_the_guard_round_2_a(tmp_path, monkeypatch, capsys, command):
+    """The guard (round 2)."""
+    root, g = _round_2_a(tmp_path)
+    command = command.format(g=g)
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    d, why = hook(monkeypatch, capsys, root, command, "conductor")
+    assert d == "deny", (command, d, why)
+    off = f"GIT_GRAFT_FILE={g} git push --no-recurse-submodules origin feature"
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, root, off, role) == ("allow", ""), role
+
+
+def test_the_guard_round_2_a_too(tmp_path, monkeypatch, capsys):
+    """The guard (round 2)."""
+    root = _clone(tmp_path)
+    _commit(root, "docs/guide.md")
+    on = "git push --recurse-submodules=on-demand origin feature"
+    assert hook(monkeypatch, capsys, root, on) == ("allow", "")
+    monkeypatch.setenv("GIT_GRAFT_FILE", str(tmp_path / "g"))
+    d, why = hook(monkeypatch, capsys, root, on)
+    assert d == "ask" and MINE in why, why
+    assert hook(monkeypatch, capsys, root, on, "conductor")[0] == "deny"
+    assert hook(monkeypatch, capsys, root, "git push origin feature") == ("allow", "")
+
+
 def test_a_bare_repository_pushes_no_submodule(tmp_path, monkeypatch, capsys):
     """git recurses into submodules only from a repository with a work tree."""
     root = _with_submodule(tmp_path)
