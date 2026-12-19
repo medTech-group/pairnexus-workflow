@@ -798,22 +798,13 @@ def section_problem(body: str) -> str | None:
 
 def splice(body: str, markdown: str) -> str:
     """The tracking issue's body with its charter section (between the two
-    markers) replaced by `markdown`; the rest of the body as it was. Never a
-    body `section_problem` refuses: one whose new charter text holds a charter
-    or state marker is refused too (#1046)."""
+    markers) replaced by `markdown`; the rest of the body as it was."""
     body = body or ""
     problem = section_problem(body)
     if problem:
         raise SpliceError(problem)
     start, end = body.index(SECTION_BEGIN) + len(SECTION_BEGIN), body.index(SECTION_END)
-    new = body[:start] + "\n" + markdown.strip("\n") + "\n" + body[end:]
-    if section_problem(new):
-        raise SpliceError(
-            f"the charter's text holds a charter or state marker ({SECTION_BEGIN}, {SECTION_END}, "
-            "<!-- workflow-state:begin or <!-- workflow-state:end -->), which would break the body's charter "
-            "section; take it out of the charter's text (its approval, amendments or accepted gaps)"
-        )
-    return new
+    return body[:start] + "\n" + markdown.strip("\n") + "\n" + body[end:]
 
 
 def diff(old: dict, new: dict) -> list[str]:
