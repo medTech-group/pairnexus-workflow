@@ -8175,7 +8175,9 @@ _RECURSES = (
 )
 
 
-def _may_recurse(p: _Push, cfg: dict[str, list[str]], cs: list[str], segs: list[Seg], seg: Seg, root: Path, d: str, glob: list[str]) -> tuple[bool, str, str]:
+def _may_recurse(
+    p: _Push, cfg: dict[str, list[str]], cs: list[str], segs: list[Seg], seg: Seg, root: Path, d: str, glob: list[str], tags: bool = False
+) -> tuple[bool, str, str]:
     """(whether a `git push` may push submodules too (#420); what else in
     the command makes it so, worded for its reason, else ""; how far the
     guard can read the commits git reads to find them: "" (as they are),
@@ -8197,8 +8199,8 @@ def _may_recurse(p: _Push, cfg: dict[str, list[str]], cs: list[str], segs: list[
     own = _push_recurses(p, cfg) or (p.recurse is None and (any(_RECURSE_KEYS.match(k) for k in cs) or bool(_push_env_config(segs, seg, _RECURSE_KEYS))))
     if not (own or (p.recurse is None and sets)):
         return False, "", ""
-    if moved:
-        return True, f"another part of the command, `{moved}`, may move the refs git reads to find them", "none"
+    if moved or (tracked and tags):
+        return True, f"another part of the command, `{moved or tracked}`, may move the refs git reads to find them", "none"
     cause = f"another part of the command, `{sets}`, may turn submodule recursion on" if sets and not own else ""
     return True, cause, "all" if tracked else ""
 
@@ -8252,7 +8254,7 @@ def _reads_changed(segs: list[Seg], seg: Seg, root: Path, d: str, glob: list[str
                     for v in values if ":" in v and not v.strip().startswith("^")
                     for dst in [v.rpartition(":")[2].strip()]
                 )  # fmt: skip
-            plain = args[0] != "fetch" or all(a in _FETCH_PLAIN for a in args[1:] if a.startswith("-"))
+            plain = args[0] != "fetch" or all(a in _FETCH_PLAIN for a in args[1:] if a.startswith("-")) and ("--multiple" in args or len(words) <= 1)
             if tracking and plain:
                 tracked = tracked or label
             else:
@@ -9856,7 +9858,7 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
         # git also runs `git push <remote> <refspecs>` in each submodule with new commits (#420), which the guard
         # doesn't read: with recursion on in a repository with submodules, a push it can't tell about.
         if kind == "push" and (p.recurse is None or _push_recurses(p, cfg)):
-            on, cause, walk = _may_recurse(p, cfg, cs, segs, seg, root, d, pglob)
+            on, cause, walk = _may_recurse(p, cfg, cs, segs, seg, root, d, pglob, bool(pseudo - {"--branches"}))
             alone = ", or in a command of its own" if cause.startswith("another part") else ""
             if on and walk == "none":
                 unsure = held(f"{cant}: {cause}, and {_RECURSES}; push with `--no-recurse-submodules`{alone}")

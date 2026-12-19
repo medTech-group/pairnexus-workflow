@@ -802,6 +802,57 @@ def test_the_guard_round_3_g(tmp_path, monkeypatch, capsys, before):
         assert hook(monkeypatch, capsys, root, _off(command), role) == ("allow", ""), role
 
 
+def _pass_1_a(tmp_path):
+    """The guard (pass 1)."""
+    root = _clone(tmp_path)
+    nested = root / "nested"
+    git(tmp_path, "clone", "-q", str(_bare(tmp_path)), str(nested))
+    git(nested, "config", "user.email", "t@example.com")
+    git(nested, "config", "user.name", "t")
+    git(nested, "checkout", "-q", "-b", "feature")
+    _commit(nested, CODE)
+    git(root, "branch", "-q", "other")
+    git(root, "checkout", "-q", "-b", "tmp")
+    git(root, "add", "nested")
+    _commit(root, "docs/guide.md")
+    git(root, "push", "-q", "--no-recurse-submodules", "origin", "HEAD:refs/tags/t", "HEAD:refs/heads/base-g")
+    git(root, "checkout", "-q", "feature")
+    git(root, "branch", "-q", "-D", "tmp")
+    git(root, "update-ref", "-d", "refs/remotes/origin/base-g")
+    git(root, "fetch", "-q", "origin", "HEAD")
+    return root
+
+
+@pytest.mark.parametrize(
+    "command, setting",
+    [
+        ("git fetch origin tag t && git push --tags --recurse-submodules=on-demand origin feature", None),
+        ("git fetch origin && git push --tags --recurse-submodules=on-demand origin feature", "--tags"),
+        ("git fetch origin base-g && git push --recurse-submodules=on-demand origin FETCH_HEAD:refs/heads/other", None),
+    ],
+)
+def test_the_guard_pass_1_a(tmp_path, monkeypatch, capsys, command, setting):
+    """The guard (pass 1)."""
+    root = _pass_1_a(tmp_path)
+    if setting:
+        git(root, "config", "remote.origin.tagOpt", setting)
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    d, why = hook(monkeypatch, capsys, root, command, "conductor")
+    assert d == "deny" and MINE in why, (command, d, why)
+    for role in (None, "conductor"):
+        assert MINE not in hook(monkeypatch, capsys, root, _off(command), role)[1], role
+
+
+def test_the_guard_pass_1_a_too(tmp_path, monkeypatch, capsys):
+    """The guard (pass 1)."""
+    root = _pass_1_a(tmp_path)
+    git(root, "config", "remote.origin.tagOpt", "--tags")
+    for command in ("git fetch origin && git push --recurse-submodules=on-demand origin feature", "git fetch --all && git push --recurse-submodules=on-demand origin other"):
+        for role in (None, "conductor"):
+            assert hook(monkeypatch, capsys, root, command, role) == ("allow", ""), (command, role)
+
+
 def test_a_push_to_another_repository_decides_as_today(subs, tmp_path, monkeypatch, capsys):
     git(subs, "remote", "add", "other", str(_other_remote(tmp_path)))
     for role in (None, "conductor"):
