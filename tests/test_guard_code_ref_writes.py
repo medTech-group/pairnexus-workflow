@@ -370,6 +370,15 @@ def test_guard_4(tmp_path, monkeypatch, capsys):
         f"gh api repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -f sha={proto}",
         "gh api -X POST repos/acme/demo/merges -f base=feature -f head=prototype/x",
         "GH.exe API -X POST repos/acme/demo/branches/prototype/x/rename -f new_name=f2",
+        "$m='merges'; gh api -X POST repos/acme/demo/$m -f base=feature -f head=prototype/x",
+        "$a='api'; gh $a -X POST repos/acme/demo/merges -f base=feature -f head=prototype/x",
+        "gh api -X POST ('repos/acme/demo/mer'+'ges') -f base=feature -f head=prototype/x",
+        "Set-Alias g gh; g api -X POST repos/acme/demo/merges -f base=feature -f head=prototype/x",
+        f"gh api repos/acme/demo/git/./refs -f ref=refs/heads/feature-2 -f sha={proto}",
+        f"gh api repos/acme/demo/git%2Frefs -f ref=refs/heads/feature-2 -f sha={proto}",
+        f"C:\\tools\\GH.EXE api repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -f sha={proto}",
+        "gh api repos/acme/demo/issues",
+        "gh api -X POST repos/acme/demo/git/blobs -f content=x",
     )
     for command in asked:
         d, why = _decide(monkeypatch, capsys, root, powershell(command), None)
@@ -381,9 +390,14 @@ def test_guard_4(tmp_path, monkeypatch, capsys):
     # A push beside it: both asked.
     d, why = _decide(monkeypatch, capsys, root, powershell(asked[1] + "; git push origin feature"), None)
     assert d == "ask" and "push" in why and "allow it only if it puts no `prototype/*` branch's code" in why, why
-    for command in ("gh api repos/acme/demo/issues", "gh api -X POST repos/acme/demo/git/blobs -f content=x", "Get-Date"):
+    for command in ("Get-Date", "Write-Output 'high'; $env:GH_TOKEN | Out-Null", "git switch gh-pages"):
         d, why = _decide(monkeypatch, capsys, root, powershell(command), None)
         assert d == "allow", (command, why)
+    import inspect
+
+    from workflow import guard
+
+    assert "re.split" not in inspect.getsource(guard._powershell_ref_write)  # no statement splitter of its own
 
 
 # ---------- the same calls carrying no prototype code: as today ----------

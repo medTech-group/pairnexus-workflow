@@ -6138,7 +6138,7 @@ def check_powershell(inp: dict, profile: Profile, role: str, root: Path, cwd: st
     rule (#53) on its text: a push or a merge is asked (refused in solo mode),
     anything else is left alone. A session that doesn't write code (#340) is
     refused any PowerShell whose text names a code path, even to read it, and
-    asked one naming a `gh … api` ref write's route (#423)."""
+    asked one naming `gh`, whose `gh api` calls may move a ref (#423)."""
     # The guard can't read PowerShell, so it can't tell the branch stays as it is: no prototype exception (#393).
     hit = _powershell_code(inp, replace(code, no_prototype="PowerShell"), root, cwd) if code is not None else None
     if hit:
@@ -6163,21 +6163,21 @@ def check_powershell(inp: dict, profile: Profile, role: str, root: Path, cwd: st
     ] if what else []
     if ref:
         asks.append(
-            "the guard can't read PowerShell, so it can't tell what this `gh api` call puts on a branch; "
+            "the guard can't read PowerShell, so it can't tell what this `gh` command puts on a branch; "
             f"{code.writes_none}: allow it only if it puts no `prototype/*` branch's code on a branch that isn't one, "
             "or run it through Bash, which the guard can check"
         )
     return Decision("ask", "\n".join(asks))
 
 
-# A `gh … api` call naming a ref write's route, as PowerShell's text gives it (any case, a backtick continuation joined).
-_PS_REF_WRITE = re.compile(r"\bgh(?:\.exe)?\b.*?\bapi\b.*?(?:\bgit/refs\b|\bmerges\b|\bbranches/\S+/rename\b)", re.I | re.S)
+# `gh` as a word, in any case (`gh.exe` too, not `gh-pages`): PowerShell may build any `gh api` call from its text.
+_PS_GH = re.compile(r"(?<![\w-])gh(?![\w-])", re.I)
 
 
 def _powershell_ref_write(text: str) -> bool:
-    """Whether a statement of PowerShell's text names a `gh … api` ref write's route (`git/refs`, `merges`, `branches/…/rename`)."""
-    joined = text.replace("\r\n", "\n").replace("`\n", " ")
-    return any(_PS_REF_WRITE.search(part) for part in re.split(r"[;&|\n]", joined))
+    """Whether PowerShell's text names `gh`, whose `gh api` calls may move a
+    ref: the guard can't read which route PowerShell builds, so it reads none."""
+    return bool(_PS_GH.search(text))
 
 
 # ---------- who writes code (#340) ----------
