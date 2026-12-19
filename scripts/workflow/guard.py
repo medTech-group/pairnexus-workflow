@@ -9985,11 +9985,11 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
         if found:
             sha, hit, full = found
             if code.planning() and not proto_why:  # the code of a prototype branch, which doesn't count as on the remote
-                holder, _ = _memo_read(d, pglob, "for-each-ref", "--count=1", "--sort=-refname", "--format=%(refname)", f"--contains={full}", *_PROTOTYPE_REFS, sep="\n")
-                if holder and holder[0].startswith("refs/remotes/"):
-                    proto_why = f"commit {sha} is on `{holder[0][13:]}`, a `prototype/*` branch's tracking ref, which doesn't count as on the remote"
+                holder = _prototype_holder(d, pglob, full)
+                if holder and holder.startswith("refs/remotes/"):
+                    proto_why = f"commit {sha} is on {_holder(holder)}, and a `prototype/*` branch's tracking ref doesn't count as on the remote"
                 elif holder:
-                    proto_why = f"commit {sha} is on `{holder[0][11:]}`, a `prototype/*` branch, and isn't on the remote yet"
+                    proto_why = f"commit {sha} is on {_holder(holder)}, a `prototype/*` branch, and isn't on the remote yet"
             proto = f"a planning session's prototype code goes to `prototype/*` branches only, pushed from one, and {proto_why}; " if proto_why else ""
             instead = proto + code.instead
             if a_merge:
@@ -10228,6 +10228,14 @@ def _holder(ref: str) -> str:
     return f"`{rest[at + 1:]}` (its tracking ref `{rest}`)" if at >= 0 else f"`{rest}`"
 
 
+def _prototype_holder(d: str, glob: list[str], commit: str) -> str | None:
+    """The `prototype/*` ref (`_PROTOTYPE_REFS`) holding `commit` in the
+    clone `d`, else None: of several, the last by name, so a tracking ref
+    before its local branch. The push rule and this rule name it (`_holder`)."""
+    got, _ = _memo_read(d, glob, "for-each-ref", "--count=1", "--sort=-refname", "--format=%(refname)", f"--contains={commit}", *_PROTOTYPE_REFS, sep="\n")
+    return got[0] if got else None
+
+
 def _placed(text: str | None, d: str, code: _Code) -> tuple[str, str]:
     """Where a commit a ref write names is, read in the clone `d`: ("", "")
     when it is on the remote already, ("prototype", what says so) when it
@@ -10269,14 +10277,14 @@ def _placed(text: str | None, d: str, code: _Code) -> tuple[str, str]:
 
 def _sharing(d: str, full: str, new: list[str], outside: set[str]) -> str:
     """What a commit (`full`) that shares commits with `prototype/*` refs
-    holds, as a refusal says it: "is on" the first ref holding it, else
+    holds, as a refusal says it: "is on" the ref holding it (`_prototype_holder`), else
     "carries the code of" the first ref holding the newest commit they share
     (one whose tip it holds first). `new` is its commits not on the remote,
     newest first; `outside`, those on no `prototype/*` ref. A ref is named
     only when git says it holds the commit."""
-    on, _ = _memo_read(d, [], "for-each-ref", "--format=%(refname)", "--contains", full, *_PROTOTYPE_REFS, sep="\n")
+    on = _prototype_holder(d, [], full)
     if on:
-        return "is on " + _holder(on[0])
+        return "is on " + _holder(on)
     shared = next((c for c in new if c not in outside), None)
     got, _ = _memo_read(d, [], "for-each-ref", "--format=%(objectname) %(refname)", "--contains", shared, *_PROTOTYPE_REFS, sep="\n") if shared else (None, "")
     holders = [line.split(" ", 1) for line in got or [] if " " in line]

@@ -591,6 +591,28 @@ def test_an_mcp_calls_repository_is_read_through_the_shared_helper():
     assert "\n- `_mcp_repo`: in `guard.py`" in PAGE.read_text()
 
 
+def test_the_prototype_ref_holding_a_commit_is_found_and_named_through_the_shared_helper(tmp_path, monkeypatch, capsys):
+    """`_prototype_holder` finds and names the `prototype/*` ref holding a
+    commit, for the push rule and this rule alike: of several, both name the
+    same one, in the same words."""
+    import inspect
+
+    from workflow import guard
+
+    root, proto, main = _prepared(tmp_path)
+    git(root, "branch", "prototype/a", "prototype/x")
+    git(root, "merge", "-q", "--ff-only", "prototype/x")  # `feature` now holds the prototype's commit
+    named = f"commit {proto[:7]} is on `prototype/x` (its tracking ref `origin/prototype/x`)"
+    d, why = _decide(monkeypatch, capsys, root, bash(_fill(CARRIES[0], proto, main)), None)
+    assert d == "deny" and named in why, why
+    d, why = _decide(monkeypatch, capsys, root, bash("git push origin feature"), None)
+    assert d == "deny" and named in why, why
+    for f in (guard._sharing, guard._judge_pushes):
+        src = inspect.getsource(f)
+        assert '"--sort=-refname"' not in src and "_prototype_holder(" in src, f.__name__
+    assert "\n- `_prototype_holder`: in `guard.py`" in PAGE.read_text()
+
+
 def test_the_tests_build_a_bash_event_with_the_shared_builder():
     """`bash` from `test_guard_code_writers`, not a copy of it."""
     from pathlib import Path

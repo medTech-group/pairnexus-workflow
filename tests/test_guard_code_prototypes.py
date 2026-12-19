@@ -243,7 +243,7 @@ def test_a_push_after_merging_a_pushed_prototype_branch_is_refused(tmp_path, mon
     for command in ("git push origin feature", "git push origin HEAD", "git push -u origin feature"):
         d, why = hook(monkeypatch, capsys, root, command)
         assert d == "deny" and f"commit {sha}" in why and "src/app.py" in why, (command, why)
-    assert "is on `origin/prototype/x`, a `prototype/*` branch's tracking ref, which doesn't count as on the remote" in why, why
+    assert "is on `prototype/x` (its tracking ref `origin/prototype/x`), and a `prototype/*` branch's tracking ref doesn't count as on the remote" in why, why
 
 
 def test_a_prototype_branch_fetched_under_another_name_isnt_on_the_remote(tmp_path, monkeypatch, capsys):
@@ -763,7 +763,7 @@ def test_the_refusal_names_where_the_prototype_code_is(tmp_path, monkeypatch, ca
     assert d == "deny" and f"commit {sha} is on `prototype/x`, a `prototype/*` branch, and isn't on the remote yet" in why, why
     git(root, "push", "-q", "origin", "prototype/x")  # pushed, and kept here
     d, why = hook(monkeypatch, capsys, root, "git push origin feature")
-    assert d == "deny" and f"commit {sha} is on `origin/prototype/x`, a `prototype/*` branch's tracking ref" in why, why
+    assert d == "deny" and f"commit {sha} is on `prototype/x` (its tracking ref `origin/prototype/x`)" in why, why
     git(root, "config", "submodule.recurse", "true")  # on `feature`: the branch is the reason given first
     d, why = hook(monkeypatch, capsys, root, "git push origin feature:refs/heads/prototype/z")
     assert d == "deny" and "it isn't run on a `prototype/*` branch" in why and "submodules" not in why, why
