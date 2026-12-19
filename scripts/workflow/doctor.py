@@ -375,14 +375,26 @@ def _hash_file(path: Path) -> str | None:
         return None
 
 
+# Where a path starts in free text: the text's start, or after whitespace, a
+# quote or a bracket (#1062).
+_PATH_START = r"(?<![^\s'\"`(\[{<])"
+
+
 def _relative(i: Inputs, text: str) -> str:
-    """A message with the checkout's own path left out. The checkout's path
-    with no separator after it is `.` only where no name goes on after it,
-    so a folder beside it whose name goes on from the checkout's with a
-    letter, digit or `_` (`proj2` beside `proj`) keeps its path (#1060). One
-    going on otherwise (`proj-old`, `proj x`, `proj.`) is still cut: #1062's."""
-    root = str(i.root)
-    return re.sub(re.escape(root) + r"(?![\w…])", ".", text.replace(root + os.sep, ""))
+    """A message with the checkout's own path left out: a file in it named
+    relative to it, the checkout itself as `.`. The checkout's path, as given
+    when absolute and through any symlink (`_given_and_real`), is matched in
+    free text only at a path's start (`_PATH_START`) and at its end: a
+    separator and a name, else a separator, the text's end, or whitespace or
+    punctuation followed by the end or a space. So a folder beside it whose
+    name starts with the checkout's (`proj2`, `proj-old`, `proj x`, `proj.`
+    beside `proj`) and a longer path holding the checkout's
+    (`/mnt/w/proj/c.json`) keep their paths whole (#1060, #1062)."""
+    sep = re.escape(os.sep)
+    for r in sorted((r for r in _given_and_real(str(i.root)) if os.path.isabs(r)), key=len, reverse=True):
+        found = re.compile(_PATH_START + re.escape(r) + rf"(?:({sep})(?=\S)|(?={sep}|\Z|[^\w{sep}…](?:\s|\Z)))")
+        text = found.sub(lambda m: "" if m.group(1) else ".", text)
+    return text
 
 
 def _given_and_real(path: str) -> tuple[str, ...]:
@@ -1366,13 +1378,14 @@ def _again(give: str = GIVE_FILES) -> Words:
 def _scrubbed(i: Inputs, text: str) -> str:
     """Text from `gh`, on one line, its credentials masked (`masks.mask`,
     before the cut, so a token cut in half is still masked), with the home
-    directory as `~`."""
-    text = masks.mask(text)
+    directory as `~` once a path in the checkout is named relative to it
+    (`_relative`, first, so it is never `~/proj/…`: #1062)."""
+    text = _relative(i, masks.mask(text))
     home = (i.environ.get("HOME") or "").rstrip(os.sep)
     for h in dict.fromkeys((home, os.path.realpath(home) if home else "")):
         if h and h != os.sep:
             text = re.sub(re.escape(h) + r"(?![\w-]|\.\w)", "~", text)  # unless a name goes on
-    return _shown(_relative(i, text), 120)
+    return _shown(text, 120)
 
 
 def _gh(i: Inputs, path: str, deadline: float, flag: str, paginate: bool = False, give: str = GIVE_FILES) -> _Answer:

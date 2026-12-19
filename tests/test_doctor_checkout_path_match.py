@@ -1,0 +1,199 @@
+"""#1062: doctor never cuts the checkout's path out of a path beside it or
+around it. A `--checks` or `--rulesets` file in a folder beside the checkout
+whose name starts with the checkout's (`proj2`, `proj-old`, `proj+x`,
+`proj x`, `proj.`) is named whole; a path that holds the checkout's path
+inside it (`<D>/mirror<D>/proj/c.json`), given or in `gh`'s error text, is
+named whole; a file inside the checkout is still named relative to it, the
+checkout itself as `.`. In free text the checkout's path is matched only at a
+path's start and end. Through `workflow doctor --json`, as doctor's existing
+tests do; a case that needs a checkout path shorter than pytest's `tmp_path`
+gives is tested on the helpers doctor calls."""
+
+from pathlib import Path
+
+import pytest
+
+from changelog_notes import entry
+from test_doctor import RULESET, _bin, _each_at_once, _lines, _report, gh_routes
+from test_doctor_checkout_paths import _checks, _layout, _rulesets, _shown_both
+from test_doctor_github import _files
+
+SIBLINGS = ("proj2", "proj-old", "proj+x", "proj x", "proj.", "proj (1)", "proj~", "proj..x")
+DEVELOPER = {"WORKFLOW_EXPERIENCE": "developer"}
+
+
+# A folder beside the checkout whose name starts with the checkout's
+
+
+@pytest.mark.parametrize("name", SIBLINGS)
+def test_a_file_in_a_sibling_folder_is_named_whole_with_home_beside_or_above(tmp_path, name):
+    shown = _shown_both(tmp_path, lambda root: root.parent / name / "c.json")
+    for flag in ("--checks", "--rulesets"):
+        assert shown[(flag, "above")] == f"~/{name}/c.json", shown
+        beside = shown[(flag, "beside")]
+        assert beside.startswith(str(tmp_path)) and beside.endswith(f"/alex/{name}/c.json"), shown
+
+
+@pytest.mark.parametrize("name", ("proj-old", "proj x", "proj."))
+def test_a_sibling_folder_given_itself_is_named_whole(tmp_path, name):
+    # A folder, so it can't be read: `(<D>/proj x)` is never `(. x)`.
+    root, home = _layout(tmp_path, "self", False)
+    (root.parent / name).mkdir()
+    r = _report(tmp_path / "self", root, "--rulesets", str(root.parent / name), home=home)
+    msgs = [ln["message"] for ln in r["lines"] if "the --rulesets file (" in ln["message"]]
+    assert msgs and all(f"the --rulesets file ({root.parent / name})" in m for m in msgs), msgs
+
+
+# A path that holds the checkout's path inside it
+
+
+def test_a_given_path_around_the_checkouts_is_named_whole_with_home_above(tmp_path):
+    # `<D>/mirror<D>/proj/c.json`, HOME `<D>`: named `~/mirror<D>/proj/c.json`,
+    # never `~/mirrorc.json`. Short enough with HOME as `~` to be shown uncut.
+    root, home = _layout(tmp_path, "m", True)
+    given = Path(f"{root.parent}/mirror{root}") / "c.json"
+    r = _report(tmp_path / "m", root, "--rulesets", str(given), home=home)
+    assert _rulesets(r) == f"~/mirror{root}/c.json", _rulesets(r)
+
+
+def _helpers(tmp_path, root, home):
+    from test_doctor_architecture import _env, _inputs
+
+    return _inputs(root, environ={**_env(), "HOME": str(home)})
+
+
+def test_a_given_path_around_or_beside_a_short_checkout_is_named_whole(tmp_path):
+    # pytest's tmp_path makes a mirror path too long to show uncut through
+    # `doctor --json`, so with a short checkout path the helpers are called as
+    # doctor calls them: the file named (`_given_shown`), then the line it is
+    # in (`_relative`, as `_waits` does).
+    from workflow import doctor
+
+    i = _helpers(tmp_path, Path("/w/proj"), tmp_path / "home")
+    for given in ("/w/mirror/w/proj/c.json", "/w/proj-old/c.json", "/w/proj x/c.json", "/w/proj./c.json", "/w/proj+x/c.json"):
+        shown = doctor._given_shown(i, given)
+        assert shown == given, (given, shown)
+        line = f"the --checks file ({shown}): it isn't there"
+        assert doctor._relative(i, line) == line, line
+    assert doctor._given_shown(i, "/w/proj/c.json") == "c.json"
+    assert doctor._given_shown(i, "/w/proj") == "."
+
+
+# Free text: the checkout's path only at a path's start and end
+
+
+@pytest.mark.parametrize("text", [
+    "open /mnt/w/proj/hosts.yml: denied",   # a path around the checkout's
+    "open /w/mirror/w/proj/c.json: denied",
+    "open /w/proj-old/c.json: denied",       # a path beside it
+    "open /w/proj+x/c.json: denied",
+    "open /w/proj x/c.json: denied",
+    "open /w/proj (1)/c.json: denied",
+    "open /w/proj./c.json: denied",
+    "open /w/proj..x/c.json: denied",
+    "open /w/proj~/c.json: denied",
+    "open /w/proj2/c.json: denied",
+    "open /w/projé/c.json: denied",
+    "/w/proj…ddd…/checks.json",               # a cut path
+    "x/w/proj/c.json",                        # not at a path's start
+])
+def test_free_text_keeps_a_path_beside_or_around_the_checkouts_whole(tmp_path, text):
+    from workflow import doctor
+
+    i = _helpers(tmp_path, Path("/w/proj"), tmp_path / "home")
+    assert doctor._relative(i, text) == text
+
+
+@pytest.mark.parametrize("text, shown", [
+    ("/w/proj", "."),
+    ("/w/proj/c.json", "c.json"),
+    ("open /w/proj/input/c.json: denied", "open input/c.json: denied"),
+    ("in /w/proj: denied", "in .: denied"),
+    ("in /w/proj, then", "in ., then"),
+    ("could not read /w/proj.", "could not read .."),
+    ("in /w/proj", "in ."),
+    ("'/w/proj/c.json' is missing", "'c.json' is missing"),
+    ('"/w/proj" is missing', '"." is missing'),
+    ("(/w/proj/c.json)", "(c.json)"),
+    ("[/w/proj/a] and `/w/proj/b`", "[a] and `b`"),
+    ("/w/proj/a and /w/proj/b", "a and b"),
+    ("/w/proj/a and /w/proj-old/b", "a and /w/proj-old/b"),
+])
+def test_free_text_still_names_the_checkout_and_its_files_relative_to_it(tmp_path, text, shown):
+    from workflow import doctor
+
+    i = _helpers(tmp_path, Path("/w/proj"), tmp_path / "home")
+    assert doctor._relative(i, text) == shown
+
+
+def test_a_relative_checkout_path_never_cuts_dot_slash_out_of_text(tmp_path, monkeypatch):
+    # CLAUDE_PROJECT_DIR=.: the checkout is `.`, so its path as given is never
+    # matched in text (`../x`, `proj./x`), only its real path.
+    from workflow import doctor
+
+    root = tmp_path / "w" / "proj"
+    root.mkdir(parents=True)
+    monkeypatch.chdir(root)
+    i = _helpers(tmp_path, Path("."), tmp_path / "home")
+    for text in ("open ../proj-old/c.json: denied", f"open {root.parent}/proj./c.json: denied", "./x and ../y"):
+        assert doctor._relative(i, text) == text
+    assert doctor._relative(i, f"open {root}/c.json: denied") == "open c.json: denied"
+
+
+def test_a_sibling_file_with_claude_project_dir_dot_is_named_whole(tmp_path):
+    root, home = _layout(tmp_path, "dot", False)
+    sibling = root.parent / "proj." / "c.json"
+    r = _report(tmp_path / "dot", root, "--rulesets", str(sibling), home=home, env={"CLAUDE_PROJECT_DIR": "."})
+    assert _rulesets(r) == str(sibling), _rulesets(r)
+
+
+# `gh`'s error text
+
+
+def _gh_said(tmp_path, k, stderr_of, home_above=False):
+    """The developer message of the ruleset line when `gh api` for the
+    rulesets fails with `stderr_of(root)`."""
+    import fake_gh
+
+    root, home = _layout(tmp_path, k, home_above)
+    routes = gh_routes()
+    routes["repos/acme/demo/rulesets"] = fake_gh.reply(exit=1, stderr=stderr_of(root))
+    work = tmp_path / k / "work"
+    work.mkdir()
+    r = _report(work, root, path=_bin(work, gh=routes), home=home, env=DEVELOPER)
+    return root, _lines(r)["github.ruleset"]["message"]
+
+
+def test_gh_error_text_naming_a_path_around_the_checkouts_keeps_it_whole(tmp_path):
+    root, said = _gh_said(tmp_path, "around", lambda root: f"gh: open /mnt{root}/h.yml: denied")
+    assert f"open /mnt{root}/h.yml: denied" in said, said
+
+
+def test_gh_error_text_naming_a_sibling_path_keeps_it_whole(tmp_path):
+    root, said = _gh_said(tmp_path, "sib", lambda root: f"gh: open {root.parent}/proj-old/h.yml: denied")
+    assert f"open {root.parent}/proj-old/h.yml: denied" in said, said
+
+
+def test_gh_error_text_naming_a_file_in_the_checkout_names_it_relative_to_it(tmp_path):
+    _, said = _gh_said(tmp_path, "in", lambda root: f"gh: open {root}/h.yml: denied")
+    assert "open h.yml: denied" in said, said
+
+
+def test_gh_error_text_naming_a_file_in_the_checkout_under_home_names_it_relative_to_it(tmp_path):
+    # As a given file is (#1060): never `~/proj/h.yml`.
+    root, said = _gh_said(tmp_path, "home", lambda root: f"gh: open {root}/h.yml: denied", home_above=True)
+    assert "open h.yml: denied" in said and "~" not in said, said
+
+
+def test_gh_error_text_naming_another_file_under_home_still_shows_home_as_a_tilde(tmp_path):
+    root, said = _gh_said(tmp_path, "tilde", lambda root: f"gh: open {root.parent}/proj-old/h.yml: denied", home_above=True)
+    assert "open ~/proj-old/h.yml: denied" in said and str(root.parent) not in said, said
+
+
+# Docs
+
+
+def test_the_changelog_has_a_note_under_unreleased():
+    note = entry("#1062")
+    for word in ("proj-old", "`proj x`", "`proj.`", "mirror", "`gh`", "`.`", "CLAUDE_PROJECT_DIR=."):
+        assert word in note, (word, note)
