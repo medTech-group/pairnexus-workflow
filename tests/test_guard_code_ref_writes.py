@@ -570,6 +570,18 @@ def test_a_call_the_guard_cant_place_is_refused_in_the_conductor(tmp_path, monke
         assert d == "deny" and "the conductor writes no code" in why, (inp, why)
 
 
+def test_the_ref_write_rules_own_time_limit(tmp_path, monkeypatch, capsys):
+    from workflow import guard as guard_mod
+
+    root, proto, main = _prepared(tmp_path)
+    monkeypatch.setattr(guard_mod, "_PUSH_RULE_SECONDS", -1)
+    command = _fill(CARRIES[0], proto, main)
+    d, why = _decide(monkeypatch, capsys, root, bash(command), None)
+    assert d == "ask" and "GitHub calls" in why and "too many to read in time" in why, why
+    d, why = _decide(monkeypatch, capsys, root, bash(command), "conductor")
+    assert d == "deny" and "GitHub calls" in why and "too many to read in time" in why, why
+
+
 def test_an_unplaced_commit_says_to_fetch_it(tmp_path, monkeypatch, capsys):
     root, proto, main = _prepared(tmp_path)
     d, why = _decide(monkeypatch, capsys, root, bash(_fill(UNSURE[0], proto, main)), "conductor")
