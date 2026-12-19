@@ -231,6 +231,15 @@ def test_the_changelog_notes_it_and_version_is_not_bumped():
     assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
 
 
+def test_the_changelogs_closed_pipe_example_is_one_that_exits_141():
+    """Doctor's short report fits in the pipe's buffer, so `workflow doctor | head -1` exits 0: exit 141 is
+    for a reader that closes before the output is all written, as `workflow ready`'s long list into `head -1`."""
+    note = entry("#328, with #838")
+    assert "`workflow doctor | head -1`" not in note
+    assert "a reader that closes before the output is all written" in note
+    assert "`workflow ready … | head -1`" in note
+
+
 def test_the_architecture_page_leaves_escaping_to_print_text():
     """`_Stdout` doesn't escape (#1067's): the `_print_text` line keeps its rule, and the `_Stdout` line claims none."""
     lines = (KIT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8").splitlines()
