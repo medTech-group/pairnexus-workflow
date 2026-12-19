@@ -21,7 +21,7 @@ Then follow **this release's** copy of this skill, `$KIT/skills/update-workflow/
 1. **Where it stands.** In the project, run `python3 .claude/workflow/bin/workflow.py vendor verify`. It reports:
    - the kit's version;
    - files missing or changed since they were vendored;
-   - whether the hooks are in place;
+   - whether the hooks are in place, and whether the guard's entry differs from the kit's;
    - whether the plugin is also enabled.
 2. **The new release.** Read `$KIT/CHANGELOG.md` from the current version up. Note anything that needs a profile change, and any "For projects updating" step (a change to the project's `CLAUDE.md`, say).
 3. **Matt Pocock's skills.** Check them out at the SHA the new release pins, in `$KIT/.claude-plugin/marketplace.json`.

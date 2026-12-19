@@ -1,6 +1,7 @@
 Covers: tests/changelog_notes.py
 Covers: tests/listings.py
 Covers: tests/kit_text.py
+Covers: tests/profile_patches.py
 
 # tests
 
@@ -12,6 +13,7 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `entry`: in `changelog_notes.py`, one ticket's note in those notes: from the heading ending `(#<ticket>).` down to the next note's heading. Status's and doctor's Ctrl-C tests read their notes with it (#717).
 - `released`: in `changelog_notes.py`, the latest released version: the heading after `## Unreleased`, without a leading `v`, for a test that checks `VERSION` wasn't bumped (#736).
 - `released_log`: in `changelog_notes.py`, the changelog as a release leaves it: a version's heading straight under `## Unreleased`, every note under it and `## Unreleased` empty, so a test checks a ticket's note is still found after a release (#1030).
+- `past_the_profile`: in `profile_patches.py`, patches `issues.CC` and `profile.REPO` so `profile.parse` takes any `project.repo` with exactly one `/`, as before #327: a control character, a backtick, U+202E, an empty owner or name. Its one-`/` check still refuses `acme`, `acme/de/mo` and `""`. A test that checks what a later step does with an awkward repo uses it rather than patching either itself (#1045).
 - `jq_prints`: in `listings.py`, the lines a skill's `gh api … --jq '…'` listing prints for one page of sample issues, by running its filter with `jq`: the fix tickets' listing and the "Known defects" issue's (#927).
 - `_read`: in `kit_text.py`, a kit file's text, by its path from the kit's root (`conftest.py`'s `KIT`), for the tests that check what the kit's skills and docs say (#913).
 - `_flatten`: in `kit_text.py`, the text with every run of whitespace made one space, so a test reads a rule across its line breaks (#913).
