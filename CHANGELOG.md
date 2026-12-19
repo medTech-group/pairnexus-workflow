@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Doctor says when it couldn't read the checks that ran, rather than calling the required checks fine** (#329). When doctor's own `gh` read of the checks that ran on the base branch failed, or came back short of GitHub's `total_count`, or a `--checks` file couldn't be read, doctor treated it as "no checks ran" and called `github.required_checks` fine. It now says the checks that ran couldn't be read, with the reason, and is "can't check" with the usual fix (give `--checks`, or run it again); on a gap or a note, the line says the same and stays as it was. A read that succeeds with no checks reports as before. The line on checks that run but aren't required now says which, and that they are in neither GitHub's required checks nor the kit's profile, in place of "neither lists every check that runs on `<base>`". A long path in a "can't read" message is now shortened in the middle, so its file name still shows, and so is a long JSON error's text.
+
+- **For projects updating:** nothing to do. `workflow doctor` without `gh` and without `--checks` now shows `github.required_checks` as "can't check" where it said fine; ask Claude to check the set-up, which gives doctor the checks as a file. `VERSION` is unchanged. Tests: `tests/test_doctor_unread_checks.py`.
+
 **The architecture page's line on getting a `project.repo` past the profile is fixed in #1045** (#1042). Found in Correctness pass 2 of #327's pull request #1038: `docs/architecture/scripts--workflow.md`'s `has_control` line says a test that needs a control character past the profile patches `issues.CC`, which since #327 no longer gets such a repo past `profile.REPO`. The page's fix was split out to #1045; this change leaves the page as it is.
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_profile_repo_patch_doc.py`.

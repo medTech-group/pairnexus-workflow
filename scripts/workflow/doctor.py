@@ -269,10 +269,27 @@ def _printable(text: str) -> str:
     return issues_mod.escape_unprintable(text)
 
 
+def _one_line(value: str) -> str:
+    """A value someone gave, safe on one line in a code span, whole."""
+    return _printable(" ".join(value.replace("`", "'").split()))
+
+
 def _shown(value: str, most: int = 40) -> str:
     """A value someone gave, safe on one line in a code span."""
-    v = _printable(" ".join(value.replace("`", "'").split()))
+    v = _one_line(value)
     return v if len(v) <= most else v[:most] + "…"
+
+
+def _shown_middle(value: str, most: int = 120) -> str:
+    """A path or an error's text as `_shown` gives it, cut in the middle
+    rather than at its end when it is too long, so a path's file name (and
+    the end of an error's text) still shows (#329): a third of `most` from
+    its start, the rest from its end."""
+    v = _one_line(value)
+    if len(v) <= most:
+        return v
+    head = most // 3
+    return v[:head] + "…" + v[len(v) - (most - head):]
 
 
 def _at(root: Path, rel: str | Path) -> Path:
@@ -310,7 +327,7 @@ def _parse_json(text: str, loads=json.loads):
     except RecursionError:
         return None, "it is nested too deeply to read"
     except ValueError as e:
-        return None, f"it can't be read ({type(e).__name__}: {_shown(str(e), 60)})"
+        return None, f"it can't be read ({type(e).__name__}: {_shown_middle(str(e), 60)})"
 
 
 def _read_value(root: Path, rel: str | Path, loads=json.loads):
@@ -1421,21 +1438,26 @@ def _by_page(i: Inputs, path: str, deadline: float, flag: str, give: str) -> _An
         ))
 
 
+def _given_fix(flag: str) -> Words:
+    """The fix of a GitHub file given on the command line that can't be read."""
+    return Words(
+        f"Ask Claude to fetch it from GitHub again (as `workflow protection` takes it), or leave out {flag} to read GitHub with `gh`.",
+        f"Give {flag} as `workflow protection` takes it, or leave it out to use `gh api`.",
+    )
+
+
 def _given(i: Inputs, given: Path | str, flag: str, fix: Words | None = None, what: str = "GitHub's answer") -> _Answer:
     """A file given on the command line (`-`: standard input), read as doctor
     reads files: `what` it should hold, and the `fix` when it can't be read
     (by default, the GitHub files')."""
-    fix = fix or Words(
-        f"Ask Claude to fetch it from GitHub again (as `workflow protection` takes it), or leave out {flag} to read GitHub with `gh`.",
-        f"Give {flag} as `workflow protection` takes it, or leave it out to use `gh api`.",
-    )
+    fix = fix or _given_fix(flag)
     if given == "":
         return _Answer(why=Words(f"the {flag} file was given no path", f"{flag} was given no path"), fix=fix)
     elif given == "-":
         shown = "standard input"
         value, err = _stdin(what)
     else:
-        shown = _shown(_home(i, Path(given)), 120)
+        shown = _shown_middle(_home(i, Path(given)), 120)
         value, err = _read_value(i.root, given, protection_mod.loads)
         if err is None and value is None:
             err = f"it holds null, not {what}" if _file(i.root, given)[0].exists() else "it isn't there"
@@ -1898,25 +1920,35 @@ def _read_checks(i: Inputs) -> _Answer:
     return runs if runs.why else _Answer((runs.value, status.value))
 
 
-def _checks_ran(i: Inputs, rep: protection_mod.Report) -> list[dict] | None:
+def _ran(i: Inputs, rep: protection_mod.Report) -> _Answer:
     """The checks that ran on the base branch's latest commit that the
     ruleset doesn't require (#66's "checks that ran", so never the try-it
-    link's), each with its result; None when they can't be read."""
+    link's), each with its result; or why they couldn't be read and how to
+    read them (#329): a read that failed or came back short is unread, never
+    none."""
     if i._checks is None:
         if i.checks_file is not None:
             given = _given(i, i.checks_file, "--checks", what="check runs")
             try:
                 i._checks = given if given.why else _Answer(_split_checks(given.value))
             except protection_mod.ProtectionError as e:
-                i._checks = _Answer(why=Words(f"the --checks file: {e}", f"--checks: {e}"))
+                i._checks = _Answer(why=Words(f"the --checks file: {e}", f"--checks: {e}"), fix=_given_fix("--checks"))
         else:
             i._checks = _read_checks(i)
     if i._checks.why:
-        return None
+        return i._checks
     try:
-        return protection_mod.checks_ran(*i._checks.value, rep.required_checks)
-    except protection_mod.ProtectionError:
-        return None
+        return _Answer(protection_mod.checks_ran(*i._checks.value, rep.required_checks))
+    except protection_mod.ProtectionError as e:
+        if i.checks_file is not None:
+            return _Answer(why=Words(f"the --checks file: {e}", f"--checks: {e}"), fix=_given_fix("--checks"))
+        return _Answer(why=Words(f"GitHub's answer: {e}", f"`gh api .../check-runs`: {e}"), fix=_again(GIVE_CHECKS))
+
+
+def _checks_ran(i: Inputs, rep: protection_mod.Report) -> list[dict] | None:
+    """`_ran`'s checks, or None when they can't be read."""
+    ran = _ran(i, rep)
+    return None if ran.why else ran.value
 
 
 def _open_prs(i: Inputs) -> _Answer:
@@ -1977,14 +2009,24 @@ def _most(shown) -> str:
     return ", ".join(shown[:MOST_NAMES]) + (f" and {more} more" if more > 0 else "")
 
 
-def _offerable(i: Inputs, rep: protection_mod.Report) -> list[dict]:
+def _offerable(i: Inputs, rep: protection_mod.Report) -> _Answer:
     """The checks to offer to require: those that ran on the base branch and
-    the ruleset doesn't require. Never in solo mode (the pull request that
-    leaves it comes first), nor while the base branch isn't protected (`protect_main`
-    or `restore_protection` come first), nor when they can't be read."""
+    the ruleset doesn't require, or why they couldn't be read (`_ran`).
+    None to offer in solo mode (the pull request that leaves it comes first),
+    nor while the base branch isn't protected (`protect_main` or
+    `restore_protection` come first), and then they aren't read."""
     if i.profile.ruleset is False or not rep.protected:
-        return []
-    return _checks_ran(i, rep) or []
+        return _Answer([])
+    return _ran(i, rep)
+
+
+def _unread_ran(i: Inputs, line: Line, unread: _Answer, base: str) -> Line:
+    """The line, saying the checks that ran on the base branch couldn't be
+    read, and why, so none is offered (#329)."""
+    return Line(line.group, line.id, line.status, Words(
+        line.message.new + f" The checks that ran on `{base}` couldn't be read, so none can be offered to require: {_relative(i, unread.why.new)}.",
+        line.message.developer + f" Checks that ran on `{base}` unread: {_relative(i, unread.why.developer)}.",
+    ), line.fix, offer=line.offer)
 
 
 def _with_offer(line: Line, ran: list[dict], base: str) -> Line:
@@ -2073,9 +2115,11 @@ def check_required_checks(i: Inputs) -> list[Line]:
                 "Add the checks GitHub requires to the kit's profile " + ("once you've left solo mode" if i.profile.ruleset is False else "first") + " (see the line on the profile's checks).",
                 "Add the ruleset's required checks to ci.required_checks " + ("after leaving solo mode" if i.profile.ruleset is False else "first") + " (github.profile_checks).",
             ))
-        ran = _offerable(i, rep)
-        if ran:
-            line = _with_offer(Line(g, id_, "note", line.message, _offer_fix(base, _queued_checks(rep))), ran, base)
+        offered = _offerable(i, rep)
+        if offered.why:
+            line = _unread_ran(i, line, offered, base)
+        elif offered.value:
+            line = _with_offer(Line(g, id_, "note", line.message, _offer_fix(base, _queued_checks(rep))), offered.value, base)
         return [line] + _profile_checks(i, rep)
     rep, wait = _report(i, id_, Words("whether GitHub requires the checks the kit's profile lists", "ci.required_checks against the ruleset"))
     if wait:
@@ -2089,7 +2133,8 @@ def check_required_checks(i: Inputs) -> list[Line]:
             f"They're required when you ask Claude to \"{OFFERS['protect_main']}\".",
             f"\"{OFFERS['protect_main']}\" adds them to the ruleset it creates.",
         ))] + _profile_checks(i, rep)
-    ran = _offerable(i, rep)
+    offered = _offerable(i, rep)
+    ran = offered.value or []
     missing = [c for c in listed if c not in rep.required_checks]
     if missing and i.profile.ruleset is False:
         # Solo mode with a ruleset on the base branch: "Require these checks"
@@ -2108,18 +2153,26 @@ def check_required_checks(i: Inputs) -> list[Line]:
             f"GitHub doesn't require {'this check' if len(missing) == 1 else 'these checks'} the kit's profile lists to pass before a pull request merges: {shown}.",
             f"ci.required_checks not required by any active ruleset on `{base}`: {shown}.",
         ), _gap_fix(base, missing, ran, _queued_checks(rep)))
+        line = _with_offer(line, ran, base) if ran else _unread_ran(i, line, offered, base) if offered.why else line
     elif ran:
         # The profile and the ruleset agree, but a check added to CI later has run.
+        one = len(ran) == 1
         line = Line(g, id_, "note", Words(
-            f"GitHub requires the checks the kit's profile lists ({names}), but neither lists every check that runs on `{base}`.",
-            f"Every ci.required_checks name is required on `{base}` ({names}); not every check that ran is.",
-        ), _offer_fix(base, _queued_checks(rep)))
+            f"GitHub requires the checks the kit's profile lists ({names}), but {'a check that runs' if one else 'checks that run'} on `{base}` {'is' if one else 'are'} in neither GitHub's required checks nor the kit's profile: {_ran_names(ran)}.",
+            f"Every ci.required_checks name is required on `{base}` ({names}); ran on `{base}` but in neither the ruleset nor ci.required_checks: {_ran_names(ran)}.",
+        ), _offer_fix(base, _queued_checks(rep)), offer="require_checks")
+    elif offered.why:
+        # Never fine on checks it couldn't see (#329).
+        line = Line(g, id_, "cant_check", Words(
+            f"GitHub requires the checks the kit's profile lists ({names}), but the checks that ran on `{base}` couldn't be read, so doctor can't tell whether others run there that aren't required: {_relative(i, offered.why.new)}.",
+            f"Every ci.required_checks name is required on `{base}` ({names}); the checks that ran there unread: {_relative(i, offered.why.developer)}.",
+        ), offered.fix)
     else:
         line = Line(g, id_, "fine", Words(
             f"GitHub requires the checks the kit's profile lists to pass before a pull request merges ({names}).",
             f"Every ci.required_checks name is required on `{base}` ({names}).",
         ))
-    return [_with_offer(line, ran, base) if ran else line] + _profile_checks(i, rep)
+    return [line] + _profile_checks(i, rep)
 
 
 def _profile_checks(i: Inputs, rep: protection_mod.Report) -> list[Line]:
