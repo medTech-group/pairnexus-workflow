@@ -5562,16 +5562,32 @@ def _solo_gh(toks: list[str], seg: Seg, profile: Profile, raw: str, read, depth:
     path = _api_path(call.path) if call.path else ""
     if seg.fed and call.method != "GET" and not (path and _plain_resource(path)):
         return SoloRefusal("xargs gives this `gh api` call its path or fields, which the kit can't see", "unknown", _SOLO_API_HINT)
+    body, queries = _api_body(call, toks, seg)
+    if path == "graphql":
+        return _solo_gql(queries, lambda: call.rest + "\n" + raw + "\n" + read(), base, seg.cwd)
+    return _solo_rest(call.method, path, base, body, profile.repo)
+
+
+def _api_body(call: _ApiCall, toks: list[str], seg: Seg, branch=None) -> tuple[_Body, list[str | None]]:
+    """What a `gh api` call sends, as far as the guard can read it, and its
+    GraphQL queries: each `-f`/`-F` field (an `@file` one's text, trimmed
+    unless it is a query) and each `--input` body, stdin's as the command
+    gives it. `branch`, when given, fills in a `-F` value's `{branch}` as gh
+    does, from the checkout (None: one it can't read)."""
     body = _Body([])
     queries: list[str | None] = []
+    typed = _raw_fields(toks)
     for f in call.fields:
         k, _, v = f.partition("=")
         if _EXPANDS.search(k):
             body.unread = True
         val: str | None = v
-        if v.startswith("@") and f in _raw_fields(toks):
+        if v.startswith("@") and f in typed:
             val = None if _STDIN_FILE.fullmatch(v[1:]) else _read_text(v[1:], seg.cwd)
             val = val.strip() if val is not None and k != "query" else val
+        elif branch is not None and f in typed and "{branch}" in v:
+            b = branch()
+            val = v.replace("{branch}", b) if b is not None else None
         body.fields.append((k, val))
         if k == "query":
             queries.append(val)
@@ -5580,9 +5596,7 @@ def _solo_gh(toks: list[str], seg: Seg, profile: Profile, raw: str, read, depth:
         body.add_text(text)
         pairs = _json_pairs(text) if text is not None else None
         queries += [v if isinstance(v, str) else None for k, v in pairs or [] if k == "query"] if text is not None and pairs is not None else [None]
-    if path == "graphql":
-        return _solo_gql(queries, lambda: call.rest + "\n" + raw + "\n" + read(), base, seg.cwd)
-    return _solo_rest(call.method, path, base, body, profile.repo)
+    return body, queries
 
 
 def _echoed(seg: Seg) -> str | None:
@@ -5867,16 +5881,21 @@ def check_bash(
         p, unsure_push = _push_code(segs, code, root, command)
         if p:
             return Decision("deny", p)
+        p, unsure_ref = _ref_writes_code(segs, code, root)  # GitHub's own ref writes (#423)
+        if p:
+            return Decision("deny", p)
         unsure = unsure or unsure_push
-        if unsure:
+        if unsure or unsure_ref:
             # The rest of the command first: its refusal stands over this ask, and its ask joins it.
             d = check_bash(command, profile, role, root, current_branch, role_from_env, cwd)
-            u = _unsure_code(unsure, role, code)
             if d.action == "deny":
                 return d
-            if d.action == "ask" and u.action == "ask":
-                return Decision("ask", f"{d.reason}\n{u.reason}", d.sensitive)
-            return u
+            us = [u for u in (unsure and _unsure_code(unsure, role, code), unsure_ref and _unsure_ref(unsure_ref, role, code)) if u]
+            refused = next((u for u in us if u.action == "deny"), None)
+            if refused:
+                return refused
+            asks = ([d] if d.action == "ask" else []) + us
+            return Decision("ask", "\n".join(a.reason for a in asks), d.sensitive)
     protected = list(profile.protected_paths) + (GIT_INTERNALS if role == "ticket" else [])
     # Solo mode: no ruleset protects the base branch, so what touches it is
     # refused, not asked, wherever it sits in the command (an ask earlier on
@@ -6041,7 +6060,7 @@ def check_write(
 # ---------- MCP (GitHub) ----------
 
 
-def check_mcp(tool: str, inp: dict, profile: Profile, role: str, root: Path) -> Decision:
+def check_mcp(tool: str, inp: dict, profile: Profile, role: str, root: Path, code: "_Code | None" = None) -> Decision:
     m = re.match(r"^mcp__(.+?)__(.+)$", tool)
     if not m:
         return ALLOW
@@ -6054,6 +6073,12 @@ def check_mcp(tool: str, inp: dict, profile: Profile, role: str, root: Path) -> 
             return Decision("ask", f"`{name}` creates a ruleset, which changes what protects the branches; allow it only if you mean to")
         if s:
             return _solo_deny(s[0], profile, root, s[1], _text_holds_sensitive("\n".join(_strings(inp)), profile))
+    if code is not None:  # a `prototype/*` branch's code onto another branch through GitHub (#423)
+        p, unsure = _mcp_ref_write(name, inp, code, root)
+        if p:
+            return Decision("deny", p)
+        if unsure:
+            return _unsure_ref(unsure, role, code)
     if role == "ticket" and (name in _TICKET_MCP_DENY or any(w in name.lower() for w in _TICKET_MCP_DENY_WORDS)):
         return Decision("deny", f"`{name}` isn't something a ticket session uses (it runs workflows, makes repositories, deletes files or touches secrets)")
     if name in GITHUB_WRITE_FILES:
@@ -6242,8 +6267,9 @@ def _code_session(
         return role, None, None
     odd = roles_mod.unrecognised()
     firm_ticket = role == "ticket" and role_from_env and odd is None
-    # A ticket session only by its branch or a mistyped role gets an attended session's MCP rules too.
-    if firm_ticket or not (tool in _CODE_TOOLS or (role == "ticket" and tool.startswith("mcp__"))):
+    # A ticket session only by its branch or a mistyped role gets an attended session's MCP rules too, and an MCP
+    # call may move a `prototype/*` branch's code through GitHub (#423).
+    if firm_ticket or not (tool in _CODE_TOOLS or tool.startswith("mcp__")):
         return role, None, None
     rule = profile_mod.code_rule(root)
     if rule.code_writers != "ticket" or rule.writes_code():
@@ -9740,13 +9766,7 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
                 continue
             unsure = held(f"{cant}: {err or err2}")
             continue
-        fetch_urls: dict[str, str] = {}  # each remote's URL as git fetches from it (`insteadOf` applied)
-        for line in listed:
-            name, _, rest = line.partition("\t")
-            if rest.endswith(" (fetch)"):
-                fetch_urls.setdefault(name, rest[: -len(" (fetch)")])
-        remotes = {line.partition("\t")[0] for line in listed}
-        remotes |= {k[len("remote.") :].rpartition(".")[0] for k in cfg if k.startswith("remote.") and k.count(".") >= 2}
+        fetch_urls, remotes = _remotes(listed, cfg)
 
         def last(key: str) -> str:
             return (cfg.get(key) or [""])[-1]
@@ -9886,8 +9906,7 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
             note = dot_git and f"{cant}: the command names `{dot_git}`, which can change what git reads"
         # On the remote already: what the tracking refs that the fetch refspecs of the remotes fetching from `project.repo`
         # fill from a branch hold, but a `prototype/*` branch's (#393), so its code reaches no other branch unjudged.
-        ours = [r for r, url in sorted(fetch_urls.items()) if _project_url(url, code.repo)]
-        known = _known_refs(ours, sorted(remotes), {r: cfg.get(f"remote.{r}.fetch") or [] for r in sorted(remotes)})
+        known = _on_remote(fetch_urls, remotes, cfg, code.repo)
         # Each commit but a merge by the files it changes, a merge of more parents, then of two, by its own changes (#391).
         memo = _PUSH_MEMO if _PUSH_MEMO is not None else {}
         driver, err = _merge_driver(d, pglob)
@@ -9980,6 +9999,28 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
             if refusal:
                 return refusal, None
     return None, unsure or note or None
+
+
+def _remotes(listed: list[str], cfg: dict[str, list[str]]) -> tuple[dict[str, str], set[str]]:
+    """(each remote's URL as git fetches from it, `insteadOf` applied; every
+    remote's name), from `git remote -v`'s lines and `_push_config`'s settings."""
+    fetch_urls: dict[str, str] = {}
+    for line in listed:
+        name, _, rest = line.partition("\t")
+        if rest.endswith(" (fetch)"):
+            fetch_urls.setdefault(name, rest[: -len(" (fetch)")])
+    remotes = {line.partition("\t")[0] for line in listed}
+    remotes |= {k[len("remote.") :].rpartition(".")[0] for k in cfg if k.startswith("remote.") and k.count(".") >= 2}
+    return fetch_urls, remotes
+
+
+def _on_remote(fetch_urls: dict[str, str], remotes: set[str], cfg: dict[str, list[str]], repo: str | None) -> list[str]:
+    """`git log`'s options naming what counts as on the remote already
+    (`_known_refs`): the tracking refs the remotes fetching from `repo` fill
+    from a branch, but a `prototype/*` branch's (#393). The push rule (#390)
+    and the rule for GitHub's ref writes (#423) read it here."""
+    ours = [r for r, url in sorted(fetch_urls.items()) if _project_url(url, repo)]
+    return _known_refs(ours, sorted(remotes), {r: cfg.get(f"remote.{r}.fetch") or [] for r in sorted(remotes)})
 
 
 def _not_commits(d: str, glob: list[str], srcs: list[str], pseudo: set[str]) -> str:
@@ -10094,6 +10135,254 @@ def _unsure_code(unsure: str, role: str, code: _Code) -> Decision:
         + (", or only a commit on a `prototype/*` branch in the project or one of Claude Code's worktrees, or a push from one "
             "whose every destination is one" if code.root and code.prototyping(code.root) else ""),
     )
+
+
+# ---------- a prototype's code through GitHub's ref writes (#423) ----------
+#
+# GitHub can move a ref without a git push: the MCP `create_branch`, and
+# `gh api`'s `POST …/git/refs`, `PATCH …/git/refs/<ref>`, `POST …/merges` and
+# `POST …/branches/<branch>/rename`. Under `code_writers = "ticket"`, in a
+# planning session and in the conductor, each one that would put a
+# `prototype/*` branch's code on a ref that isn't a `prototype/*` branch is
+# refused outright, never judged commit by commit (the owner's choice at
+# triage, as spec #412 prefers). Its source is a branch by name (a
+# `prototype/*` one, in any case, with `refs/` and `heads/` dropped, as GitHub
+# reads a name) or a commit, placed in the project's clone: one already on
+# the remote as the push rule counts it (`_on_remote`) carries none; one
+# sharing a commit with a `prototype/*` branch's local or tracking refs
+# carries that branch's code; anything else, a field it can't read, or a path
+# the shell fills in is unsure, asked in a planning session and refused in
+# the conductor (`_unsure_ref`). A destination counts as a `prototype/*`
+# branch only written in full as one, as GitHub stores it.
+
+# The fields that name a ref write's source or destination: a path the shell fills in beside one may be a ref write.
+_REF_FIELDS = ("ref", "sha", "head", "base", "new_name")
+_PROTOTYPE_HOLDERS = 50  # the most `prototype/*` refs read one by one to name the one a commit is on
+
+
+def _ref_value(v: str | None) -> str | None:
+    """A field's value as GitHub gets it, or None when the shell may change
+    it first (an expansion, a brace list, a tilde) or it can't be read."""
+    if v is None or _EXPANDS.search(v) or _brace_list(v) or v.startswith("~") or ":~" in v:
+        return None
+    return v
+
+
+def _prototype_name(name: str) -> bool:
+    """A branch's name, as GitHub reads one (spaces, `refs/` and `heads/`
+    dropped), that is a `prototype/*` branch's, in any case."""
+    n = name.strip().removeprefix("refs/").removeprefix("heads/")
+    return n.casefold().startswith("prototype/") and len(n) > len("prototype/")
+
+
+def _to_prototype(ref: str | None) -> bool:
+    """A destination that is a `prototype/*` branch: `refs/heads/prototype/<name>`, written in full and well formed."""
+    return ref is not None and _prototype_dst(ref) and "*" not in ref
+
+
+def _holder(ref: str) -> str:
+    """A `prototype/*` ref as a refusal names it: the branch, with its tracking ref."""
+    if ref.startswith("refs/heads/"):
+        return f"`{ref[11:]}`"
+    rest = ref[13:]
+    at = rest.find("/prototype/")
+    return f"`{rest[at + 1:]}` (its tracking ref `{rest}`)" if at >= 0 else f"`{rest}`"
+
+
+def _placed(text: str | None, d: str, code: _Code) -> tuple[str, str]:
+    """Where a commit a ref write names is, read in the clone `d`: ("", "")
+    when it is on the remote already, ("prototype", what says so) when it
+    shares a commit with a `prototype/*` branch's refs, else ("unsure", why)."""
+    t = _ref_value(text)
+    t = t.strip() if t is not None else None
+    if not t:
+        return "unsure", "it names its commit with something the guard can't read"
+    if not re.fullmatch(r"[0-9a-fA-F]{4,64}", t):
+        return "unsure", f"`{_brief(t)}` isn't a commit the guard can place"
+    got, _ = _memo_read(d, [], "rev-parse", "--verify", "-q", "--end-of-options", f"{t}^{{commit}}", sep="\n")
+    if not got:
+        return "unsure", f"commit `{t}` isn't in the clone here, so the guard can't tell where it is: `git fetch` first"
+    full = got[0]
+    cfg, err = _push_config(d, [])
+    listed, err2 = _memo_read(d, [], "remote", "-v", sep="\n") if cfg is not None else (None, err)
+    if cfg is None or listed is None:
+        return "unsure", f"the guard can't read the clone's remotes ({err or err2})"
+    fetch_urls, remotes = _remotes(listed, cfg)
+    known = _on_remote(fetch_urls, remotes, cfg, code.repo)
+
+    def count(*leave_out: str) -> int | None:
+        got, _ = _memo_read(d, [], "rev-list", "--count", "--not", *known, *leave_out, "--not", "--end-of-options", full, sep="\n")
+        return int(got[0]) if got and got[0].isdigit() else None
+
+    new = count()
+    if new == 0:
+        return "", ""
+    protos, err = _memo_read(d, [], "for-each-ref", "--format=%(refname)", *_PROTOTYPE_REFS, sep="\n")
+    outside = count(*protos) if new is not None and protos else new
+    if new is None or protos is None or outside is None:
+        return "unsure", f"the guard couldn't read where commit {full[:7]} is" + (f" ({err})" if err else "")
+    if outside == new:
+        return "unsure", f"commit {full[:7]} isn't on the remote's branches as the clone here knows them: `git fetch` first"
+    holder = next((r for r in protos[:_PROTOTYPE_HOLDERS] if (count(r) or 0) < new), None)
+    return "prototype", f"commit {full[:7]} is on " + (_holder(holder) if holder else "a `prototype/*` branch's ref")
+
+
+def _judge_ref_write(
+    call: str, sources: list[tuple[str, str | None]], dests: list[tuple[str | None, str]], code: _Code, root: Path, sure: bool = True
+) -> tuple[str | None, str | None]:
+    """(the refusal, why it is unsure) of a ref write `call` that puts what
+    `sources` name (("name" | "commit" | "either", value), None for one it
+    can't read) on `dests` ((the ref, or None for one it can't read; how it
+    is shown)). Each None when it doesn't apply. Not `sure`: the call may
+    not be this write at all (a method the guard can't read)."""
+    if not sources or not dests:
+        return None, None  # GitHub writes nothing
+    if all(_to_prototype(ref) for ref, _ in dests):
+        return None, None  # onto `prototype/*` branches only
+    d = os.path.realpath(str(root))
+    carried, unsure = None, None
+    for kind, value in sources:
+        v = _ref_value(value)
+        if v is None:
+            unsure = unsure or "it names its source with something the guard can't read"
+            continue
+        if kind != "commit" and (kind == "name" or not re.fullmatch(r"[0-9a-fA-F]{4,64}", v.strip())):
+            if _prototype_name(v):
+                carried = carried or f"its source is `{v.strip().removeprefix('refs/').removeprefix('heads/')}`"
+            continue
+        where, why = _placed(v, d, code)
+        if where == "prototype":
+            carried = carried or why
+        elif where == "unsure":
+            unsure = unsure or why
+    if carried:
+        to = next((shown for ref, shown in dests if ref is not None and not _to_prototype(ref)), None)
+        if to is None or not sure:
+            where = "it names where it goes with something the guard can't read" if to is None else f"it may put it on {to}"
+            return None, f"{call} may put a `prototype/*` branch's code on another branch: {carried}, and {where}"
+        return (
+            f"{call} would put a `prototype/*` branch's code on {to}: {carried}. A prototype's code goes to `prototype/*` "
+            f"branches only, and reaches another branch only through a ticket session's pull request; {code.instead}"
+        ), None
+    if unsure:
+        return None, f"{call} may put a `prototype/*` branch's code on another branch: {unsure}"
+    return None, None
+
+
+def _branch_names(values: list[str | None]) -> list[tuple[str | None, str]]:
+    """Destinations given as branch names, each as GitHub stores it (`refs/heads/<name>`, as written)."""
+    return [(f"refs/heads/{v}", f"`{v}`") if _ref_value(v) is not None else (None, "") for v in values]
+
+
+def _gh_ref_write(seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: Path) -> tuple[str | None, str | None]:
+    """A `gh api` call's ref write (`POST …/git/refs`, `PATCH …/git/refs/<ref>`,
+    `POST …/merges`, `POST …/branches/<branch>/rename`) that may put a
+    `prototype/*` branch's code on another branch."""
+    method = call.method
+    unknown = bool(_EXPANDS.search(method))
+    if method in ("GET", "HEAD", "DELETE"):
+        return None, None
+    current: dict[str, str | None] = {}
+
+    def branch() -> str | None:
+        """The checkout's branch, as gh fills `{branch}` in."""
+        if "b" not in current:
+            got = _git_out(seg.cwd, "symbolic-ref", "--quiet", "HEAD") if seg.cwd else None
+            current["b"] = got.removeprefix("refs/heads/") if got and got.startswith("refs/heads/") else None
+        return current["b"]
+
+    path = _api_path(call.path) if call.path else ""
+    if "{branch}" in path and branch() is not None:
+        path = path.replace("{branch}", branch() or "")
+    body, _ = _api_body(call, toks, seg, branch)
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/(.+)", path)
+    route = m.group(2) if m and not _EXPANDS.search(m.group(2)) and "{branch}" not in m.group(2) else None
+    if route is None:
+        if path and not _EXPANDS.search(path) and "{branch}" not in path and not seg.fed:
+            return None, None  # outside a repository's routes
+        if path and _plain_resource(path) and not seg.fed:
+            return None, None
+        if seg.fed or body.unread or any(k in _REF_FIELDS for k, _ in body.fields):
+            why = "xargs gives it more words" if seg.fed else "its path is one the shell fills in"
+            return None, f"`gh api {_brief(call.word) or '…'}` may put a `prototype/*` branch's code on another branch: {why}, so the guard can't tell which route it calls"
+        return None, None
+    if _another_repo(m.group(1), code.repo or ""):
+        return None, None
+    shown = f"`{method} {path}`" if not unknown else f"`{path}`, with a method the guard can't read,"
+    if seg.fed:
+        body.unread = True  # xargs may add fields
+    if re.fullmatch(r"(?i)git/refs", route) and (unknown or method == "POST"):
+        refs = body.get("ref")
+        dests = [(_ref_value(v), f"`{v}`") for v in refs]
+        return _judge_ref_write(shown, [("commit", v) for v in body.get("sha")], dests, code, root, not unknown)
+    r = re.fullmatch(r"(?i)git/refs/(.+)", route)
+    if r and (unknown or method == "PATCH"):
+        ref = "refs/" + r.group(1)
+        return _judge_ref_write(shown, [("commit", v) for v in body.get("sha")], [(ref, f"`{ref.removeprefix('refs/heads/')}`")], code, root, not unknown)
+    if re.fullmatch(r"(?i)merges", route) and (unknown or method == "POST"):
+        bases = body.get("base")
+        dests = _branch_names(bases) if bases else [(f"refs/heads/{code.base}", "the default branch")]
+        return _judge_ref_write(shown, [("either", v) for v in body.get("head")], dests, code, root, not unknown)
+    r = re.fullmatch(r"(?i)branches/(.+)/rename", route)
+    if r and (unknown or method == "POST"):
+        return _judge_ref_write(shown, [("name", r.group(1))], _branch_names(body.get("new_name")), code, root, not unknown)
+    return None, None
+
+
+def _ref_writes_code(segs: list[Seg], code: _Code, root: Path) -> tuple[str | None, str | None]:
+    """(why a `gh api` ref write in the command puts a `prototype/*`
+    branch's code on another branch, why the guard can't tell whether one
+    does), each None when it doesn't apply."""
+    global _PUSH_MEMO
+    import time  # here, as `_judge_pushes`' does
+
+    own = _PUSH_MEMO is None
+    if own:
+        _PUSH_MEMO = {}
+    unsure, started = None, time.monotonic()
+    try:
+        for seg in segs:
+            k = _vcs_index(seg.words, "conductor")  # behind any wrapper, in either session
+            toks = seg.words[k:] if k is not None else []
+            call = _api(toks) if toks and Path(toks[0]).name == "gh" else None
+            if call is None:
+                continue
+            if time.monotonic() - started > _PUSH_RULE_SECONDS:
+                return None, "the guard can't tell what the command's GitHub calls would put on a branch: there are too many to read in time"
+            refusal, why = _gh_ref_write(seg, toks, call, code, root)
+            if refusal:
+                return refusal, None
+            unsure = unsure or why
+        return None, unsure
+    finally:
+        if own:
+            _PUSH_MEMO = None
+
+
+def _mcp_ref_write(name: str, inp: dict, code: _Code, root: Path) -> tuple[str | None, str | None]:
+    """The MCP `create_branch` from a `prototype/*` branch onto another (its
+    `from_branch`, left out for the default branch, onto its `branch`)."""
+    if name != "create_branch":
+        return None, None
+    owner, repo = inp.get("owner"), inp.get("repo")
+    if isinstance(owner, str) and isinstance(repo, str) and owner and repo and _another_repo(f"{owner}/{repo}", code.repo or ""):
+        return None, None
+    src = inp.get("from_branch")
+    if src is None or src == "":
+        return None, None  # the default branch
+    dst = inp.get("branch")
+    dests = [(f"refs/heads/{dst}", f"`{dst}`")] if isinstance(dst, str) else [(None, "")]
+    return _judge_ref_write(f"`{name}`", [("name", src if isinstance(src, str) else None)], dests, code, root)
+
+
+def _unsure_ref(unsure: str, role: str, code: _Code) -> Decision:
+    """The decision on a ref write the guard can't place: refused in the
+    conductor, which nobody is there to ask; asked in a planning session."""
+    if role == "conductor":
+        return Decision(
+            "deny", f"{unsure}; {code.writes_none}, and puts nothing on a branch through GitHub that the guard can't place; fix what stops it reading the call, then try again"
+        )
+    return Decision("ask", f"{unsure}; {code.writes_none}: allow it only if it puts no `prototype/*` branch's code on a branch that isn't one")
 
 
 _PS_WORDS = re.compile(r"[^\s;|&(){}<>,=\"'`]+")
@@ -10216,5 +10505,5 @@ def _decide(
     if tool in WRITE_TOOLS:
         return check_write(tool, inp, profile, role, root, cwd, code)
     if tool.startswith("mcp__"):
-        return check_mcp(tool, inp, profile, role, root)
+        return check_mcp(tool, inp, profile, role, root, code)
     return ALLOW
