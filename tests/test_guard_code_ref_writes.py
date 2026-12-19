@@ -558,6 +558,27 @@ def test_guard_12(tmp_path, monkeypatch, capsys):
             assert d == "deny" and "`prototype/x`" in why, (command, role, why)
 
 
+def test_guard_13(tmp_path, monkeypatch, capsys):
+    root, proto, main = _prepared(tmp_path)
+    (root / "src").mkdir(exist_ok=True)
+    rename = "gh api -X POST 'repos/{owner}/{repo}/branches/{branch}/rename' -f new_name=feature-2"
+    head = "printf 'ref: refs/heads/prototype/x\\n'"
+    for command in (
+        f"{head} > .git/HEAD && {rename}",
+        f"{head} > ./.git/HEAD && {rename}",
+        f'{head} > "$PWD/.git/HEAD" && {rename}',
+        f"{head} | tee .git/HEAD && {rename}",
+        f"sed -i 's/feature/prototype\\/x/' .git/HEAD && {rename}",
+        f"cd src && {head} > ../.git/HEAD && cd .. && {rename}",
+        f"cp {tmp_path}/other/.git/HEAD .git/ && {rename}",
+        f"{head} > .git/HEAD && gh api repos/acme/demo/merges -f base=feature-2 -F head={{branch}}",
+    ):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
+    for role in (None, "conductor"):
+        d, why = _decide(monkeypatch, capsys, root, bash("cat .git/HEAD && gh api -X POST repos/acme/demo/branches/feature/rename -f new_name=feature-2"), role)
+        assert d == "allow", (role, why)
+
+
 # ---------- the same calls carrying no prototype code: as today ----------
 
 

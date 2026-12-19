@@ -5898,7 +5898,7 @@ def check_bash(
         p, unsure_push = _push_code(segs, code, root, command)
         if p:
             return Decision("deny", p)
-        p, unsure_ref = _ref_writes_code(segs, code, root)  # GitHub's own ref writes (#423)
+        p, unsure_ref = _ref_writes_code(segs, code, root, command)  # GitHub's own ref writes (#423)
         if p:
             return Decision("deny", p)
         unsure = unsure or unsure_push
@@ -10430,7 +10430,7 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
     `POST …/merges`, `POST …/branches/<branch>/rename`), the part `seg` of
     the command `segs`, that may put a `prototype/*` branch's code on another
     branch. `moves`: whether another part of the command may change which
-    branch HEAD names (`_moves_head`)."""
+    branch HEAD names (`_moves_head`, or a `.git` it names)."""
     method = call.method
     unknown = bool(_EXPANDS.search(method))
     split = _split_api_word(seg, toks)
@@ -10502,10 +10502,12 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
     return None, None
 
 
-def _ref_writes_code(segs: list[Seg], code: _Code, root: Path) -> tuple[str | None, str | None]:
+def _ref_writes_code(segs: list[Seg], code: _Code, root: Path, command: str) -> tuple[str | None, str | None]:
     """(why a `gh api` ref write in the command puts a `prototype/*`
     branch's code on another branch, why the guard can't tell whether one
-    does), each None when it doesn't apply."""
+    does), each None when it doesn't apply. The checkout's branch may change
+    when a part may move HEAD (`_moves_head`) or the command names a `.git`
+    (`_dot_git_named`), which may write its HEAD."""
     global _PUSH_MEMO
     import time  # here, as `_judge_pushes`' does
 
@@ -10517,7 +10519,7 @@ def _ref_writes_code(segs: list[Seg], code: _Code, root: Path) -> tuple[str | No
 
     def moves() -> bool:
         if not moved:
-            moved.append(_moves_head(code.changers or _Changers(segs, root)) is not None)
+            moved.append(_moves_head(code.changers or _Changers(segs, root)) is not None or _dot_git_named(command, segs) is not None)
         return moved[0]
 
     try:
