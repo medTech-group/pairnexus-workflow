@@ -122,6 +122,22 @@ def test_a_path_at_the_limit_is_shown_whole_and_one_past_it_is_cut(tmp_path):
     assert len(past) == MOST and "…" in past and past.endswith("/" + paths["past"].name), past
 
 
+# A path inside the checkout
+
+
+def test_a_long_checks_path_inside_the_checkout_is_named_without_the_checkouts_path(tmp_path):
+    # A checkout's path longer than the cut keeps from the start: it is left
+    # out before the cut, as it was when the path's end was cut.
+    k = "w" * 40
+    root = _project(tmp_path / k, profile=PROTECTED)
+    f = root / "input" / ("d" * 140) / "checks.json"
+    assert len(str(root)) > MOST // 3 and len(str(f)) >= 200
+    ln = _line(_report(tmp_path, root, *_files(tmp_path / k, [RULESET]), "--checks", str(f)))
+    shown = _shown(ln)
+    assert ln["status"] == "cant_check" and k not in ln["message"], ln
+    assert len(shown) == MOST and shown.startswith("input/ddd") and "…" in shown and shown.endswith("/checks.json"), shown
+
+
 # Never longer than the limit, however small
 
 
