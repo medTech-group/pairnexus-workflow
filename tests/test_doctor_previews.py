@@ -6,6 +6,7 @@ a temporary checkout, its profile and its Wrangler config, and the fake
 import json
 import re
 import shutil
+import time
 
 from changelog_notes import since_0110
 from conftest import KIT
@@ -31,6 +32,7 @@ def _with(tmp_path, name, profile=HEALTHY, files=None, vendored=True, page=True)
     install` puts it."""
     root = _project(tmp_path / name, profile=profile, vendored=vendored)
     for rel, text in (files or {}).items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text(text)
     if vendored and page:
         (root / ".claude/workflow/docs").mkdir(parents=True)
@@ -96,6 +98,9 @@ def test_on_with_no_wrangler_config_at_all_is_a_gap(tmp_path):
         assert line["status"] == "gap", line
         assert "wrangler.toml" in line["message"] and "root" in line["message"]
         assert "wrangler.json or wrangler.jsonc" in line["message"] or "(`wrangler.toml`)" in line["message"]
+        # It searched the folders below the root too, so it never says only "at the root" (#331).
+        assert "at the project's root" not in line["message"] and "at the root," not in line["message"]
+        assert "below" in line["message"], line
         assert "docs/previews.md" in line["fix"] and "missing a `previews` block" in line["fix"]
 
 
@@ -120,6 +125,25 @@ def test_a_wrangler_toml_that_isnt_toml_or_isnt_a_file_cant_be_checked(tmp_path)
         assert ("TOML" in line["fix"]) == (root == bad), (root, line)
         if env == NEW:
             assert "line " not in line["message"]  # the parser's detail is the developer's
+
+
+def test_the_block_check_reads_its_wrangler_toml_through_the_one_reader(tmp_path, monkeypatch):
+    # "Reuse, not copies": the `[previews]` block check and the `preview_urls` line share `_wrangler_data`.
+    from workflow.profile import Experience
+
+    i = doctor.Inputs(root=tmp_path, kit_root=KIT, profile=None, profile_error=None, experience=Experience(None, "unknown"))
+    read = []
+
+    def fake(i_, rel):
+        read.append(rel)
+        return ({"previews": {}}, None) if rel == "apps/web/wrangler.toml" else (None, doctor.Words("it isn't valid TOML", "it isn't valid TOML (x)"))
+
+    monkeypatch.setattr(doctor, "_wrangler_data", fake)
+    assert doctor._previews_block(i, "the page", ["apps/web/wrangler.toml"]).status == "fine"
+    assert read == ["apps/web/wrangler.toml"]
+    line = doctor._previews_block(i, "the page", ["wrangler.toml"])
+    assert line.status == "cant_check" and "TOML" in line.fix.new and "(x)" in line.message.developer, line
+    assert "(x)" not in line.message.new
 
 
 # ---------- `wrangler.json` and `wrangler.jsonc` ----------
@@ -193,6 +217,244 @@ def test_sensitive_patterns_without_previews_on_say_nothing_about_access(tmp_pat
         assert "previews.access" not in _previews(r), r["lines"]
 
 
+# ---------- `preview_urls` on a sensitive project with previews off (#331) ----------
+#
+# Wrangler's docs: with `preview_urls` left out, "Wrangler does not change an
+# existing setting", and a new Worker's follows `workers_dev`: so only
+# `preview_urls = false` keeps a sensitive project's pull requests off public links.
+
+SENSITIVE_OFF = HEALTHY + SENSITIVE + "[previews]\non = false\n"
+SENSITIVE_UNSET = HEALTHY + SENSITIVE  # no [previews] section at all
+URLS_ON = 'name = "notes"\nmain = "src/index.ts"\nworkers_dev = false\npreview_urls = true\n'
+URLS_OFF = 'name = "notes"\nmain = "src/index.ts"\nworkers_dev = false\npreview_urls = false\n'
+URLS_LEFT_OUT = 'name = "notes"\nmain = "src/index.ts"\nworkers_dev = false\n'
+
+
+def _urls(report):
+    return _previews(report).get("previews.preview_urls")
+
+
+def test_preview_urls_true_with_previews_off_on_a_sensitive_project_is_a_gap_naming_the_file(tmp_path):
+    off = _with(tmp_path, "off", SENSITIVE_OFF, {"wrangler.toml": URLS_ON})
+    unset = _with(tmp_path, "unset", SENSITIVE_UNSET, {"wrangler.toml": URLS_ON})
+    calls = [(root, (), env) for root in (off, unset) for env in (NEW, DEV)]
+    reports = _reports(tmp_path, calls)
+    for (root, _, env), r in zip(calls, reports):
+        line = _urls(r)
+        assert line is not None and line["status"] == "gap", (root, r["lines"])
+        assert "`wrangler.toml`" in line["message"] and "preview_urls" in line["message"], line
+        assert "`preview_urls = false`" in line["fix"] and "docs/previews.md" in line["fix"], line
+        assert "Access" in line["fix"] and "step 7" in line["fix"], line
+        assert line["offer"] is None
+        assert r["strict_ok"] is False
+    for key in ("message", "fix"):  # worded by experience
+        assert _urls(reports[0])[key] != _urls(reports[1])[key]
+
+
+def test_preview_urls_false_on_the_same_project_is_no_gap(tmp_path):
+    off = _with(tmp_path, "off", SENSITIVE_OFF, {"wrangler.toml": URLS_OFF})
+    unset = _with(tmp_path, "unset", SENSITIVE_UNSET, {"wrangler.toml": URLS_OFF})
+    calls = [(root, ("--strict",), env) for root in (off, unset) for env in (NEW, DEV)]
+    for (root, _, _), r in zip(calls, _reports(tmp_path, calls)):
+        line = _urls(r)
+        assert line is not None and line["status"] == "fine", (root, r["lines"])
+        assert "`wrangler.toml`" in line["message"] and line["fix"] == ""
+        assert [ln for ln in r["lines"] if ln["group"] == "Previews" and ln["status"] == "gap"] == []
+        assert r["strict_ok"] is True, r["lines"]
+
+
+def test_preview_urls_left_out_is_left_to_wranglers_default_and_a_gap(tmp_path):
+    root = _with(tmp_path, "left-out", SENSITIVE_OFF, {"wrangler.toml": URLS_LEFT_OUT})
+    for r in _both(tmp_path, root):
+        line = _urls(r)
+        assert line["status"] == "gap", line
+        assert "`wrangler.toml`" in line["message"], line
+        assert "`preview_urls = false`" in line["fix"]
+
+
+def test_an_environment_leaving_preview_urls_on_is_a_gap(tmp_path):
+    on = URLS_OFF + '\n[env.staging]\nname = "notes-staging"\npreview_urls = true\n\n[env.live]\nname = "notes-live"\n'
+    other = URLS_OFF + '\n[env.x]\npreview_urls = "false"\n'  # only `false` is false
+    roots = (_with(tmp_path, "env", SENSITIVE_OFF, {"wrangler.toml": on}), _with(tmp_path, "other", SENSITIVE_OFF, {"wrangler.toml": other}))
+    calls = [(root, (), env) for root in roots for env in (NEW, DEV)]
+    for (root, _, _), r in zip(calls, _reports(tmp_path, calls)):
+        line = _urls(r)
+        assert line["status"] == "gap" and "`wrangler.toml`" in line["message"], (root, line)
+    # An environment that sets nothing inherits the top's `false`.
+    quiet = _with(tmp_path, "quiet", SENSITIVE_OFF, {"wrangler.toml": URLS_OFF + '\n[env.live]\nname = "notes-live"\n'})
+    assert _urls(_report(tmp_path, quiet))["status"] == "fine"
+
+
+def test_preview_urls_is_read_in_json_and_jsonc_configs(tmp_path):
+    on_json = _with(tmp_path, "on-json", SENSITIVE_OFF, {"wrangler.json": json.dumps({"name": "notes", "preview_urls": True})})
+    off_json = _with(tmp_path, "off-json", SENSITIVE_OFF, {"wrangler.json": json.dumps({"name": "notes", "preview_urls": False})})
+    # JSONC: comments of both kinds, a `//` inside a string, and trailing commas.
+    jsonc = ('// the notes app\n{\n  "name": "notes", /* the Worker */\n  "main": "https://x//y.ts",\n'
+             '  "preview_urls": false,\n  "env": {"live": {"name": "notes-live",},},\n}\n')
+    off_jsonc = _with(tmp_path, "off-jsonc", SENSITIVE_OFF, {"wrangler.jsonc": jsonc})
+    on_jsonc = _with(tmp_path, "on-jsonc", SENSITIVE_OFF, {"wrangler.jsonc": jsonc.replace('"preview_urls": false', '"preview_urls": true')})
+    calls = [(root, (), NEW) for root in (on_json, off_json, off_jsonc, on_jsonc)]
+    a, b, c, d = _reports(tmp_path, calls)
+    assert _urls(a)["status"] == "gap" and "`wrangler.json`" in _urls(a)["message"], _urls(a)
+    assert _urls(b)["status"] == "fine", _urls(b)
+    assert _urls(c)["status"] == "fine", _urls(c)
+    assert _urls(d)["status"] == "gap" and "`wrangler.jsonc`" in _urls(d)["message"], _urls(d)
+
+
+def test_a_jsonc_config_cut_off_in_a_string_is_read_in_one_pass():
+    # 80 KB cut off inside a string of escaped quotes: well under a second, not one scan to the end per quote.
+    text = '{"vars": {"CONFIG": "' + '\\"' * 40_000 + "\n"
+    start = time.monotonic()
+    out = doctor._jsonc_text(text)
+    assert time.monotonic() - start < 1, "the JSONC reader scans the text more than once"
+    assert out == text  # inside a string, nothing is touched
+    # Trailing commas still go, after a comment too, but never inside a string.
+    assert json.loads(doctor._jsonc_text('{"a": [1, 2, /* x */ ],\n "b": ",}", // y\n}')) == {"a": [1, 2], "b": ",}"}
+
+
+def test_a_config_that_cant_be_read_is_never_counted_as_saying_false(tmp_path):
+    # Its "can't check" wording is #1118's: until then, no line rather than `fine` on its word.
+    bad = _with(tmp_path, "bad", SENSITIVE_OFF, {"wrangler.toml": 'name = "notes\n'})
+    bad_json = _with(tmp_path, "bad-json", SENSITIVE_OFF, {"wrangler.jsonc": '{"name": '})
+    beside_off = _with(tmp_path, "beside-off", SENSITIVE_OFF, {"wrangler.toml": URLS_OFF, "apps/api/wrangler.toml": "x = \n"})
+    beside_on = _with(tmp_path, "beside-on", SENSITIVE_OFF, {"wrangler.toml": URLS_ON, "apps/api/wrangler.toml": "x = \n"})
+    calls = [(root, (), env) for root in (bad, bad_json, beside_off, beside_on) for env in (NEW, DEV)]
+    for (root, _, _), r in zip(calls, _reports(tmp_path, calls)):
+        line = _urls(r)
+        if root == beside_on:  # one that reads with `preview_urls` on: the gap, naming it
+            assert line["status"] == "gap" and "`wrangler.toml`" in line["message"], line
+        else:
+            assert line is None, (root, line)
+
+
+def test_preview_urls_is_left_alone_without_sensitive_patterns_or_with_previews_on(tmp_path):
+    plain = _with(tmp_path, "plain", HEALTHY + "[previews]\non = false\n", {"wrangler.toml": URLS_ON})
+    on = _with(tmp_path, "on", HEALTHY + SENSITIVE + "[previews]\non = true\naccess = true\n", {"wrangler.toml": WITH_BLOCK})
+    for r in _reports(tmp_path, [(plain, (), NEW), (on, (), NEW)]):
+        assert _urls(r) is None, r["lines"]
+
+
+# ---------- Wrangler configs below the root (#331) ----------
+
+
+def test_a_config_only_in_a_subdirectory_is_found_and_read(tmp_path):
+    urls = _with(tmp_path, "urls", SENSITIVE_OFF, {"apps/web/wrangler.toml": URLS_ON})
+    block = _with(tmp_path, "block", ON, {"apps/web/wrangler.toml": WITH_BLOCK})
+    no_block = _with(tmp_path, "no-block", ON, {"apps/web/wrangler.toml": NO_BLOCK})
+    a, b, c = _reports(tmp_path, [(urls, (), NEW), (block, (), NEW), (no_block, (), DEV)])
+    assert _urls(a)["status"] == "gap" and "`apps/web/wrangler.toml`" in _urls(a)["message"], _urls(a)
+    assert _previews(b)["previews.setup"]["status"] == "fine" and "apps/web/wrangler.toml" in _previews(b)["previews.setup"]["message"]
+    assert _previews(c)["previews.setup"]["status"] == "gap" and "apps/web/wrangler.toml" in _previews(c)["previews.setup"]["message"]
+
+
+def test_the_add_try_it_links_upgrade_is_named_only_beside_a_config_at_the_root(tmp_path):
+    # upgrade-setup's "Add try-it links" needs a Wrangler config at the root, and stops without one.
+    below = _with(tmp_path, "below", HEALTHY, {"apps/web/wrangler.jsonc": JSONC})
+    at_root = _with(tmp_path, "at-root", HEALTHY, {"wrangler.toml": NO_BLOCK, "apps/web/wrangler.jsonc": JSONC})
+    off_below = _with(tmp_path, "off-below", OFF, {"apps/web/wrangler.toml": NO_BLOCK})
+    off_at_root = _with(tmp_path, "off-at-root", OFF, {"wrangler.toml": NO_BLOCK})
+    urls_below = _with(tmp_path, "urls-below", SENSITIVE_UNSET, {"apps/web/wrangler.toml": URLS_ON})
+    urls_at_root = _with(tmp_path, "urls-at-root", SENSITIVE_UNSET, {"wrangler.toml": URLS_ON})
+    roots = (below, at_root, off_below, off_at_root, urls_below, urls_at_root)
+    calls = [(root, (), env) for root in roots for env in (NEW, DEV)]
+    got = {}
+    for (root, _, env), r in zip(calls, _reports(tmp_path, calls)):
+        got[root, env["WORKFLOW_EXPERIENCE"]] = _previews(r)
+    for env in ("new", "developer"):
+        # No section, a config only below the root: no offer, and no line, as before #331.
+        assert "previews.setup" not in got[below, env], got[below, env]
+        line = got[at_root, env]["previews.setup"]
+        assert line["status"] == "note" and line["offer"] == "add_try_it_links" and "`wrangler.toml`" in line["message"], line
+        # Turned off: the fix names the upgrade only beside a root config.
+        assert "Add try-it links" not in got[off_below, env]["previews.setup"]["fix"], got[off_below, env]
+        assert "Add try-it links" in got[off_at_root, env]["previews.setup"]["fix"], got[off_at_root, env]
+        # The `preview_urls` gap: Access, for try-it links, only where the upgrade can run.
+        assert "previews.setup" not in got[urls_below, env] and got[urls_below, env]["previews.preview_urls"]["status"] == "gap"
+        assert "Access" not in got[urls_below, env]["previews.preview_urls"]["fix"], got[urls_below, env]
+        assert got[urls_at_root, env]["previews.setup"]["offer"] == "add_try_it_links"
+        assert "Access" in got[urls_at_root, env]["previews.preview_urls"]["fix"], got[urls_at_root, env]
+
+
+def test_a_config_inside_node_modules_or_a_hidden_folder_is_not_found(tmp_path):
+    files = {"node_modules/wrangler/templates/wrangler.toml": URLS_ON, "apps/web/node_modules/x/wrangler.json": "{}",
+             ".git/wrangler.toml": URLS_ON, "apps/.cache/wrangler.jsonc": "{}"}
+    plain = _with(tmp_path, "plain", HEALTHY, files)
+    sensitive = _with(tmp_path, "sensitive", SENSITIVE_UNSET, files)
+    on = _with(tmp_path, "on", ON, files)
+    a, b, c = _reports(tmp_path, [(plain, (), NEW), (sensitive, (), NEW), (on, (), NEW)])
+    assert _previews(a) == {} and _previews(b) == {}, (a["lines"], b["lines"])
+    line = _previews(c)["previews.setup"]
+    assert line["status"] == "gap" and "below" in line["message"], line  # the "no config" gap
+
+
+def test_the_root_config_is_the_one_the_block_check_reads_and_every_config_is_read_for_preview_urls(tmp_path):
+    # A root config reports as before, whatever is below it.
+    root = _with(tmp_path, "root", ON, {"wrangler.toml": WITH_BLOCK, "apps/web/wrangler.toml": NO_BLOCK})
+    line = _previews(_report(tmp_path, root))["previews.setup"]
+    assert line["status"] == "fine" and "apps/web" not in line["message"], line
+    # A JSON config below it neither: the block check reads only the root's folder.
+    json_below = _with(tmp_path, "json-below", ON, {"wrangler.toml": WITH_BLOCK, "apps/web/wrangler.jsonc": JSONC})
+    for r in _both(tmp_path, json_below):
+        line = _previews(r)["previews.setup"]
+        assert line["status"] == "fine" and "wrangler.toml" in line["message"], line
+        assert "apps/web" not in line["message"], line
+    # Every Worker's config can make public links: each is read for `preview_urls`.
+    many = _with(tmp_path, "many", SENSITIVE_OFF, {"wrangler.toml": URLS_OFF, "apps/web/wrangler.toml": URLS_OFF,
+                                                   "apps/api/wrangler.jsonc": '{"name": "api"}'})
+    line = _urls(_report(tmp_path, many))
+    assert line["status"] == "gap" and "`apps/api/wrangler.jsonc`" in line["message"], line
+    assert "apps/web" not in line["message"] and "`wrangler.toml`" not in line["message"], line
+
+
+def test_an_unclosed_comment_or_a_config_below_the_root_that_isnt_a_file_is_never_fine(tmp_path):
+    unclosed = _with(tmp_path, "unclosed", SENSITIVE_OFF, {"wrangler.jsonc": '{"preview_urls": false /* x'})
+    # Whole JSON before it: only the unclosed `/*` keeps it from reading.
+    after = _with(tmp_path, "after", SENSITIVE_OFF, {"wrangler.jsonc": '{"preview_urls": false} /* x'})
+    folder = _with(tmp_path, "folder", SENSITIVE_OFF)
+    (folder / "apps/web/wrangler.toml").mkdir(parents=True)
+    dangling = _with(tmp_path, "dangling", SENSITIVE_OFF)
+    (dangling / "apps/web").mkdir(parents=True)
+    (dangling / "apps/web/wrangler.toml").symlink_to(dangling / "apps/web/nowhere.toml")
+    calls = [(root, (), env) for root in (unclosed, after, folder, dangling) for env in (NEW, DEV)]
+    for (root, _, _), r in zip(calls, _reports(tmp_path, calls)):
+        assert _urls(r) is None, (root, r["lines"])
+
+
+def test_a_link_to_a_folder_is_never_followed(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "wrangler.toml").write_text(URLS_ON)
+    sensitive = _with(tmp_path, "sensitive", SENSITIVE_UNSET)
+    on = _with(tmp_path, "on", ON)
+    for root in (sensitive, on):
+        (root / "apps").mkdir()
+        (root / "apps/link").symlink_to(outside, target_is_directory=True)
+    a, b = _reports(tmp_path, [(sensitive, (), NEW), (on, (), NEW)])
+    assert _previews(a) == {}, a["lines"]
+    line = _previews(b)["previews.setup"]
+    assert line["status"] == "gap" and "below" in line["message"] and "apps/link" not in line["message"], line  # the "no config" gap
+
+
+def test_with_no_root_config_and_several_folders_holding_one_the_block_cant_be_checked(tmp_path):
+    # Which of them Cloudflare builds can't be told from the checkout: never `fine` on one folder's word.
+    one = _with(tmp_path, "one", ON, {"apps/api/wrangler.toml": NO_BLOCK, "apps/web/wrangler.toml": WITH_BLOCK})
+    other = _with(tmp_path, "other", ON, {"apps/api/wrangler.toml": WITH_BLOCK, "apps/web/wrangler.toml": NO_BLOCK})
+    calls = [(root, (), env) for root in (one, other) for env in (NEW, DEV)]
+    for (root, _, _), r in zip(calls, _reports(tmp_path, calls)):
+        line = _previews(r)["previews.setup"]
+        assert line["status"] == "cant_check", (root, line)
+        assert "`apps/api`" in line["message"] and "`apps/web`" in line["message"], line
+        assert "`[previews]`" in line["fix"] and "docs/previews.md" in line["fix"] and "step 6" in line["fix"], line
+        assert r["strict_ok"] is False
+
+
+def test_a_folders_odd_name_is_shown_on_one_line(tmp_path):
+    root = _with(tmp_path, "odd", SENSITIVE_OFF, {"a`b\nc/wrangler.toml": URLS_ON})
+    line = _urls(_report(tmp_path, root))
+    assert line["status"] == "gap", line
+    assert "\n" not in line["message"] and "a`b" not in line["message"] and "a'b" in line["message"], line
+
+
 # ---------- a Wrangler config, no `[previews]` section: the offer ----------
 
 
@@ -264,6 +526,22 @@ def test_a_wrangler_config_in_a_project_not_set_up_waits_on_the_set_up(tmp_path)
     root = _with(tmp_path, "unset", None, {"wrangler.toml": NO_BLOCK})
     line = _previews(_report(tmp_path, root))["previews.setup"]
     assert line["status"] == "cant_check" and line["offer"] is None, line
+
+
+def test_a_wrangler_config_only_below_the_root_waits_on_the_set_up_too(tmp_path):
+    # Which lines it gets (the `[previews]` block, `preview_urls`) depends on the profile, so it waits on it as a root config does.
+    unset = _with(tmp_path, "unset", None, {"apps/web/wrangler.toml": NO_BLOCK})
+    unread = _with(tmp_path, "unread", "x = \n", {"apps/web/wrangler.toml": NO_BLOCK})
+    none = _with(tmp_path, "none", None, {"node_modules/x/wrangler.toml": NO_BLOCK})
+    calls = [(root, (), env) for root in (unset, unread, none) for env in (NEW, DEV)]
+    for (root, _, env), r in zip(calls, _reports(tmp_path, calls)):
+        if root == none:  # no config found: no line, as before #331
+            assert _previews(r) == {}, r["lines"]
+            continue
+        line = _previews(r)["previews.setup"]
+        assert line["status"] == "cant_check" and line["offer"] is None and line["fix"], line
+        if env is NEW:
+            assert line["message"].endswith("can be read." if root == unread else "is set up."), line
 
 
 # ---------- the page the fixes link ----------
