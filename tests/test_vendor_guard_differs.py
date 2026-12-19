@@ -243,6 +243,19 @@ def test_differences_are_named_exactly_when_the_guard_differs(settings):
         assert d.isascii() and d.isprintable()
 
 
+def test_a_matcher_on_an_event_the_kit_writes_none_on_is_named():
+    stop = vendor.KIT_HOOKS["Stop"][0]["hooks"][0]
+    k = vendor.kit_hooks_in({"hooks": {"Stop": [{"matcher": "x", "hooks": [stop]}]}})["Stop"]
+    assert k.differences() == ['it has the matcher "x", which the kit doesn\'t write']
+
+
+def test_a_kit_hook_on_an_event_the_kit_writes_no_hook_on_is_named():
+    stop = vendor.KIT_HOOKS["Stop"][0]["hooks"][0]
+    k = vendor.kit_hooks_in({"hooks": {"PostToolUse": [{"hooks": [stop]}]}})["PostToolUse"]
+    assert k.unknown
+    assert k.differences() == ['the kit writes no hook on "PostToolUse"']
+
+
 def test_the_changelog_note_says_how_verify_words_a_difference():
     note = entry("#1057")
     assert "#1055" in note
