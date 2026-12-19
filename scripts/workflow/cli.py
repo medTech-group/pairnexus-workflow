@@ -52,6 +52,7 @@ from __future__ import annotations
 import argparse
 import json
 import contextlib
+import io
 import os
 import re
 import shutil
@@ -273,6 +274,32 @@ class _Stdout:
             return getattr(self._stream, name)(*args)
         except OSError as e:
             raise _OutputError() from e
+
+
+class _Nowhere(io.TextIOBase):
+    """Standard output while `main` runs a command with none (#1066): descriptor
+    1 closed at start leaves `sys.stdout` None, and what a command writes, text
+    or its byte `buffer`'s bytes, goes nowhere, as `print` already sends it."""
+
+    def writable(self):
+        return True
+
+    def write(self, s):
+        return len(s)
+
+    @property
+    def buffer(self):
+        return _NowhereBytes()
+
+
+class _NowhereBytes(io.RawIOBase):
+    """`_Nowhere`'s byte `buffer`."""
+
+    def writable(self):
+        return True
+
+    def write(self, b):
+        return len(b)
 
 
 # How deep `_fetch` reads lists: `--paginate --slurp`'s pages of items, as
@@ -2812,12 +2839,11 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "state" and a.action == "join" and a.fetch and (a.issues or a.permissions):
         p.error("state join: give --fetch or --issues and --permissions, not both")
     out = sys.stdout
-    if out is not None:  # None: descriptor 1 was closed at start, and `print` writes nothing
-        sys.stdout = _Stdout(out)
+    # None: descriptor 1 was closed at start, and the command writes nowhere (#1066).
+    sys.stdout = _Stdout(_Nowhere() if out is None else out)
     try:
         code = a.fn(a)
-        if out is not None:
-            sys.stdout.flush()  # what the buffer holds meets a closed pipe here, not at exit
+        sys.stdout.flush()  # what the buffer holds meets a closed pipe here, not at exit
         return code
     except _OutputError as e:
         _drop(out)  # so the rest isn't written again at exit
