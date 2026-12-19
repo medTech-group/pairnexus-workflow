@@ -178,6 +178,16 @@ def test_a_hook_with_many_extra_keys_gives_a_short_line(mattpocock, kit, proj, c
     assert len(line) < 1500
 
 
+def test_one_difference_past_the_cap_reads_singular(mattpocock, kit, proj, capsys):
+    s = _installed(proj, kit, mattpocock)
+    _guard_entry(s)["hooks"][0].update({f"k{i:03}": i for i in range(vendor.MOST_DIFFERENCES + 1)})
+    _write(proj, s)
+    differs, line = _verify(proj, capsys)
+    assert len(differs) == vendor.MOST_DIFFERENCES + 1
+    assert differs[-1] == "and 1 more difference"
+    assert "1 more differences" not in line
+
+
 def test_a_second_guard_hook_is_named_by_its_place(mattpocock, kit, proj, capsys):
     s = _installed(proj, kit, mattpocock)
     weak = json.loads(json.dumps(vendor.KIT_HOOKS["PreToolUse"][0]))

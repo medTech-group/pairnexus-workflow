@@ -459,7 +459,8 @@ class KitHooks:
                     found.append(_field_difference(key, h.get(key), w[key], has=key in h))
             out += [place + f for f in found]
         if len(out) > MOST_DIFFERENCES:
-            out = [*out[:MOST_DIFFERENCES], f"and {len(out) - MOST_DIFFERENCES} more differences"]
+            more = len(out) - MOST_DIFFERENCES
+            out = [*out[:MOST_DIFFERENCES], f"and {more} more difference{'' if more == 1 else 's'}"]
         return out
 
 
