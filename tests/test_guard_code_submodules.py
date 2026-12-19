@@ -913,6 +913,25 @@ def test_the_guard_pass_1_c(subs, monkeypatch, capsys, before, asked):
             assert hook(monkeypatch, capsys, subs, c, role) == ("allow", ""), (c, role)
 
 
+def test_many_pushes_in_one_command_read_each_part_once(tmp_path, monkeypatch, capsys):
+    """300 pushes in one command (`test_many_pushes_in_one_command_stay_within_time`):
+    each part is read once for the command, not once for each push, so the
+    rule's cost grows with the parts, not with their square."""
+    root = _clone(tmp_path)
+    _commit(root, "docs/guide.md")
+    calls = {"_write_targets": 0, "_part_git": 0}
+    for name in calls:
+        real = getattr(guard_mod, name)
+
+        def counted(*a, _real=real, _name=name, **k):
+            calls[_name] += 1
+            return _real(*a, **k)
+
+        monkeypatch.setattr(guard_mod, name, counted)
+    assert hook(monkeypatch, capsys, root, " && ".join(["git push origin feature"] * 300)) == ("allow", "")
+    assert all(n <= 4 * 300 for n in calls.values()), calls
+
+
 def test_a_push_to_another_repository_decides_as_today(subs, tmp_path, monkeypatch, capsys):
     git(subs, "remote", "add", "other", str(_other_remote(tmp_path)))
     for role in (None, "conductor"):

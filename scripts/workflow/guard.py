@@ -8223,6 +8223,15 @@ def _part_label(s: Seg) -> str:
     return f"xargs {label}" if s.fed else label
 
 
+def _push_memo(key: tuple, read):
+    """`read()`, once for each `key` while the push rule runs (`_PUSH_MEMO`)."""
+    if _PUSH_MEMO is None:
+        return read()
+    if key not in _PUSH_MEMO:
+        _PUSH_MEMO[key] = read()
+    return _PUSH_MEMO[key]
+
+
 def _reads_changed(segs: list[Seg], seg: Seg, root: Path, d: str, glob: list[str], cfg: dict[str, list[str]]) -> tuple[str, str, str, str]:
     """What else in the command may change what git reads to push the
     submodules of the repository at `d` (the guard, #420), each the first
@@ -8231,62 +8240,81 @@ def _reads_changed(segs: list[Seg], seg: Seg, root: Path, d: str, glob: list[str
     remote-tracking refs: a fetch, `git remote update`, `prune` or
     `set-head`, another push), (one that may move others). A program it
     can't read into (`npm test`), a read and a write elsewhere count as
-    none."""
-    changed = sets = tracked = moved = ""
-    places: list[tuple[str, bool]] | None = None
-    tracking: bool | None = None
+    none. Each part is read once for the command (`_parts_read`), however
+    many pushes it holds."""
+    firsts = _push_memo(("parts read", id(segs), d, tuple(glob)), lambda: _parts_read(segs, root, d, glob, cfg))
+    got = [next((label for s, label in kind if s is not seg), "") for kind in firsts]
+    return got[0], got[1], got[2], got[3]
+
+
+def _parts_read(segs: list[Seg], root: Path, d: str, glob: list[str], cfg: dict[str, list[str]]) -> list[list[tuple[Seg, str]]]:
+    """For each of `_reads_changed`'s kinds, the first two parts of the
+    command of that kind, with their labels: one push among them, the other
+    is the first that isn't it."""
+    firsts: list[list[tuple[Seg, str]]] = [[], [], [], []]
     for s in segs:
-        if s is seg or not s.words:
+        if not s.words:
             continue
-        label = _part_label(s)
-        args = _part_git(s)
-        if s.fed:
-            changed = changed or label
-            continue
-        what = _config_changes(args[1:]) if args and args[0] == "config" else None
-        if what == "recurse":
-            sets = sets or label
-        elif what is not None:
-            changed = changed or label
-            continue
-        words = [a for a in args[1:] if not a.startswith("-")] if args else []
-        if args and (args[0] == "fetch" or args[0] in _PUSH_CMDS or (args[0] == "remote" and words[:1] in (["update"], ["prune"], ["set-head"]))):
-            if tracking is None:
-                common = _git_common(d, glob)
-                tracking = common is not None and not any(_holds_entries(os.path.join(common, sub)) for sub in ("remotes", "branches"))
-                tracking = tracking and all(
-                    not dst or dst.startswith("refs/remotes/")
-                    for k, values in cfg.items() if k.startswith("remote.") and k.endswith(".fetch")
-                    for v in values if ":" in v and not v.strip().startswith("^")
-                    for dst in [v.rpartition(":")[2].strip()]
-                )  # fmt: skip
-            plain = args[0] != "fetch" or all(a in _FETCH_PLAIN for a in args[1:] if a.startswith("-")) and ("--multiple" in args or len(words) <= 1)
-            if tracking and plain:
-                tracked = tracked or label
-            else:
-                moved = moved or label
-        try:
-            t = _write_targets(s, root)
-            if posixpath.basename(s.words[0]) == "cp" and any(_CP_LINKS.fullmatch(a) for a in s.words[1:]):
-                _copy_targets("ln", s.words, s, root, t)  # the guard
-        except Exception:  # a write it can't read
-            changed = changed or label
-            continue
-        named = [(x, False) for x in t.files if x != "/dev/null"] + [(x, True) for x in t.trees + t.links]
-        named += [(r, True) for r, _c in t.searched] + [(start, True) for *_n, start in t.named_from_root]
-        named += [(x, False) for x in _one_liner_paths(s)]  # the guard
-        if t.unknown:
-            changed = changed or label
-            continue
-        for tgt, tree in named:
-            if places is None:
-                places = _git_files(d, glob)
-            full = _expand_known(tgt)
-            cands = [] if _brace_overflow(full) or "$" in full or "`" in full else _candidates(full, s.cwd)
-            paths = [_abspath(c, s.cwd) for c in cands if c.strip()]
-            if places is None or not paths or any(a is None or _place_hit(a, places, tree) or (not tree and _more_links(a)) for a in paths):
-                changed = changed or label
-                break
+        for kind, label in zip(firsts, _part_reads(s, root, d, glob, cfg)):
+            if label and len(kind) < 2:
+                kind.append((s, label))
+    return firsts
+
+
+def _tracking_only(d: str, glob: list[str], cfg: dict[str, list[str]]) -> bool:
+    """Whether a fetch in the repository at `d` moves only remote-tracking
+    refs: no remote defined in a file of its own, no fetch refspec filling
+    another ref (the guard, #420)."""
+    common = _git_common(d, glob)
+    if common is None or any(_holds_entries(os.path.join(common, sub)) for sub in ("remotes", "branches")):
+        return False
+    return all(
+        not dst or dst.startswith("refs/remotes/")
+        for k, values in cfg.items() if k.startswith("remote.") and k.endswith(".fetch")
+        for v in values if ":" in v and not v.strip().startswith("^")
+        for dst in [v.rpartition(":")[2].strip()]
+    )  # fmt: skip
+
+
+def _part_reads(s: Seg, root: Path, d: str, glob: list[str], cfg: dict[str, list[str]]) -> tuple[str, str, str, str]:
+    """One part of the command, as `_reads_changed` reads it: its label for
+    each kind it is, else ""."""
+    changed = sets = tracked = moved = ""
+    label = _part_label(s)
+    args = _part_git(s)
+    if s.fed:
+        return label, "", "", ""
+    what = _config_changes(args[1:]) if args and args[0] == "config" else None
+    if what == "recurse":
+        sets = label
+    elif what is not None:
+        return label, "", "", ""
+    words = [a for a in args[1:] if not a.startswith("-")] if args else []
+    if args and (args[0] == "fetch" or args[0] in _PUSH_CMDS or (args[0] == "remote" and words[:1] in (["update"], ["prune"], ["set-head"]))):
+        plain = args[0] != "fetch" or all(a in _FETCH_PLAIN for a in args[1:] if a.startswith("-")) and ("--multiple" in args or len(words) <= 1)
+        if plain and _push_memo(("tracking only", d, tuple(glob)), lambda: _tracking_only(d, glob, cfg)):
+            tracked = label
+        else:
+            moved = label
+    try:
+        t = _write_targets(s, root)
+        if posixpath.basename(s.words[0]) == "cp" and any(_CP_LINKS.fullmatch(a) for a in s.words[1:]):
+            _copy_targets("ln", s.words, s, root, t)  # the guard
+    except Exception:  # a write it can't read
+        return label, sets, tracked, moved
+    named = [(x, False) for x in t.files if x != "/dev/null"] + [(x, True) for x in t.trees + t.links]
+    named += [(r, True) for r, _c in t.searched] + [(start, True) for *_n, start in t.named_from_root]
+    named += [(x, False) for x in _one_liner_paths(s)]  # the guard
+    if t.unknown:
+        return label, sets, tracked, moved
+    for tgt, tree in named:
+        places = _push_memo(("git files", d, tuple(glob)), lambda: _git_files(d, glob))
+        full = _expand_known(tgt)
+        cands = [] if _brace_overflow(full) or "$" in full or "`" in full else _candidates(full, s.cwd)
+        paths = [_abspath(c, s.cwd) for c in cands if c.strip()]
+        if places is None or not paths or any(a is None or _place_hit(a, places, tree) or (not tree and _more_links(a)) for a in paths):
+            changed = label
+            break
     return changed, sets, tracked, moved
 
 
