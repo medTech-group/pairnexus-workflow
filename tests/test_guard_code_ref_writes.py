@@ -627,6 +627,27 @@ def test_the_prototype_ref_holding_a_commit_is_found_and_named_through_the_share
     assert "\n- `_prototype_holder`: in `guard.py`" in PAGE.read_text()
 
 
+def test_the_ref_write_routes_are_one_table(monkeypatch):
+    """`_REF_ROUTES` is the one list of a ref write's routes: `_gh_ref_write`
+    judges each by it, and `_outside_ref_routes` reads a route added there
+    as one of them."""
+    import inspect
+    import re
+
+    from workflow import guard
+
+    call = guard._api(["gh", "api", "-X", "POST", "repos/acme/demo/git/tags", "-f", "sha=1234"])
+    code = type("Code", (), {"repo": "acme/demo"})()
+    assert guard._outside_ref_routes(call, code)
+    monkeypatch.setitem(guard._REF_ROUTES, "tags", re.compile(r"(?i)git/tags"))
+    assert not guard._outside_ref_routes(call, code)
+    for f in (guard._gh_ref_write, guard._outside_ref_routes):
+        src = inspect.getsource(f)
+        assert "_ref_route(" in src and 'r"(?i)merges"' not in src and "git/refs" not in src.split('"""')[-1], f.__name__
+    assert not hasattr(guard, "_REF_ROUTE")
+    assert "`_REF_ROUTES`" in PAGE.read_text()
+
+
 def test_the_tests_build_a_bash_event_with_the_shared_builder():
     """`bash` from `test_guard_code_writers`, not a copy of it."""
     from pathlib import Path

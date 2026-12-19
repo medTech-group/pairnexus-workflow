@@ -10358,8 +10358,23 @@ def _gh_placeholders(text: str) -> str:
     return _GH_COLON_PLACEHOLDER.sub(r"{\1}", text)
 
 
-# A ref write's routes under a repository: `git/refs`, `git/refs/<ref>`, `merges`, `branches/<branch>/rename`.
-_REF_ROUTE = re.compile(r"(?i)repos/([^/]+/[^/]+)/(?:git/refs(?:/.*)?|merges|branches/.+/rename)")
+# A ref write's routes under a repository, by name: the one table `_gh_ref_write` judges them by and
+# `_outside_ref_routes` reads (a new route is added here, with its case in `_gh_ref_write`).
+_REF_ROUTES = {
+    "refs": re.compile(r"(?i)git/refs"),
+    "ref": re.compile(r"(?i)git/refs/(.+)"),
+    "merges": re.compile(r"(?i)merges"),
+    "rename": re.compile(r"(?i)branches/(.+)/rename"),
+}
+
+
+def _ref_route(route: str) -> tuple[str, re.Match] | None:
+    """A route under a repository (`repos/<owner>/<repo>/` dropped) that is a ref write's: its name in `_REF_ROUTES`, and the match."""
+    for name, pattern in _REF_ROUTES.items():
+        m = pattern.fullmatch(route)
+        if m:
+            return name, m
+    return None
 
 
 def _outside_ref_routes(call: _ApiCall, code: _Code) -> bool:
@@ -10367,8 +10382,8 @@ def _outside_ref_routes(call: _ApiCall, code: _Code) -> bool:
     fills in, is plainly none of a ref write's routes in `project.repo`."""
     if not call.path or _ref_value(call.word) is None or re.search(r"[*?\[]", call.word):
         return False
-    m = _REF_ROUTE.fullmatch(_api_path(_gh_placeholders(call.path)))
-    return m is None or _another_repo(m.group(1), code.repo or "")
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/(.+)", _api_path(_gh_placeholders(call.path)))
+    return m is None or _ref_route(m.group(2)) is None or _another_repo(m.group(1), code.repo or "")
 
 
 def _gh_ref_write(seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: Path, moves=lambda: False) -> tuple[str | None, str | None]:
@@ -10412,20 +10427,19 @@ def _gh_ref_write(seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: 
     if seg.fed:
         body.unread = True  # xargs may add fields
     # Every method but GET, HEAD and DELETE counts as the write: GitHub takes POST for PATCH, and gh sends POST with fields.
-    if re.fullmatch(r"(?i)git/refs", route):
+    kind, r = _ref_route(route) or ("", None)
+    if kind == "refs":
         refs = body.get("ref")
         dests = [(_ref_value(v), f"`{v}`") for v in refs]
         return _judge_ref_write(shown, [("commit", v) for v in body.get("sha")], dests, code, root, not unknown)
-    r = re.fullmatch(r"(?i)git/refs/(.+)", route)
-    if r:
+    if kind == "ref":
         ref = "refs/" + r.group(1)
         return _judge_ref_write(shown, [("commit", v) for v in body.get("sha")], [(ref, f"`{ref.removeprefix('refs/heads/')}`")], code, root, not unknown)
-    if re.fullmatch(r"(?i)merges", route):
+    if kind == "merges":
         bases = body.get("base")
         dests = _branch_names(bases) if bases else [(f"refs/heads/{code.base}", "the default branch")]
         return _judge_ref_write(shown, [("either", v) for v in body.get("head")], dests, code, root, not unknown)
-    r = re.fullmatch(r"(?i)branches/(.+)/rename", route)
-    if r:
+    if kind == "rename":
         return _judge_ref_write(shown, [("name", r.group(1))], _branch_names(body.get("new_name")), code, root, not unknown)
     return None, None
 
