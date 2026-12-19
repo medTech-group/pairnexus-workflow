@@ -303,7 +303,7 @@ def _shown_middle(value: str, most: int = 120) -> str:
     if folders and len(name) + len(sep) + 1 <= most:
         return _middle(folders, most - len(sep + name)) + sep + name
     lead = ("…" if folders else "") + sep
-    return lead + _middle(name, most - len(lead))
+    return (lead + _middle(name, most - len(lead)))[:most]
 
 
 def _at(root: Path, rel: str | Path) -> Path:

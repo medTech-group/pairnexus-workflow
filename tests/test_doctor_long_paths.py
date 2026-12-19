@@ -122,6 +122,20 @@ def test_a_path_at_the_limit_is_shown_whole_and_one_past_it_is_cut(tmp_path):
     assert len(past) == MOST and "…" in past and past.endswith("/" + paths["past"].name), past
 
 
+# Never longer than the limit, however small
+
+
+def test_a_cut_path_is_never_longer_than_the_limit_even_with_no_room_for_the_name():
+    from workflow import doctor
+
+    for value in ("/aaaa/bbbbbbbb.json", "/bbbbbbbb.json", "bbbbbbbb.json"):
+        for most in range(0, 4):
+            assert len(doctor._shown_middle(value, most)) <= most, (value, most)
+    # With room for a character of the name after `…/`, the cut is as before.
+    assert doctor._shown_middle("/aaaa/bbbbbbbb.json", 3) == "…/…"
+    assert doctor._shown_middle("/aaaa/bbbbbbbb.json", 5) == "…/…on"
+
+
 # Docs
 
 
