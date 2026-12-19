@@ -3661,10 +3661,9 @@ def check_environment_contents(i: Inputs) -> list[Line]:
 # A project with neither a Wrangler config nor a section gets no line. What
 # Cloudflare holds (Access, Preview URLs, no live site) is #41's by-hand check.
 
-WRANGLER_TOML = "wrangler.toml"
-WRANGLER_JSON = ("wrangler.json", "wrangler.jsonc")
-# The folders the search for Wrangler configs never goes into, besides hidden ones.
-WRANGLER_SKIPPED = ("node_modules",)
+# The Wrangler configs' names, from the one walk that finds them (#1117).
+WRANGLER_TOML = _old_python.WRANGLER_TOML
+WRANGLER_JSON = _old_python.WRANGLER_JSON
 # upgrade-setup's fourth path (#116), which the note's fix names.
 ADD_TRY_IT_LINKS = OFFERS["add_try_it_links"]
 NO_BLOCK = "missing a `previews` block"  # what Cloudflare's build log says without it
@@ -3682,24 +3681,11 @@ def _previews_page(i: Inputs) -> str:
 
 
 def _wrangler_configs(i: Inputs) -> tuple[list[str], list[str]]:
-    """The Wrangler configs in the checkout, as paths from its root (POSIX):
-    the root's first, then each folder below it, in order, the JSON ones
-    first in each folder. Hidden folders (a name starting with `.`) and
-    `WRANGLER_SKIPPED` are never searched, a link to a folder is never
-    followed, and a folder that can't be listed (permission denied, a path
-    too long to open) is given beside them, as a path from the root, since
-    it may hold one (#1122). A config that isn't a regular file counts (a
-    folder, a broken link), to be named."""
-    found, unlisted = [], []
-
-    def from_root(folder, *names: str) -> str:  # a folder (and a name in it) as a POSIX path from the root
-        return PurePosixPath(*Path(os.path.relpath(folder, i.root)).parts, *names).as_posix()
-
-    for folder, folders, files in os.walk(i.root, onerror=lambda e: unlisted.append(from_root(e.filename or i.root))):
-        here = set(files) | set(folders)
-        found += [from_root(folder, n) for n in (*WRANGLER_JSON, WRANGLER_TOML) if n in here]
-        folders[:] = sorted(d for d in folders if not d.startswith(".") and d not in WRANGLER_SKIPPED)
-    return found, unlisted
+    """The Wrangler configs in the checkout, as paths from its root (POSIX),
+    and the folders that couldn't be listed (#1122), as
+    `_old_python.wrangler_configs` finds them: the one walk, which the
+    old-Python short report reads too (#1117)."""
+    return _old_python.wrangler_configs(i.root)
 
 
 def _jsonc_text(text: str) -> str:
@@ -3830,9 +3816,10 @@ def _previews_block(i: Inputs, page: str, configs: list[str]) -> Line:
     if not configs:
         return Line(g, id_, "gap", Words(
             f"{on}, but there's no Wrangler config (`{WRANGLER_TOML}`) in the project, at its root or in a folder below it "
-            f"(leaving out `node_modules` and hidden folders), with the `[previews]` block Cloudflare's preview builds need.",
+            f"(leaving out {', '.join(f'`{d}`' for d in _old_python.WRANGLER_SKIPPED)} and hidden folders), "
+            "with the `[previews]` block Cloudflare's preview builds need.",
             f"on = true, but there's no {WRANGLER_TOML}, {' or '.join(WRANGLER_JSON)} at the root or below it "
-            f"({', '.join(WRANGLER_SKIPPED)} and hidden folders skipped), so no `[previews]` block.",
+            f"({', '.join(_old_python.WRANGLER_SKIPPED)} and hidden folders skipped), so no `[previews]` block.",
         ), Words(
             f"Ask Claude to add a `{WRANGLER_TOML}` ending in an empty `[previews]` block, in a pull request: {page} shows it (step 6). "
             f"Without it, each preview build fails with \"{NO_BLOCK}\".",

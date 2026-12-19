@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import time
+import types
 
 from changelog_notes import since_0110
 from conftest import KIT
@@ -733,6 +734,56 @@ def test_old_pythons_short_report_names_the_previews_line_only_with_a_wrangler_c
         assert line["group"] == "Previews" and line["status"] == "cant_check", line
     for root in (plain, area):
         assert "previews.setup" not in {ln["id"] for ln in _old_report(root)["lines"]}, root
+
+
+def test_old_pythons_short_report_finds_a_wrangler_config_below_the_root_as_the_full_doctor_does(tmp_path):
+    # #1114: the short report looks where the full doctor looks, through the one walk (#1117).
+    apps = _with(tmp_path, "apps", HEALTHY, {"apps/web/wrangler.toml": NO_BLOCK}, page=False)
+    deep_json = _with(tmp_path, "deep-json", HEALTHY, {"apps/web/api/wrangler.jsonc": JSONC}, page=False)
+    dangling = _with(tmp_path, "dangling-below", HEALTHY, {"apps/web/README.md": "notes"}, page=False)
+    (dangling / "apps/web/wrangler.toml").symlink_to(dangling / "apps/web/nowhere.toml")  # a broken link counts, as doctor's
+    for root in (apps, deep_json, dangling):
+        line = {ln["id"]: ln for ln in _old_report(root)["lines"]}["previews.setup"]
+        assert line["group"] == "Previews" and line["status"] == "cant_check", (root, line)
+    # A config only in `node_modules` or a hidden folder, or behind a link to a folder, gives no Previews line.
+    modules = _with(tmp_path, "modules", HEALTHY, {"node_modules/pkg/wrangler.toml": NO_BLOCK}, page=False)
+    hidden = _with(tmp_path, "hidden", HEALTHY, {".cache/web/wrangler.toml": NO_BLOCK}, page=False)
+    outside = _with(tmp_path, "outside", HEALTHY, {"web/wrangler.toml": NO_BLOCK}, page=False)
+    linked = _with(tmp_path, "linked", HEALTHY, {"apps/README.md": "notes"}, page=False)
+    (linked / "apps/web").symlink_to(outside / "web", target_is_directory=True)
+    for root in (modules, hidden, linked):
+        assert "previews.setup" not in {ln["id"] for ln in _old_report(root)["lines"]}, root
+
+
+def test_one_walk_in_old_python_gives_doctor_its_wrangler_configs_and_the_folders_it_couldnt_list(tmp_path):
+    # #1117: the names it looks for, the folders it skips and the links it doesn't follow are in `_old_python` alone.
+    from workflow import _old_python
+    root = _with(tmp_path, "walk", HEALTHY, {
+        "wrangler.toml": NO_BLOCK, "wrangler.jsonc": JSONC,
+        "b/wrangler.toml": NO_BLOCK, "a/x/wrangler.json": "{}", "a/wrangler.toml": NO_BLOCK,
+        "node_modules/pkg/wrangler.toml": NO_BLOCK, ".hidden/wrangler.toml": NO_BLOCK,
+    }, page=False)
+    outside = _with(tmp_path, "walk-outside", HEALTHY, {"web/wrangler.toml": NO_BLOCK}, page=False)
+    (root / "c").symlink_to(outside / "web", target_is_directory=True)
+    deep = _too_long_to_open(root, NO_BLOCK)
+    want = (["wrangler.jsonc", "wrangler.toml", "a/wrangler.toml", "a/x/wrangler.json", "b/wrangler.toml"], [deep])
+    assert _old_python.wrangler_configs(str(root)) == want
+    assert doctor._wrangler_configs(types.SimpleNamespace(root=root)) == want
+    # Doctor names the same objects, never a copy of its own.
+    assert doctor.WRANGLER_TOML is _old_python.WRANGLER_TOML and doctor.WRANGLER_JSON is _old_python.WRANGLER_JSON
+    assert not hasattr(doctor, "WRANGLER_SKIPPED") and _old_python.WRANGLER_SKIPPED == ("node_modules",)
+    source = inspect.getsource(doctor)
+    assert "os.walk(" not in inspect.getsource(doctor._wrangler_configs) and '"node_modules"' not in source
+    assert not hasattr(_old_python, "_WRANGLER_CONFIGS")
+    page = (KIT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8")
+    line = next(ln for ln in page.splitlines() if ln.startswith("- `wrangler_configs`: in `_old_python.py`"))
+    assert "the one walk" in line and "`_wrangler_configs`" in line and "#1117" in line, line
+
+
+def test_old_pythons_comment_says_the_previews_line_comes_with_a_config_at_the_root_or_below_it():
+    text = (KIT / "scripts/workflow/_old_python.py").read_text(encoding="utf-8")
+    assert "a Wrangler config at its root or a `[previews]` section" not in text
+    assert "a Wrangler config at its root or in a folder below it" in text
 
 
 # ---------- docs ----------
