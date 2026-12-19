@@ -5696,7 +5696,8 @@ def _solo_curl_ask(seg: Seg, profile: Profile, raw: str, read) -> str | None:
     return None
 
 
-def _mcp_ref(v) -> str:
+def _github_branch_name(v) -> str:
+    """A branch's name as GitHub reads one: spaces, `refs/` and `heads/` dropped."""
     return str(v or "").strip().removeprefix("refs/").removeprefix("heads/")
 
 
@@ -5717,12 +5718,12 @@ def _solo_mcp(name: str, inp: dict, profile: Profile) -> tuple[SoloRefusal, str]
     def is_base(v) -> bool:
         if v is not None and not isinstance(v, str):
             return True  # not a name the kit can read
-        b = _mcp_ref(v)
+        b = _github_branch_name(v)
         return not b or b.casefold() == base.casefold()  # as check_mcp's file writes compare it
 
     path = str(inp.get("path") or "…").lstrip("/")
     if name in GITHUB_WRITE_FILES and is_base(inp.get("branch")):
-        what = f"`{name}` writes files straight to `{base}`" + ("" if _mcp_ref(inp.get("branch")) else " (the default branch, as no branch is named)")
+        what = f"`{name}` writes files straight to `{base}`" + ("" if _github_branch_name(inp.get("branch")) else " (the default branch, as no branch is named)")
         hand = {
             "create_or_update_file": f"gh api -X PUT {q(f'repos/{r}/contents/{path}')} -f {q('branch=' + base)} -f message=… -f content=…",
             "delete_file": f"gh api -X DELETE {q(f'repos/{r}/contents/{path}')} -f {q('branch=' + base)} -f message=… -f sha=…",
@@ -5749,7 +5750,7 @@ def _solo_mcp(name: str, inp: dict, profile: Profile) -> tuple[SoloRefusal, str]
             "delete": f"gh api -X DELETE {q(f'repos/{r}/git/refs/heads/{base}')}",
             "rename": f"gh api -X POST {q(f'repos/{r}/branches/{base}/rename')} -f {q('new_name=' + str(inp.get('new_name') or '…'))}",
         }[m.group(1)]
-        return SoloRefusal(f"`{name}` changes the branch `{base}`" + ("" if isinstance(ref, str) and _mcp_ref(ref) else ", or one the kit can't read")), hand
+        return SoloRefusal(f"`{name}` changes the branch `{base}`" + ("" if isinstance(ref, str) and _github_branch_name(ref) else ", or one the kit can't read")), hand
     if "default_branch" in inp and re.search(r"(?:update|edit)_repo", low):
         return SoloRefusal(f"`{name}` changes the default branch, which is `{base}`"), f"gh repo edit {q(r)} --default-branch {q(str(inp.get('default_branch') or '…'))}"
     return None
@@ -10169,9 +10170,9 @@ def _ref_value(v: str | None) -> str | None:
 
 
 def _prototype_name(name: str) -> bool:
-    """A branch's name, as GitHub reads one (spaces, `refs/` and `heads/`
-    dropped), that is a `prototype/*` branch's, in any case."""
-    n = name.strip().removeprefix("refs/").removeprefix("heads/")
+    """A branch's name, as GitHub reads one (`_github_branch_name`), that is
+    a `prototype/*` branch's, in any case."""
+    n = _github_branch_name(name)
     return n.casefold().startswith("prototype/") and len(n) > len("prototype/")
 
 
@@ -10248,7 +10249,7 @@ def _judge_ref_write(
             continue
         if kind != "commit" and (kind == "name" or not re.fullmatch(r"[0-9a-fA-F]{4,64}", v.strip())):
             if _prototype_name(v):
-                carried = carried or f"its source is `{v.strip().removeprefix('refs/').removeprefix('heads/')}`"
+                carried = carried or f"its source is `{_github_branch_name(v)}`"
             continue
         where, why = _placed(v, d, code)
         if where == "prototype":

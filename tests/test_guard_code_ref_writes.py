@@ -369,6 +369,25 @@ def test_a_ticket_session_decides_as_today(tmp_path, monkeypatch, capsys):
         assert d == _decide(monkeypatch, capsys, other, mcp("create_branch", **inp), "ticket")[0], (inp, why)
 
 
+# ---------- the shared helpers, not copies of them ----------
+
+PAGE = KIT / "docs/architecture/scripts--workflow.md"
+
+
+def test_a_branch_name_is_read_as_github_reads_one_through_the_shared_helper():
+    """`_github_branch_name` (spaces, `refs/` and `heads/` dropped) is the one
+    reading, for solo mode's MCP checks and this rule alike."""
+    import inspect
+
+    from workflow import guard
+
+    for f in (guard._prototype_name, guard._judge_ref_write):
+        src = inspect.getsource(f)
+        assert 'removeprefix("heads/")' not in src and "_github_branch_name(" in src, f.__name__
+    assert "_github_branch_name(" in inspect.getsource(guard._solo_mcp)
+    assert "\n- `_github_branch_name`: in `guard.py`" in PAGE.read_text()
+
+
 # ---------- the changelog ----------
 
 
