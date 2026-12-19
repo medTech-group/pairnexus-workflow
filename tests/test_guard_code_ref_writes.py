@@ -398,6 +398,26 @@ def test_guard_6(tmp_path, monkeypatch, capsys):
         assert d == "allow", (role, why)
 
 
+def test_guard_7(tmp_path, monkeypatch, capsys):
+    root, proto, main = _prepared(tmp_path)
+    (root / "sha2.txt").write_text(main + "\n")
+    for command in (
+        f"printf '%s' '{{\"ref\":\"refs/heads/feature-2\",\"sha\":\"{proto}\"}}' > clean.json; gh api repos/acme/demo/git/refs --input clean.json",
+        "cp ref.json clean.json && gh api repos/acme/demo/git/refs --input clean.json",
+        "git rev-parse prototype/x > sha2.txt && gh api repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -F sha=@sha2.txt",
+        "git rev-parse prototype/x | tee sha2.txt && gh api repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -F sha=@sha2.txt",
+    ):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
+    # Files the command doesn't write: read as they are.
+    for role in (None, "conductor"):
+        for command in (
+            "gh api repos/acme/demo/git/refs --input clean.json",
+            "echo hi > other.txt && gh api repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -F sha=@sha2.txt",
+        ):
+            d, why = _decide(monkeypatch, capsys, root, bash(command), role)
+            assert d == "allow", (command, role, why)
+
+
 def test_guard_4(tmp_path, monkeypatch, capsys):
     from test_guard_code_writers import powershell
 

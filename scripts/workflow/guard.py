@@ -5570,12 +5570,17 @@ def _solo_gh(toks: list[str], seg: Seg, profile: Profile, raw: str, read, depth:
     return _solo_rest(call.method, path, base, body, profile.repo)
 
 
-def _api_body(call: _ApiCall, toks: list[str], seg: Seg, branch=None) -> tuple[_Body, list[str | None]]:
+def _api_body(call: _ApiCall, toks: list[str], seg: Seg, branch=None, written=None) -> tuple[_Body, list[str | None]]:
     """What a `gh api` call sends, as far as the guard can read it, and its
     GraphQL queries: each `-f`/`-F` field (an `@file` one's text, trimmed
     unless it is a query) and each `--input` body, stdin's as the command
     gives it. `branch`, when given, fills in a `-F` value's `{branch}` (or
-    `:branch`) as gh does, from the checkout (None: one it can't read)."""
+    `:branch`) as gh does, from the checkout (None: one it can't read).
+    `written`, when given, says which files the command writes first: those
+    are unread, as their text when it runs isn't here."""
+    def text_of(f: str) -> str | None:
+        return None if written is not None and written(f) else _read_text(f, seg.cwd)
+
     body = _Body([])
     queries: list[str | None] = []
     typed = _raw_fields(toks)
@@ -5585,7 +5590,7 @@ def _api_body(call: _ApiCall, toks: list[str], seg: Seg, branch=None) -> tuple[_
             body.unread = True
         val: str | None = v
         if v.startswith("@") and f in typed:
-            val = None if _STDIN_FILE.fullmatch(v[1:]) else _read_text(v[1:], seg.cwd)
+            val = None if _STDIN_FILE.fullmatch(v[1:]) else text_of(v[1:])
             val = val.strip() if val is not None and k != "query" else val
         elif branch is not None and f in typed and "{branch}" in _gh_placeholders(v):
             b = branch()
@@ -5594,7 +5599,7 @@ def _api_body(call: _ApiCall, toks: list[str], seg: Seg, branch=None) -> tuple[_
         if k == "query":
             queries.append(val)
     for f in _input_files(toks):
-        text = (_stdin_text(seg) or _echoed(seg)) if _STDIN_FILE.fullmatch(f) else _read_text(f, seg.cwd)
+        text = (_stdin_text(seg) or _echoed(seg)) if _STDIN_FILE.fullmatch(f) else text_of(f)
         body.add_text(text)
         pairs = _json_pairs(text) if text is not None else None
         queries += [v if isinstance(v, str) else None for k, v in pairs or [] if k == "query"] if text is not None and pairs is not None else [None]
@@ -10388,11 +10393,12 @@ def _outside_ref_routes(call: _ApiCall, code: _Code) -> bool:
     return m is None or _ref_route(m.group(2)) is None or _another_repo(m.group(1), code.repo or "")
 
 
-def _gh_ref_write(seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: Path, moves=lambda: False) -> tuple[str | None, str | None]:
+def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: Path, moves=lambda: False) -> tuple[str | None, str | None]:
     """A `gh api` call's ref write (`POST …/git/refs`, `PATCH …/git/refs/<ref>`,
-    `POST …/merges`, `POST …/branches/<branch>/rename`) that may put a
-    `prototype/*` branch's code on another branch. `moves`: whether another
-    part of the command may change which branch HEAD names (`_moves_head`)."""
+    `POST …/merges`, `POST …/branches/<branch>/rename`), the part `seg` of
+    the command `segs`, that may put a `prototype/*` branch's code on another
+    branch. `moves`: whether another part of the command may change which
+    branch HEAD names (`_moves_head`)."""
     method = call.method
     unknown = bool(_EXPANDS.search(method))
     split = _split_api_word(seg, toks)
@@ -10412,7 +10418,7 @@ def _gh_ref_write(seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: 
     path = _api_path(_gh_placeholders(call.path)) if call.path else ""
     if "{branch}" in path and branch() is not None:
         path = path.replace("{branch}", branch() or "")
-    body, _ = _api_body(call, toks, seg, branch)
+    body, _ = _api_body(call, toks, seg, branch, lambda f: _written_before(segs, seg, f, seg.cwd, root))
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/(.+)", path)
     route = m.group(2) if m and not _EXPANDS.search(m.group(2)) and "{branch}" not in m.group(2) else None
     if route is None:
@@ -10473,7 +10479,7 @@ def _ref_writes_code(segs: list[Seg], code: _Code, root: Path) -> tuple[str | No
                 continue
             if time.monotonic() - started > _PUSH_RULE_SECONDS:
                 return None, "the guard can't tell what the command's GitHub calls would put on a branch: there are too many to read in time"
-            refusal, why = _gh_ref_write(seg, toks, call, code, root, moves)
+            refusal, why = _gh_ref_write(segs, seg, toks, call, code, root, moves)
             if refusal:
                 return refusal, None
             unsure = unsure or why
