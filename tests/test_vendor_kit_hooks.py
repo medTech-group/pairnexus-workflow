@@ -192,6 +192,22 @@ def test_the_changelog_note_says_what_update_does_to_an_edited_guard_entry():
     assert "no longer names the kit's CLI is a hook of the project's own: update keeps it" in updating
 
 
+def test_update_drops_a_project_hook_whose_command_calls_the_kits_cli(mattpocock, kit, proj):
+    """What doctor's `kit.hooks` fix line says the update does: a project's own
+    hook whose command calls the kit's CLI goes, beside the guard or in an entry
+    of its own; the kit's entries are written as this kit writes them."""
+    own = f"./lint.sh && python3 {CLI_PATH} status"
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    s = _settings(proj)
+    s["hooks"]["PreToolUse"][0]["hooks"].append({"type": "command", "command": own})
+    s["hooks"]["Stop"].append({"hooks": [{"type": "command", "command": own}]})
+    _write_settings(proj, s)
+    assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    after = _settings(proj)
+    assert own not in json.dumps(after)
+    assert after["hooks"] == vendor.KIT_HOOKS
+
+
 # ---------- `vendor install` without `git` ----------
 
 
