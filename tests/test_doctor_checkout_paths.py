@@ -109,6 +109,25 @@ def test_a_long_path_in_a_sibling_folder_is_cut_but_never_named_relative_to_the_
     assert shown[("--checks", "above")].startswith("~/proj2/ddd"), shown
 
 
+def test_the_checkouts_path_before_a_cut_in_a_message_keeps_it_whole(tmp_path):
+    # A cut sibling path can end just after the checkout's path
+    # (`<root>…ddd…/checks.json`); pytest's tmp_path is too long to reach that
+    # through `doctor --json`, so `_relative` is called as doctor calls it.
+    from test_doctor_architecture import _inputs
+    from workflow import doctor
+
+    root = tmp_path / "x" / "proj"
+    root.mkdir(parents=True)
+    i = _inputs(root)
+    r = str(root)
+    assert doctor._relative(i, r + "…ddd…/checks.json") == r + "…ddd…/checks.json"
+    assert doctor._relative(i, r + "2/c.json") == r + "2/c.json"
+    # Still left out where no name goes on after it.
+    assert doctor._relative(i, r) == "."
+    assert doctor._relative(i, f"in {r}: denied") == "in .: denied"
+    assert doctor._relative(i, r + "/input/c.json") == "input/c.json"
+
+
 # A checkout reached through a symlink (Known defects #950)
 
 
