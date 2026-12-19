@@ -17,6 +17,8 @@ import os
 import subprocess
 import sys
 
+import pytest
+
 from changelog_notes import entry, released
 from conftest import KIT
 from workflow import cli
@@ -61,12 +63,17 @@ def _subenv(root, **extra) -> dict:
     return {**full, "CLAUDE_PROJECT_DIR": str(root), "WORKFLOW_UPDATE_CHECK": "off", **extra}
 
 
-def _closed_pipe(root, *args) -> subprocess.CompletedProcess:
+def _buffered(root) -> dict:
+    """`_subenv` as a user runs the CLI, `PYTHONUNBUFFERED` unset, so a short text waits in the buffer."""
+    return {k: v for k, v in _subenv(root).items() if k != "PYTHONUNBUFFERED"}
+
+
+def _closed_pipe(root, *args, env=None) -> subprocess.CompletedProcess:
     """The command run with standard output a pipe whose reader closed before it began."""
     r, w = os.pipe()
     os.close(r)
     try:
-        return subprocess.run([sys.executable, str(CLI), *args], cwd=root, env=_subenv(root),
+        return subprocess.run([sys.executable, "-B", str(CLI), *args], cwd=root, env=env or _subenv(root),
                               stdout=w, stderr=subprocess.PIPE, timeout=120)
     finally:
         os.close(w)
@@ -134,6 +141,74 @@ def test_a_closed_pipe_elsewhere_is_not_taken_for_the_output(monkeypatch, tmp_pa
         pass
     else:
         raise AssertionError("the command's own BrokenPipeError was hidden")
+
+
+# argparse's help, which ends in `SystemExit` before the command runs (#1067).
+
+HELPS = (["--help"], ["-h"], ["version", "--help"], ["profile", "--help"], ["merge-check", "--help"], ["vendor", "verify", "--help"])
+
+
+def _main(argv):
+    """`cli.main(argv)`'s exit code, argparse's `SystemExit` taken as one."""
+    try:
+        return cli.main(argv)
+    except SystemExit as e:
+        return e.code
+
+
+def test_help_into_a_closed_pipe_ends_quietly(monkeypatch, capsys, tmp_path):
+    """Help held in the buffer meets the closed pipe when `main` flushes it, not at exit, at write as at flush."""
+    _env(monkeypatch, tmp_path)
+    for argv in HELPS:
+        for at_flush in (False, True):
+            out = _Refusing(BrokenPipeError(errno.EPIPE, "Broken pipe"), at_flush=at_flush)
+            monkeypatch.setattr(sys, "stdout", out)
+            assert (_main(argv), capsys.readouterr().err) == (141, ""), (argv, at_flush)
+            assert sys.stdout is out
+
+
+def test_help_onto_a_full_disk_is_one_line_on_stderr(monkeypatch, capsys, tmp_path):
+    _env(monkeypatch, tmp_path)
+    for argv in HELPS:
+        for at_flush in (False, True):
+            monkeypatch.setattr(sys, "stdout", _Refusing(OSError(errno.ENOSPC, "No space left on device"), at_flush=at_flush))
+            assert (_main(argv), capsys.readouterr().err) == (1, "workflow: couldn't write the output: No space left on device\n"), (argv, at_flush)
+
+
+def test_a_usage_error_into_a_closed_pipe_still_exits_2(monkeypatch, capsys, tmp_path):
+    """The other side: a usage error writes nothing to standard output, so flushing it leaves argparse's exit 2."""
+    _env(monkeypatch, tmp_path)
+    for at_flush in (False, True):
+        out = _Refusing(BrokenPipeError(errno.EPIPE, "Broken pipe"), at_flush=at_flush)
+        monkeypatch.setattr(sys, "stdout", out)
+        assert _main(["version", "--no-such-flag"]) == 2
+        assert "--no-such-flag" in capsys.readouterr().err
+        assert sys.stdout is out
+
+
+def test_help_into_a_closed_pipe_as_a_subprocess(tmp_path):
+    """With `PYTHONUNBUFFERED` unset, as users run it: a short help as a long one, 141 quietly."""
+    for args in HELPS:
+        p = _closed_pipe(tmp_path, *args, env=_buffered(tmp_path))
+        assert (p.returncode, p.stderr.decode()) == (141, ""), args
+
+
+@pytest.mark.skipif(not os.path.exists("/dev/full"), reason="needs /dev/full")
+def test_help_onto_a_full_disk_as_a_subprocess(tmp_path):
+    for args in HELPS:
+        with open("/dev/full", "wb") as full:
+            p = subprocess.run([sys.executable, "-B", str(CLI), *args], cwd=tmp_path, env=_buffered(tmp_path),
+                               stdout=full, stderr=subprocess.PIPE, timeout=120)
+        assert (p.returncode, p.stderr.decode()) == (1, "workflow: couldn't write the output: No space left on device\n"), args
+
+
+def test_the_page_and_the_changelog_say_help_meets_a_failing_output():
+    lines = (KIT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8").splitlines()
+    stdout = next(l for l in lines if l.startswith("- `_Stdout`: in `cli.py`"))
+    assert "when argparse ends with `SystemExit`" in stdout
+    note = entry("#1067")
+    assert "every command's `--help` into a closed pipe now exit 141 quietly" in note
+    assert "tests/test_cli_output_errors.py" in note
 
 
 # A write error.

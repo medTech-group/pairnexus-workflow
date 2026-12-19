@@ -2853,7 +2853,12 @@ def main(argv: list[str] | None = None) -> int:
     # output, argparse writes it as it always has.
     sys.stdout = None if out is None else _Stdout(out)
     try:
-        a = p.parse_args(argv)
+        try:
+            a = p.parse_args(argv)
+        except SystemExit:  # argparse's help, or a usage error
+            if sys.stdout is not None:
+                sys.stdout.flush()  # help meets a closed pipe here, not at exit
+            raise
         if a.cmd == "charter" and a.action in {"validate", "markdown", "diff", "reuse", "pin-plan", "estimate"} and not a.file:
             p.error("give the charter file")
         if a.cmd == "charter" and a.action == "diff" and not a.other:
