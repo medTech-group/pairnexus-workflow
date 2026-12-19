@@ -267,6 +267,28 @@ def test_out_under_strict_ascii_escapes(monkeypatch, capsys, tmp_path):
     assert raw.getvalue().decode("ascii") == "a \\u2026 b \\u2192 .claude/\\xe9\\U0001f600\\u4e2d.md\n"
 
 
+def _own_handler(monkeypatch, tmp_path, encoding, errors, text):
+    """Run a command printing `text` through `cli.main` into an output with its own error handler; its bytes."""
+    _env(monkeypatch, tmp_path)
+    raw = io.BytesIO()
+    out = io.TextIOWrapper(raw, encoding=encoding, errors=errors, newline="\n")
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(cli, "cmd_version", lambda a: cli._out(text) or 0)
+    assert cli.main(["version", "--repo"]) == 0
+    out.flush()
+    return raw.getvalue()
+
+
+def test_an_output_with_its_own_replace_handler_keeps_it(monkeypatch, capsys, tmp_path):
+    """`PYTHONIOENCODING=ascii:replace`: the output's own `?`, not a backslash escape."""
+    assert _own_handler(monkeypatch, tmp_path, "ascii", "replace", "a \u00a7 b") == b"a ? b\n"
+
+
+def test_an_output_with_its_own_surrogateescape_handler_keeps_it(monkeypatch, capsys, tmp_path):
+    """UTF-8 mode or a POSIX locale: a byte read from a file name is written back as that byte."""
+    assert _own_handler(monkeypatch, tmp_path, "utf-8", "surrogateescape", "a \udcff b") == b"a \xff b\n"
+
+
 MERGE_NAME = ".claude/\u00e9\U0001f600\u4e2d.md"
 MERGE_ESCAPED = ".claude/\\xe9\\U0001f600\\u4e2d.md"
 

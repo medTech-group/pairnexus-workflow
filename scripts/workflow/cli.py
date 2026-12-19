@@ -251,9 +251,12 @@ class _OutputError(Exception):
 
 
 class _Stdout:
-    """Standard output while `main` runs a command (#328): text is escaped as
-    `_print_text` escapes it, and a failed write raises `_OutputError`, told
-    apart from the command's own `OSError`s; its byte `buffer` too."""
+    """Standard output while `main` runs a command (#328): text is written as
+    it is, and escaped as `_print_text` escapes it only where the output's
+    encoding refuses a character, so an output with its own error handler
+    (`replace`, `surrogateescape`) keeps it; a failed write raises
+    `_OutputError`, told apart from the command's own `OSError`s; its byte
+    `buffer` too."""
 
     def __init__(self, stream):
         self._stream = stream
@@ -266,7 +269,10 @@ class _Stdout:
         return _Stdout(self._stream.buffer)
 
     def write(self, s):
-        return self._do("write", _escaped(s, getattr(self._stream, "encoding", None)))
+        try:
+            return self._do("write", s)
+        except UnicodeEncodeError:
+            return self._do("write", _escaped(s, getattr(self._stream, "encoding", None)))
 
     def flush(self):
         return self._do("flush")
