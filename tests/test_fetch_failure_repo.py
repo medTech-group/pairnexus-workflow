@@ -6,14 +6,12 @@ Run through `cli.main`, with the fake `gh` on the PATH, on each failure:
 refuses the next-page link (#568).
 """
 
-import re
-
 import pytest
 
 import fake_gh
 from changelog_notes import entry
+from profile_patches import past_the_profile
 from workflow import charter, cli, fetch, state
-from workflow import issues as issues_mod
 
 QUERY = "issues?state=all&per_page=100"
 AGAIN = "Fetch with the GitHub MCP tools instead and pass --issues/--prs files."
@@ -31,10 +29,11 @@ REPOS = pytest.mark.parametrize(
 
 def _project(monkeypatch, tmp_path, repo_toml: str = '"acme/demo"'):
     # The profile refuses a control character in project.repo since #821
-    # (`tests/test_profile_repo_control.py`), so the newline cases reach
-    # `_fetch` only past that check: they still test that `_fetch` shows any
+    # (`tests/test_profile_repo_control.py`), and any repo GitHub wouldn't
+    # name since #327 (`tests/test_profile_values.py`), so these cases reach
+    # `_fetch` only past both checks: they still test that `_fetch` shows any
     # repo it is given escaped.
-    monkeypatch.setattr(issues_mod, "CC", re.compile(r"(?!)"))  # the shared Cc test, `issues.has_control` (#823)
+    past_the_profile(monkeypatch)  # `tests/profile_patches.py`: `issues.CC` and `profile.REPO` (#1045)
     (tmp_path / ".claude/workflow").mkdir(parents=True)
     (tmp_path / ".claude/workflow/profile.toml").write_text(f'[project]\nname = "demo"\nrepo = {repo_toml}\n', encoding="utf-8")
     monkeypatch.chdir(tmp_path)

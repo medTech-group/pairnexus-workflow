@@ -1043,6 +1043,8 @@ def cmd_state(a) -> int:
                 "as if new; pass the id of its newest comment (or 0 when it has none)",
                 file=sys.stderr,
             )
+        if a.issue is not None:
+            state_mod.record_issue(project_root(), a.issue)
         _out(s)
         return 0
     body = _read(a.body)
@@ -1072,10 +1074,17 @@ def cmd_state(a) -> int:
         s = state_mod.patch(cur, _json(a.patch))
     # The body and the state's own problems first, then the charter against the profile.
     new = state_mod.put(body, s)
+    # A body without its charter section is one the run can't resume from (#324).
+    section = charter_mod.section_problem(new) if a.action == "put" else None
+    if section:
+        print(f"workflow state: refusing to write the state. The body has no charter section: {section}", file=sys.stderr)
+        return 1
     problems = _charter_change_problems(cur, s)
     if problems:
         print("workflow state: refusing to write the state. The charter has problems:\n- " + "\n- ".join(problems), file=sys.stderr)
         return 1
+    if a.issue is not None:
+        state_mod.record_issue(project_root(), a.issue)
     if a.out:
         Path(a.out).write_text(new, encoding="utf-8")
     else:
@@ -1362,6 +1371,13 @@ def _head(v: str) -> str:
     if not state_mod.is_head(v.lower()):
         raise argparse.ArgumentTypeError(f"'{reviews_mod._shown(v, 50)}' isn't a head commit's full SHA (40 hex characters)")
     return v.lower()
+
+
+def _issue(v: str) -> int:
+    n = state_mod.issue_number(v)
+    if n is None:
+        raise argparse.ArgumentTypeError(f"'{reviews_mod._shown(v, 50)}' isn't the tracking issue's number, a whole number above 0")
+    return n
 
 
 def _sha(v: str) -> str:
@@ -2545,6 +2561,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--state")
     s.add_argument("--patch")
     s.add_argument("--out")
+    s.add_argument(
+        "--issue",
+        type=_issue,
+        metavar="N",
+        help="init, put: the tracking issue's number, recorded in .workflow/run/issue (git-ignored) for the guard",
+    )
     s.set_defaults(fn=cmd_state)
 
     s = sub.add_parser("render")
@@ -2739,6 +2761,8 @@ def main(argv: list[str] | None = None) -> int:
         p.error("state init needs --charter and --run-id")
     if a.cmd == "state" and a.action != "init" and not a.body:
         p.error("give --body (the tracking issue's body, a file or -)")
+    if a.cmd == "state" and a.issue is not None and a.action not in ("init", "put"):
+        p.error("--issue is for state init and state put")
     if a.cmd == "state" and a.action == "put" and not a.state:
         p.error("state put needs --state")
     if a.cmd == "state" and a.action == "patch" and not a.patch:

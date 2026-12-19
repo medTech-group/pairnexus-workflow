@@ -64,6 +64,7 @@ from . import architecture as architecture_mod
 from . import estimate as estimate_mod
 from . import fetch as fetch_mod
 from . import issues as issues_mod
+from . import masks
 from . import posts as posts_mod
 from . import proc as proc_mod
 from . import profile as profile_mod
@@ -236,7 +237,8 @@ def _run(i: Inputs, argv: list[str], timeout: float | None = None, stderr: bool 
         return Ran("timeout")
     out, err = done.out, done.err
     if done.code:
-        said = (err or b"").decode("utf-8", "replace").strip().splitlines()
+        # Masked before the cut, so a credential it cuts in half is still masked (#326).
+        said = masks.mask((err or b"").decode("utf-8", "replace").strip()).splitlines()
         return Ran("failed", err="\n".join(said[-3:])[:600] if said else f"exit {done.code}", code=done.code, said=bool(said))
     try:
         return Ran("ok", out.decode("utf-8", errors))
@@ -1313,7 +1315,10 @@ def _again(give: str = GIVE_FILES) -> Words:
 
 
 def _scrubbed(i: Inputs, text: str) -> str:
-    """Text from `gh`, on one line, with the home directory as `~`."""
+    """Text from `gh`, on one line, its credentials masked (`masks.mask`,
+    before the cut, so a token cut in half is still masked), with the home
+    directory as `~`."""
+    text = masks.mask(text)
     home = (i.environ.get("HOME") or "").rstrip(os.sep)
     for h in dict.fromkeys((home, os.path.realpath(home) if home else "")):
         if h and h != os.sep:

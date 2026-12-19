@@ -41,7 +41,7 @@ def _charter(mode="session"):
 
 def _body(tmp_path, c=None):
     b = tmp_path / "body.md"
-    b.write_text(state.put("# Tracking\n", state.empty(c or _charter())))
+    b.write_text(state.put("# Tracking\n\n<!-- workflow-charter:begin -->\n## Run charter\n<!-- workflow-charter:end -->\n", state.empty(c or _charter())))
     return b
 
 
@@ -140,7 +140,7 @@ def test_put_checks_a_changed_charter(tmp_path):
     p = _cli("state", "put", "--body", str(b), "--state", str(sf), env=env)
     assert p.returncode == 0, p.stderr
     # A first put, into a body with no block, checks the charter it adds.
-    b.write_text("# Tracking\n")
+    b.write_text("# Tracking\n\n<!-- workflow-charter:begin -->\n## Run charter\n<!-- workflow-charter:end -->\n")
     s["charter"]["merge"]["mode"] = "auto-merge"
     sf.write_text(json.dumps(s))
     p = _cli("state", "put", "--body", str(b), "--state", str(sf), env=env)
@@ -214,7 +214,7 @@ def test_put_still_replaces_a_block_that_isnt_json(tmp_path):
     # Review round 2: the documented way to recover a broken block.
     env = _profile(tmp_path, ruleset=True)
     b = tmp_path / "body.md"
-    b.write_text(f"# Tracking\n\n{state.BEGIN}\n```json\n{{not json\n```\n{state.END}\n")
+    b.write_text(f"# Tracking\n\n<!-- workflow-charter:begin -->\n## Run charter\n<!-- workflow-charter:end -->\n\n{state.BEGIN}\n```json\n{{not json\n```\n{state.END}\n")
     sf = tmp_path / "state.json"
     sf.write_text(json.dumps(state.empty(_charter())))
     p = _cli("state", "put", "--body", str(b), "--state", str(sf), env=env)

@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+**The architecture page says a test patches both `issues.CC` and `profile.REPO` to get an awkward `project.repo` past the profile** (#1045). Split out of #1042's pull request #1044, and the fix #1042's note says is in #1045. `docs/architecture/scripts--workflow.md`'s `has_control` line said patching `issues.CC` was enough, but since #327 `profile.parse` also checks the repo against `profile.REPO`, so `acme/de\nmo` was still refused with "project.repo must be owner/repo". The line now names both patches, and the new shared test helper `past_the_profile` in `tests/profile_patches.py` makes them: it takes any repo with exactly one `/`, as before #327, an empty owner or name (`acme/`, `/demo`, `/`) among them, while `profile.parse`'s own one-`/` check still refuses `acme`, `acme/de/mo` and `""`, as the page now says. `docs/architecture/tests.md` lists the helper, and the three tests that kept their own copy of the two patches use it.
+
+- **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_profile_repo_past_the_profile.py`.
+
+**The architecture page's line on getting a `project.repo` past the profile is fixed in #1045** (#1042). Found in Correctness pass 2 of #327's pull request #1038: `docs/architecture/scripts--workflow.md`'s `has_control` line says a test that needs a control character past the profile patches `issues.CC`, which since #327 no longer gets such a repo past `profile.REPO`. The page's fix was split out to #1045; this change leaves the page as it is.
+
+- **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_profile_repo_patch_doc.py`.
+
+**`workflow state put` refuses a body without the run's charter, and records the run's issue** (#324, part 1 of #200). In a pair-drop run, a tracking issue's body was replaced by a placeholder, and for about a minute the run's charter and state were gone. `state put` now refuses a body without one charter section (one `<!-- workflow-charter:begin -->`, then one `<!-- workflow-charter:end -->`), in the words `charter splice` uses, and writes nothing to `--out`; it already refused an invalid state. `state init` and `state put` take `--issue <n>`, the tracking issue's number, and record it in `.workflow/run/issue` (git-ignored), where the guard will read which issue is the run's (#325); a number that isn't a whole number above 0 is refused. The conductor skill's "To write it" step now updates the issue only with the `--out` file `state put` wrote, never with a body typed into the tool call, and passes `--issue`; the kick-off's `state init` records the tracking issue's number the same way.
+
+- **For projects updating:** nothing to do. A run in progress records its issue at the conductor's next state write. `VERSION` is unchanged. Tests: `tests/test_state_put_charter.py`.
+
+**Doctor masks credentials in `gh`'s error text** (#326). A `gh` call that failed reached doctor's report with only the home directory and the checkout's path taken out, so a token in `gh`'s error message was shown in the terminal and in anything the report was pasted into. Doctor now masks it first, as `…`: a URL's `user:password@`, a token variable's value (`GH_TOKEN=…`), an `Authorization:` or `Bearer` header, and GitHub's tokens on their own (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` and `github_pat_`). It masks before cutting the text to length, so a token cut in half is still masked. The guard and doctor share one masking function, `scripts/workflow/masks.py`, so the guard's command to run by hand now masks GitHub's tokens on their own too.
+
+- **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_masks.py`.
+
+**The profile refuses a malformed `project.repo` and a `base_branch` or environment that isn't text** (#327). `workflow profile check`, and every command that reads the profile, now refuse:
+- a `project.repo` that isn't a GitHub `owner/name` (`a/b?x`, `a/..`, `-a/b`, `a/b.git`, a backtick or a letter outside ASCII), by the rule `workflow adopt` already used for `--repo`, now one rule in `profile.py`, in the words "project.repo must be owner/repo";
+- a `project.base_branch`, `run.ticket_environment` or `run.conductor_environment` that isn't text (`base_branch = 5`, a list or a table), which was read as its text before;
+- a `project.base_branch` written as `refs/heads/main` (from #319), with a message naming the field, as the profile refuses `project.owner` written with its `@` rather than stripping it.
+
+The experience warning now says "neither new nor developer".
+
+- **For projects updating:** a profile that `workflow profile check` passed before can now be refused for one of these; write the value as the refusal says. `VERSION` is unchanged. Tests: `tests/test_profile_values.py`, and `tests/test_profile_repo_control.py`, whose backtick, right-to-left override and accented names, left to this ticket, are now refused.
+
 **Vendoring keeps a project's own hooks, checks the guard's entry in full, and needs no `git`** (#333).
 - **`vendor update`** told the kit's hooks from the project's by the kit's CLI path appearing anywhere in a hook's command, so it dropped a project's own hook that calls the CLI (one that runs `workflow status` after its own step). It now goes by the whole command the kit writes, this version's or an earlier one's, so the project's hook is kept and the kit's own entries are still replaced.
 - **`vendor verify`** only checked that a kit hook was there. It now compares the guard's entry with the one the kit writes, its matcher, `timeout` and `onFailure` included, and fails on one that differs, naming how, with `vendor update` as the fix: a guard that times out without blocking breaks "The guard never fails open". Its JSON adds `guard_differs`.
