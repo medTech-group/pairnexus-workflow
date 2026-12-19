@@ -10179,7 +10179,6 @@ def _unsure_code(unsure: str, role: str, code: _Code) -> Decision:
 
 # The fields that name a ref write's source or destination: a path the shell fills in beside one may be a ref write.
 _REF_FIELDS = ("ref", "sha", "head", "base", "new_name")
-_PROTOTYPE_HOLDERS = 50  # the most `prototype/*` refs read one by one to name the one a commit is on
 
 
 def _ref_value(v: str | None) -> str | None:
@@ -10214,7 +10213,9 @@ def _holder(ref: str) -> str:
 def _placed(text: str | None, d: str, code: _Code) -> tuple[str, str]:
     """Where a commit a ref write names is, read in the clone `d`: ("", "")
     when it is on the remote already, ("prototype", what says so) when it
-    shares a commit with a `prototype/*` branch's refs, else ("unsure", why)."""
+    shares a commit with a `prototype/*` branch's refs, else ("unsure", why).
+    What says so names a `prototype/*` ref: one the commit is on, else one
+    holding the newest commit they share (`_sharing`)."""
     t = _ref_value(text)
     t = t.strip() if t is not None else None
     if not t:
@@ -10232,21 +10233,40 @@ def _placed(text: str | None, d: str, code: _Code) -> tuple[str, str]:
     fetch_urls, remotes = _remotes(listed, cfg)
     known = _on_remote(fetch_urls, remotes, cfg, code.repo)
 
-    def count(*leave_out: str) -> int | None:
-        got, _ = _memo_read(d, [], "rev-list", "--count", "--not", *known, *leave_out, "--not", "--end-of-options", full, sep="\n")
-        return int(got[0]) if got and got[0].isdigit() else None
+    def listed(*leave_out: str) -> list[str] | None:
+        got, _ = _memo_read(d, [], "rev-list", "--topo-order", "--not", *known, *leave_out, "--not", "--end-of-options", full, sep="\n")
+        return got
 
-    new = count()
-    if new == 0:
+    new = listed()
+    if new == []:
         return "", ""
     protos, err = _memo_read(d, [], "for-each-ref", "--format=%(refname)", *_PROTOTYPE_REFS, sep="\n")
-    outside = count(*protos) if new is not None and protos else new
+    outside = listed(*protos) if new is not None and protos else new
     if new is None or protos is None or outside is None:
         return "unsure", f"the guard couldn't read where commit {full[:7]} is" + (f" ({err})" if err else "")
-    if outside == new:
+    if len(outside) == len(new):
         return "unsure", f"commit {full[:7]} isn't on the remote's branches as the clone here knows them: `git fetch` first"
-    holder = next((r for r in protos[:_PROTOTYPE_HOLDERS] if (count(r) or 0) < new), None)
-    return "prototype", f"commit {full[:7]} is on " + (_holder(holder) if holder else "a `prototype/*` branch's ref")
+    return "prototype", f"commit {full[:7]} " + _sharing(d, full, new, set(outside))
+
+
+def _sharing(d: str, full: str, new: list[str], outside: set[str]) -> str:
+    """What a commit (`full`) that shares commits with `prototype/*` refs
+    holds, as a refusal says it: "is on" the first ref holding it, else
+    "carries the code of" the first ref holding the newest commit they share
+    (one whose tip it holds first). `new` is its commits not on the remote,
+    newest first; `outside`, those on no `prototype/*` ref. A ref is named
+    only when git says it holds the commit."""
+    on, _ = _memo_read(d, [], "for-each-ref", "--format=%(refname)", "--contains", full, *_PROTOTYPE_REFS, sep="\n")
+    if on:
+        return "is on " + _holder(on[0])
+    shared = next((c for c in new if c not in outside), None)
+    got, _ = _memo_read(d, [], "for-each-ref", "--format=%(objectname) %(refname)", "--contains", shared, *_PROTOTYPE_REFS, sep="\n") if shared else (None, "")
+    holders = [line.split(" ", 1) for line in got or [] if " " in line]
+    if not holders:
+        return "carries a `prototype/*` branch's code"
+    tips = set(new)
+    tip, ref = next((h for h in holders if h[0] in tips), holders[0])
+    return ("carries the code of " if tip in tips else "carries some of the code of ") + _holder(ref)
 
 
 def _judge_ref_write(

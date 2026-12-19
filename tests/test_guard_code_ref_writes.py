@@ -232,6 +232,40 @@ def test_a_prototype_branch_only_on_the_local_clone_counts_too(tmp_path, monkeyp
     assert d == "deny" and "`prototype/x`" in why, why
 
 
+def test_the_refusal_names_the_branch_among_many_prototype_branches(tmp_path, monkeypatch, capsys):
+    """However many `prototype/*` branches there are, the one holding the
+    commit is named."""
+    root, proto, main = _prepared(tmp_path)
+    for n in range(59):
+        git(root, "branch", f"prototype/a{n:02}", "origin/main")
+    git(root, "push", "-q", "origin", "refs/heads/prototype/a*:refs/heads/prototype/a*")
+    for role in (None, "conductor"):
+        d, why = _decide(monkeypatch, capsys, root, bash(_fill(CARRIES[0], proto, main)), role)
+        assert d == "deny" and f"commit {proto[:7]} is on `prototype/x`" in why, (role, why)
+
+
+def test_the_refusal_says_on_only_of_a_branch_the_commit_is_on(tmp_path, monkeypatch, capsys):
+    """A commit on top of `prototype/x` (with a docs change of its own)
+    carries its code, but is on no `prototype/*` branch: the refusal says
+    so, naming `prototype/x`, never `prototype/local`, which branched off
+    it with a commit of its own and doesn't hold the commit."""
+    root, proto, main = _prepared(tmp_path)
+    git(root, "checkout", "-q", "-b", "prototype/local", "prototype/x")
+    (root / "docs/local.md").write_text("local\n")
+    git(root, "add", "docs/local.md")
+    git(root, "commit", "-qm", "local")
+    git(root, "checkout", "-q", "-b", "docschild", "prototype/x")
+    (root / "docs/more.md").write_text("more\n")
+    git(root, "add", "docs/more.md")
+    git(root, "commit", "-qm", "docs")
+    top = git(root, "rev-parse", "HEAD").strip()
+    git(root, "checkout", "-q", "feature")
+    for role in (None, "conductor"):
+        d, why = _decide(monkeypatch, capsys, root, bash(f"gh api -X POST repos/acme/demo/git/refs -f ref=refs/heads/f2 -f sha={top}"), role)
+        assert d == "deny" and f"commit {top[:7]} carries the code of `prototype/x`" in why, (role, why)
+        assert "is on" not in why and "prototype/local" not in why, (role, why)
+
+
 def test_the_branch_gh_fills_in_is_the_checkouts(tmp_path, monkeypatch, capsys):
     """gh fills `{branch}` in from the checkout, in the path and in `-F` fields."""
     root, proto, main = _prepared(tmp_path, branch="feature")
