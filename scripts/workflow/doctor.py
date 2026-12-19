@@ -3681,20 +3681,26 @@ def _previews_page(i: Inputs) -> str:
         return f"the kit's `docs/previews.md` (`{_home(i, page)}`)"
 
 
-def _wrangler_configs(i: Inputs) -> list[str]:
+def _wrangler_configs(i: Inputs) -> tuple[list[str], list[str]]:
     """The Wrangler configs in the checkout, as paths from its root (POSIX):
     the root's first, then each folder below it, in order, the JSON ones
     first in each folder. Hidden folders (a name starting with `.`) and
     `WRANGLER_SKIPPED` are never searched, a link to a folder is never
-    followed, and a folder that can't be read is passed over. A config that
-    isn't a regular file counts (a folder, a broken link), to be named."""
-    found = []
-    for folder, folders, files in os.walk(i.root, onerror=lambda e: None):
+    followed, and a folder that can't be listed (permission denied, a path
+    too long to open) is given beside them, as a path from the root, since
+    it may hold one (#1122). A config that isn't a regular file counts (a
+    folder, a broken link), to be named."""
+    found, unlisted = [], []
+
+    def cant_list(e: OSError) -> None:
+        unlisted.append(PurePosixPath(*Path(os.path.relpath(e.filename or i.root, i.root)).parts).as_posix())
+
+    for folder, folders, files in os.walk(i.root, onerror=cant_list):
         here = set(files) | set(folders)
         rel = os.path.relpath(folder, i.root)
         found += [PurePosixPath(*Path(rel).parts, n).as_posix() for n in (*WRANGLER_JSON, WRANGLER_TOML) if n in here]
         folders[:] = sorted(d for d in folders if not d.startswith(".") and d not in WRANGLER_SKIPPED)
-    return found
+    return found, unlisted
 
 
 def _jsonc_text(text: str) -> str:
@@ -3767,7 +3773,7 @@ def check_previews(i: Inputs) -> list[Line]:
     g, id_ = "Previews", "previews.setup"
     if not i.root.is_dir():
         return []  # kit.profile says the folder isn't there
-    page, configs = _previews_page(i), _wrangler_configs(i)
+    page, (configs, unlisted) = _previews_page(i), _wrangler_configs(i)
     if i.profile is None:
         lines = [_access_gap(page)] if (i.profile_error or "").startswith(profile_mod.ACCESS_REFUSED) else []
         if configs:
@@ -3778,7 +3784,7 @@ def check_previews(i: Inputs) -> list[Line]:
         return lines
     p = i.profile.previews
     if not p.on:
-        urls = _preview_urls_line(i, page, configs) if i.profile.sensitive_patterns and configs else []
+        urls = _preview_urls_line(i, page, configs, unlisted) if i.profile.sensitive_patterns and configs else []
         at_root = [c for c in configs if "/" not in c]
         if p.section:  # turned off on purpose: no offer, so never a nag
             # The upgrade needs a Wrangler config at the root, so it's named only beside one.
@@ -3931,13 +3937,14 @@ def _preview_urls_open(data: dict) -> bool:
         for env in (envs.values() if isinstance(envs, dict) else ()))
 
 
-def _preview_urls_line(i: Inputs, page: str, configs: list[str]) -> list[Line]:
+def _preview_urls_line(i: Inputs, page: str, configs: list[str], unlisted: list[str]) -> list[Line]:
     """`previews.preview_urls`, on a project with `[sensitive]` patterns and
     try-it links off in the profile (#331): every Wrangler config must say
     `preview_urls = false`, or its pull requests can still get public links.
     A gap naming each config that doesn't; fine when each says `false`. A
-    config it can't read is never counted as saying `false`: with none
-    open, there's no line."""
+    folder the search couldn't list (`unlisted`) may hold one: with none
+    open, `cant_check` naming the first (#1122). A config it can't read is
+    never counted as saying `false`: with none open, there's no line."""
     g, id_ = "Previews", "previews.preview_urls"
     open_, unread = [], False
     for rel in configs:
@@ -3962,6 +3969,22 @@ def _preview_urls_line(i: Inputs, page: str, configs: list[str]) -> list[Line]:
             + (f" Or, to have try-it links, put Cloudflare Access on them first ({page}, step 7)." if at_root else ""),
             f"Set `preview_urls = false` (JSON: `\"preview_urls\": false`) in {files}, environments included, and Preview URLs "
             f"off in the dashboard" + ("; or put Cloudflare Access on them" if at_root else "") + f" ({page}, step 7).",
+        ))]
+    if unlisted:
+        folder = f"`{_shown_middle(unlisted[0])}`"
+        more = len(unlisted) - 1
+        also = Words(f" (and {more} more {_s(more, 'folder', 'folders')})", f" (+{more})") if more else Words("", "")
+        return [Line(g, id_, "cant_check", Words(
+            "Can't check that Cloudflare gives your pull requests no public links: your project has sensitive data and try-it links "
+            f"are off in the kit's profile, but the check couldn't search the folder {folder}{also.new}, where a Wrangler config "
+            "could still leave `preview_urls` on.",
+            f"[sensitive] with previews off, but {folder}{also.developer} couldn't be listed: a Wrangler config there is unchecked for preview_urls.",
+        ), Words(
+            f"Look in {folder} for a Wrangler config (`{WRANGLER_TOML}`, {' or '.join(f'`{n}`' for n in WRANGLER_JSON)}) and, if there's one, "
+            f"ask Claude to set `preview_urls = false` in it, in a pull request ({page}, step 7). Or make the folder readable, "
+            "or its path shorter, and run this again.",
+            f"Make {folder} listable (permissions, path length) and rerun, or check any `{WRANGLER_TOML}` or "
+            f"{' or '.join(f'`{n}`' for n in WRANGLER_JSON)} in it says `preview_urls = false` ({page}, step 7).",
         ))]
     if unread:
         return []
