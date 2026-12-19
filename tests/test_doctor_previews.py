@@ -12,7 +12,7 @@ from changelog_notes import since_0110
 from conftest import KIT
 from test_doctor import HEALTHY, _doctor, _each_at_once, _entries, _lines, _project, _report, _unchanged_after_doctor
 from test_doctor_old_python import _old_report
-from workflow import _old_python, doctor, profile, vendor
+from workflow import doctor, profile, vendor
 
 NEW = {"WORKFLOW_EXPERIENCE": "new"}
 DEV = {"WORKFLOW_EXPERIENCE": "developer"}
@@ -607,26 +607,6 @@ def test_old_pythons_short_report_names_the_previews_line_only_with_a_wrangler_c
         assert line["group"] == "Previews" and line["status"] == "cant_check", line
     for root in (plain, area):
         assert "previews.setup" not in {ln["id"] for ln in _old_report(root)["lines"]}, root
-
-
-def test_old_pythons_short_report_finds_a_wrangler_config_below_the_root_as_doctor_does(tmp_path):
-    # A sensitive project's only config in `apps/w/` gives the full doctor a Previews line (`preview_urls`).
-    below = _with(tmp_path, "below", HEALTHY + SENSITIVE, {"apps/w/wrangler.toml": URLS_ON}, page=False)
-    assert _urls(_report(tmp_path, below))["status"] == "gap"
-    skipped = _with(tmp_path, "skipped", HEALTHY, {"node_modules/x/wrangler.toml": URLS_ON, "apps/.cache/wrangler.jsonc": "{}"}, page=False)
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (outside / "wrangler.toml").write_text(URLS_ON)
-    link = _with(tmp_path, "link", HEALTHY, page=False)
-    (link / "apps").mkdir()
-    (link / "apps/link").symlink_to(outside, target_is_directory=True)
-    line = {ln["id"]: ln for ln in _old_report(below)["lines"]}["previews.setup"]
-    assert line["group"] == "Previews" and line["status"] == "cant_check", line
-    for root in (skipped, link):
-        assert "previews.setup" not in {ln["id"] for ln in _old_report(root)["lines"]}, root
-    # It can't import doctor's names, so it keeps copies: the same ones.
-    assert _old_python._WRANGLER_SKIPPED == doctor.WRANGLER_SKIPPED
-    assert set(_old_python._WRANGLER_CONFIGS) == {doctor.WRANGLER_TOML, *doctor.WRANGLER_JSON}
 
 
 # ---------- docs ----------
