@@ -347,8 +347,10 @@ _UNSURE = re.compile(r"[$`*?\[{]")  # a word sh may expand into another
 
 
 def _command_hash(command: str) -> str:
-    """A hook command's SHA-256, with its hook's name (`" hook <name>`) taken out."""
-    return hashlib.sha256(_HOOK_NAME.sub(r"\1{sub}", command).encode()).hexdigest()
+    """A hook command's SHA-256, with its hook's name (`" hook <name>`) taken
+    out. A lone surrogate, which JSON holds and UTF-8 can't, is hashed as it
+    is (`surrogatepass`), so such a command is never one the kit wrote."""
+    return hashlib.sha256(_HOOK_NAME.sub(r"\1{sub}", command).encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def _is_kit_hook(h: dict) -> bool:

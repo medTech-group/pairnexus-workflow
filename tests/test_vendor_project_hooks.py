@@ -126,6 +126,26 @@ def test_a_project_hook_calling_the_kits_cli_is_kept_through_two_updates(mattpoc
     assert _settings(proj)["hooks"]["Stop"] == [own, *vendor.KIT_HOOKS["Stop"]]
 
 
+SURROGATE = f'python3 "{CLI}" status; echo \ud800'  # a lone surrogate, valid in JSON as \ud800
+
+
+def test_a_hook_with_a_lone_surrogate_is_the_projects(mattpocock, kit, proj, capsys, tmp_path):
+    """A command JSON can hold but UTF-8 can't: verify, update and doctor
+    read it as the project's hook, with no traceback."""
+    assert not vendor._is_kit_hook(_hook(SURROGATE))
+    _install(kit, mattpocock, proj)
+    s = _settings(proj)
+    s["hooks"]["Stop"].append({"hooks": [_hook(SURROGATE)]})
+    _write_settings(proj, s)
+    code, r, err = _verify(proj, capsys)
+    assert code == 0 and r["hooks_ok"] and r["guard_ok"] is True, err
+    _update(kit, mattpocock, proj)
+    assert {"hooks": [_hook(SURROGATE)]} in _settings(proj)["hooks"]["Stop"]
+    assert "Traceback" not in capsys.readouterr().err
+    root = _project(tmp_path / "doctor", settings=s)
+    assert _line(tmp_path / "doctor", root, "kit.hooks")["status"] == "fine"
+
+
 def test_a_project_prompt_hook_calling_the_kits_cli_gets_the_twice_warning(mattpocock, kit, proj, capsys):
     """`_other_prompt_hooks` splits an entry's hooks as `merge_hooks` does: a
     project's UserPromptSubmit hook calling the kit's CLI is the project's,
