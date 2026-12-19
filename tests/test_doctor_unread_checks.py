@@ -164,6 +164,18 @@ def test_a_long_file_name_is_kept_whole_and_its_folders_are_cut(tmp_path):
     assert shown.startswith("…/very-very-") and shown.endswith("-long-checks.json") and len(shown) <= 120, shown
 
 
+def test_a_long_path_in_the_checkout_is_cut_after_the_checkouts_path_is_left_out(tmp_path):
+    # As for every file given on the command line (`_given`): --rulesets here.
+    root = _project(tmp_path, profile=PROTECTED)
+    rel = "/".join(f"sub-folder-with-a-long-name-{n}" for n in ("one", "two", "three")) + "/sub-folder-four/missing-rulesets.json"
+    report = _report(tmp_path, root, "--rulesets", str(root / rel), path=_bin(tmp_path, gh=False))
+    named = [ln for ln in report["lines"] if "--rulesets file (" in ln["message"]]
+    assert named, report["lines"]
+    for ln in named:
+        assert "the --rulesets file (sub-folder-with-a-long-name-one/" in ln["message"] and "/missing-rulesets.json)" in ln["message"], ln
+        assert str(root) not in ln["message"] and str(tmp_path) not in ln["message"], ln
+
+
 def test_a_long_json_errors_text_keeps_its_reason_beside_the_file_name(tmp_path):
     # Python's only long ValueError here: a number past its digit limit. Its
     # reason is at its start, so the text is cut at its end, never its middle.
