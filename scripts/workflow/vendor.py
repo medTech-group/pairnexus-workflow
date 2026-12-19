@@ -791,49 +791,22 @@ def resolve(project: Path, path: str, keep: bool = False) -> dict:
     return {"resolved": dst}
 
 
-def _shown(v) -> str:
-    """A value read from the settings, as JSON in ASCII: a control character or
-    an escape sequence in it is printed escaped, never raw."""
-    return json.dumps(v)
-
-
-def _guard_differences(hooks: dict) -> list[str]:
-    """How each kit hook on PreToolUse (the guard) differs from the entry this
-    kit writes, one phrase each: its matcher and every field of the hook, its
-    `timeout` and `onFailure` among them (#333). The guard blocking on a timeout
-    is a safety rule ("The guard never fails open"), so a weaker entry is
-    reported, not only a missing one. The project's own hooks beside it in its
-    entry are left out."""
+def _guard_ok(hooks: dict) -> bool:
+    """Whether each kit hook on PreToolUse (the guard) is the one this kit
+    writes: its entry's matcher and every field of the hook, its `timeout` and
+    `onFailure` among them (#333). The guard blocking on a timeout is a safety
+    rule ("The guard never fails open"), so a weaker entry fails, not only a
+    missing one. The project's own hooks beside it in its entry are left out."""
     want_entry = KIT_HOOKS["PreToolUse"][0]
     want = want_entry["hooks"][0]
-    out = []
     entries = hooks.get("PreToolUse")
     for e in entries if isinstance(entries, list) else []:
         if not isinstance(e, dict) or not isinstance(e.get("hooks"), list):
             continue
         for h in e["hooks"]:
-            if not isinstance(h, dict) or not _is_kit_hook(h):
-                continue
-            if e.get("matcher") != want_entry["matcher"]:
-                out.append(f"its matcher is {_shown(e.get('matcher'))} (the kit writes {_shown(want_entry['matcher'])})")
-            for key in ("timeout", "onFailure"):
-                if key not in h:
-                    out.append(f"it has no {key} (the kit writes {_shown(want[key])})")
-                elif h[key] != want[key]:
-                    unit = " seconds" if key == "timeout" and type(h[key]) in (int, float) else ""
-                    out.append(f"its {key} is {_shown(h[key])}{unit} (the kit writes {_shown(want[key])})")
-            if h.get("command") != want["command"]:
-                out.append("its command isn't the one this kit writes")
-            for key in sorted(set(h) | set(want)):
-                if key in ("timeout", "onFailure", "command"):
-                    continue
-                if key not in want:
-                    out.append(f"it has {_shown(key)}, which the kit doesn't write")
-                elif key not in h:
-                    out.append(f"it has no {_shown(key)} (the kit writes {_shown(want[key])})")
-                elif h[key] != want[key]:
-                    out.append(f"its {_shown(key)} is {_shown(h[key])} (the kit writes {_shown(want[key])})")
-    return out
+            if isinstance(h, dict) and _is_kit_hook(h) and (e.get("matcher") != want_entry["matcher"] or h != want):
+                return False
+    return True
 
 
 def verify(project: Path) -> dict:
@@ -879,6 +852,6 @@ def verify(project: Path) -> dict:
         "conflicts": sorted(lock.get("conflicts") or {}),
         "orphaned": sorted(lock.get("orphaned") or {}),
         "hooks_ok": hooks_ok,
-        "guard_differs": _guard_differences(hooks),
+        "guard_ok": _guard_ok(hooks),
         "plugin_also_enabled": bool(plugin_too),
     }

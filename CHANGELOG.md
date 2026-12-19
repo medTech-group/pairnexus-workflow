@@ -28,7 +28,7 @@ The experience warning now says "neither new nor developer".
 - **For projects updating:** a profile that `workflow profile check` passed before can now be refused for one of these; write the value as the refusal says. `VERSION` is unchanged. Tests: `tests/test_profile_values.py`, and `tests/test_profile_repo_control.py`, whose backtick, right-to-left override and accented names, left to this ticket, are now refused.
 
 **Vendoring checks the guard's entry in full, and needs no `git`** (#333).
-- **`vendor verify`** only checked that a kit hook was there. It now compares the guard's entry with the one the kit writes, its matcher, `timeout` and `onFailure` included, and fails on one that differs, naming how, with `vendor update` as the fix: a guard that times out without blocking breaks "The guard never fails open". Its JSON adds `guard_differs`.
+- **`vendor verify`** only checked that a kit hook was there. It now compares the guard's entry with the one the kit writes, its matcher, `timeout` and `onFailure` included, and fails on one that differs, in one line with `vendor update` as the fix: a guard that times out without blocking breaks "The guard never fails open". Its JSON adds `guard_ok`.
 - **`vendor install` with no `git` on the PATH** ended in a traceback. It now records the kit's commit as unknown, as it does for a kit that isn't a git checkout, and a mattpocock checkout's pin warning says why its commit is unknown: `git` isn't on the PATH, didn't answer, or the folder isn't a git checkout.
 - **For projects updating:** nothing to do. A project whose guard entry was edited sees `vendor verify` fail until `vendor update` writes it back. Tests: `tests/test_vendor_kit_hooks.py`.
 

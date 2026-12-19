@@ -43,36 +43,45 @@ def _guard(settings: dict) -> dict:
     return hook
 
 
+DIFFERS = "the guard's hook entry in .claude/settings.json differs from the kit's"
+
+
+def _fails_plainly(proj, capsys) -> str:
+    """verify exits 1 with the one plain line, and `guard_ok` false in its JSON."""
+    capsys.readouterr()
+    assert _vendor("verify", project=proj) == 1
+    out = capsys.readouterr()
+    assert json.loads(out.out)["guard_ok"] is False
+    (line,) = [l for l in out.err.splitlines() if DIFFERS in l]
+    assert "run `vendor update`" in line
+    return out.err
+
+
 @pytest.mark.parametrize(
-    "change, words",
+    "change",
     [
-        (lambda h: h.update(timeout=15), "timeout is 15 seconds (the kit writes 30)"),
-        (lambda h: h.pop("timeout"), "has no timeout (the kit writes 30)"),
-        (lambda h: h.update(onFailure="continue"), 'onFailure is "continue" (the kit writes "block")'),
-        (lambda h: h.pop("onFailure"), 'has no onFailure (the kit writes "block")'),
-        (lambda h: h.update(command=f"python3 {CLI_PATH} hook guard"), "command isn't the one this kit writes"),
-        (lambda h: h.update(timeout="30"), 'timeout is "30" (the kit writes 30)'),
-        (lambda h: h.update({"async": True}), 'it has "async", which the kit doesn\'t write'),
-        (lambda h: h.pop("type"), 'it has no "type" (the kit writes "command")'),
-        (lambda h: h.update(type="prompt"), 'its "type" is "prompt" (the kit writes "command")'),
+        lambda h: h.update(timeout=15),
+        lambda h: h.pop("timeout"),
+        lambda h: h.update(onFailure="continue"),
+        lambda h: h.pop("onFailure"),
+        lambda h: h.update(command=f"python3 {CLI_PATH} hook guard"),
+        lambda h: h.update(timeout="30"),
+        lambda h: h.update({"async": True}),
+        lambda h: h.pop("type"),
+        lambda h: h.update(type="prompt"),
     ],
 )
-def test_verify_reports_a_guard_entry_that_differs(mattpocock, kit, proj, capsys, change, words):
+def test_verify_reports_a_guard_entry_that_differs(mattpocock, kit, proj, capsys, change):
     assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     s = _settings(proj)
     change(_guard(s))
     _write_settings(proj, s)
-    capsys.readouterr()
-    assert _vendor("verify", project=proj) == 1
-    out = capsys.readouterr()
-    assert any(words in d for d in json.loads(out.out)["guard_differs"])
-    assert "the guard's hook entry in .claude/settings.json differs from the kit's" in out.err
-    assert words in out.err and "run `vendor update`" in out.err
+    _fails_plainly(proj, capsys)
     # `vendor update` writes it back as the kit does, and verify passes.
     assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     capsys.readouterr()
     assert _vendor("verify", project=proj) == 0
-    assert json.loads(capsys.readouterr().out)["guard_differs"] == []
+    assert json.loads(capsys.readouterr().out)["guard_ok"] is True
 
 
 def test_verify_reports_a_guard_matcher_that_differs(mattpocock, kit, proj, capsys):
@@ -80,9 +89,7 @@ def test_verify_reports_a_guard_matcher_that_differs(mattpocock, kit, proj, caps
     s = _settings(proj)
     _kit_entries(s)["PreToolUse"][0]["matcher"] = "Bash"
     _write_settings(proj, s)
-    capsys.readouterr()
-    assert _vendor("verify", project=proj) == 1
-    assert 'matcher is "Bash"' in capsys.readouterr().err
+    _fails_plainly(proj, capsys)
 
 
 def test_verify_passes_a_guard_that_matches(mattpocock, kit, proj, capsys):
@@ -94,7 +101,7 @@ def test_verify_passes_a_guard_that_matches(mattpocock, kit, proj, capsys):
     capsys.readouterr()
     assert _vendor("verify", project=proj) == 0
     r = json.loads(capsys.readouterr().out)
-    assert r["hooks_ok"] and r["guard_differs"] == []
+    assert r["hooks_ok"] and r["guard_ok"] is True
 
 
 def test_verify_reports_a_weaker_second_guard(mattpocock, kit, proj, capsys):
@@ -104,9 +111,7 @@ def test_verify_reports_a_weaker_second_guard(mattpocock, kit, proj, capsys):
     del weak["hooks"][0]["onFailure"]
     s["hooks"]["PreToolUse"].append(weak)
     _write_settings(proj, s)
-    capsys.readouterr()
-    assert _vendor("verify", project=proj) == 1
-    assert 'has no onFailure (the kit writes "block")' in capsys.readouterr().err
+    _fails_plainly(proj, capsys)
 
 
 def test_verify_reports_on_an_entry_whose_hooks_isnt_a_list(mattpocock, kit, proj, capsys):
@@ -118,18 +123,16 @@ def test_verify_reports_on_an_entry_whose_hooks_isnt_a_list(mattpocock, kit, pro
     assert _vendor("verify", project=proj) == 0
     out = capsys.readouterr()
     assert "Traceback" not in out.err
-    assert json.loads(out.out)["guard_differs"] == []
+    assert json.loads(out.out)["guard_ok"] is True
 
 
-def test_verify_words_a_value_from_the_settings_escaped(mattpocock, kit, proj, capsys):
+def test_verify_prints_no_value_from_the_settings(mattpocock, kit, proj, capsys):
     assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     s = _settings(proj)
     _guard(s)["onFailure"] = "\x1b[2Jblock"
     _write_settings(proj, s)
-    capsys.readouterr()
-    assert _vendor("verify", project=proj) == 1
-    err = capsys.readouterr().err
-    assert "\x1b" not in err and '"\\u001b[2Jblock"' in err
+    err = _fails_plainly(proj, capsys)
+    assert "\x1b" not in err and "2Jblock" not in err
 
 
 # ---------- `vendor install` without `git` ----------
