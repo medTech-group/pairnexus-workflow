@@ -1,0 +1,73 @@
+"""#1063: one walk gives each text in a JSON value with its path
+(`issues.strings_at`), and both the guard's `_strings` and the charter's
+`page_texts` read texts through it, neither keeping a walk of its own.
+Seams: `issues.strings_at`, `guard._strings` and `charter.page_texts`."""
+
+from workflow import charter, guard, issues
+
+
+def test_each_text_with_its_path():
+    value = {
+        "approval": "yes",
+        "amendments": [{"change": "go on", "by": "owner"}, {"change": "stop", "n": 3}],
+        "limits": {"ends_at": "2099-01-01", "hours": 8, "on": True, "none": None},
+    }
+    assert issues.strings_at(value) == [
+        ("approval", "yes"),
+        ("amendments[0].change", "go on"),
+        ("amendments[0].by", "owner"),
+        ("amendments[1].change", "stop"),
+        ("limits.ends_at", "2099-01-01"),
+    ]
+
+
+def test_a_text_alone_and_a_list_at_the_top():
+    assert issues.strings_at("just this") == [("", "just this")]
+    assert issues.strings_at(["a", ["b"], {"c": "d"}]) == [("[0]", "a"), ("[1][0]", "b"), ("[2].c", "d")]
+
+
+def test_a_path_to_start_from():
+    assert issues.strings_at({"line": "x"}, "estimate") == [("estimate.line", "x")]
+    assert issues.strings_at(["x"], "warnings") == [("warnings[0]", "x")]
+
+
+def test_values_that_hold_no_text():
+    for value in (None, 3, 2.5, True, {}, [], {"a": [1, {"b": None}]}):
+        assert issues.strings_at(value) == []
+
+
+def test_the_guard_reads_texts_through_it(monkeypatch):
+    seen = []
+
+    def spy(value, path=""):
+        seen.append(value)
+        return [("p", "from the shared walk")]
+
+    monkeypatch.setattr(issues, "strings_at", spy)
+    inp = {"body": "hello"}
+    assert guard._strings(inp) == ["from the shared walk"]
+    assert seen == [inp]
+
+
+def test_the_guard_keeps_its_texts_in_order():
+    inp = {"a": "one", "b": ["two", {"c": "three", "d": 4}], "e": None}
+    assert guard._strings(inp) == ["one", "two", "three"]
+    assert guard._strings("alone") == ["alone"]
+    assert guard._strings(7) == []
+
+
+def test_page_texts_reads_the_charter_through_it(monkeypatch):
+    seen = []
+
+    def spy(value, path=""):
+        seen.append(value)
+        return [("amendments[0].change", "from the shared walk")]
+
+    monkeypatch.setattr(issues, "strings_at", spy)
+    c = charter.defaults(["deploy staging"])
+    assert charter.page_texts(c) == [("the charter's `amendments[0].change`", "from the shared walk")]
+    assert seen == [c]
+
+
+def test_neither_keeps_a_walk_of_its_own():
+    assert not hasattr(charter, "_strings_at")

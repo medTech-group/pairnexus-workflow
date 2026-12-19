@@ -819,23 +819,13 @@ def _markers() -> tuple[str, ...]:
     return (SECTION_BEGIN, SECTION_END, *state_mod.MARKERS)
 
 
-def _strings_at(value: Any, path: str) -> list[tuple[str, str]]:
-    """(path, text) for each text in `value`, e.g. ("amendments[0].change", "…")."""
-    if isinstance(value, str):
-        return [(path, value)]
-    if isinstance(value, dict):
-        return [x for k, v in value.items() for x in _strings_at(v, f"{path}.{k}" if path else str(k))]
-    if isinstance(value, list):
-        return [x for i, v in enumerate(value) for x in _strings_at(v, f"{path}[{i}]")]
-    return []
-
-
 def page_texts(c: dict, plan: list[tuple[int, str | None]] | None = None, estimate: Any = None) -> list[tuple[str, str]]:
     """Each text `to_markdown` may copy onto the one page as written, with the
     words naming where it is: the charter's own texts, each `--tickets` area
     and the estimate's line, basis and warnings. `splice` names the ones that
-    hold a marker (#1051)."""
-    out = [(f"the charter's `{path}`", text) for path, text in _strings_at(c, "")]
+    hold a marker (#1051). The charter's texts come from `issues.strings_at`
+    (#1063)."""
+    out = [(f"the charter's `{path}`", text) for path, text in issues_mod.strings_at(c)]
     out += [(f"the `--tickets` area for #{n}", area) for n, area in plan or [] if area]
     out += [(f"the `--estimate`'s `{name}`", text) for name, text in _estimate_texts(estimate)]
     return out

@@ -140,6 +140,24 @@ def _escaped(c: str) -> str:
     return _NAMED.get(c) or f"\\u{ord(c):04x}"
 
 
+def strings_at(value, path: str = "") -> list[tuple[str, str]]:
+    """(path, text) for each text in a JSON value, in order, e.g.
+    ("amendments[0].change", "…"); `path` is where `value` sits ("" at the
+    top). Numbers, booleans and None hold no text. The kit's one walk of a
+    JSON value's texts: the guard's `_strings` and `charter.page_texts` read
+    through it (#1063). One call per level, as the guard's walk always was."""
+    if isinstance(value, str):
+        return [(path, value)]
+    out: list[tuple[str, str]] = []
+    if isinstance(value, dict):
+        for k, v in value.items():
+            out += strings_at(v, f"{path}.{k}" if path else str(k))
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            out += strings_at(v, f"{path}[{i}]")
+    return out
+
+
 def labels_of(issue: dict) -> set[str]:
     """The issue's labels, casefolded, as GitHub matches them: names, or
     objects with a text `name`. A label of any other type is read past, the
