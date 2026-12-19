@@ -1127,6 +1127,45 @@ def test_many_pushes_in_one_command_read_each_part_once(tmp_path, monkeypatch, c
     assert all(n <= 4 * 300 for n in calls.values()), calls
 
 
+def test_an_extensions_setting_beside_the_push_counts(subs, monkeypatch, capsys):
+    """`extensions.*` changes which config files git reads
+    (`extensions.worktreeConfig`), recursion on or off."""
+    command = "git config extensions.worktreeConfig true && git push origin feature"
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and MINE in why, why
+    assert hook(monkeypatch, capsys, subs, command, "conductor")[0] == "deny"
+
+
+@pytest.mark.parametrize("before", ["git fetch --multiple origin up && ", "git remote set-head origin -a && "])
+def test_a_tracking_ref_move_beside_a_push_of_tags_counts(tmp_path, monkeypatch, capsys, before):
+    """A fetch of several remotes, or `git remote set-head`, moves only
+    remote-tracking refs: beside a push of tags, which may be on them, it
+    counts; beside a push of a branch, it doesn't."""
+    root = _clone(tmp_path)
+    _commit(root, "docs/guide.md")
+    command = before + "git push --tags --recurse-submodules=on-demand origin feature"
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    assert hook(monkeypatch, capsys, root, command, "conductor")[0] == "deny"
+    plain = command.replace("--tags ", "")
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, root, plain, role) == ("allow", ""), (plain, role)
+
+
+def test_a_write_to_the_system_config_counts(subs, tmp_path, monkeypatch, capsys):
+    """The file `GIT_CONFIG_SYSTEM` names is one git reads."""
+    system = tmp_path / "system.cfg"
+    system.write_text("")
+    command = REC + f"{system} && git push origin feature"
+    monkeypatch.delenv("GIT_CONFIG_NOSYSTEM", raising=False)
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, subs, command, role) == ("allow", ""), role
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", str(system))
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and MINE in why, why
+    assert hook(monkeypatch, capsys, subs, command, "conductor")[0] == "deny"
+
+
 def test_a_push_to_another_repository_decides_as_today(subs, tmp_path, monkeypatch, capsys):
     git(subs, "remote", "add", "other", str(_other_remote(tmp_path)))
     for role in (None, "conductor"):
