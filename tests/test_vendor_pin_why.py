@@ -186,3 +186,28 @@ def test_a_checkout_at_the_pinned_commit_gets_no_warning(mattpocock, kit, proj, 
     assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), "--strict-pin", project=proj) == 0
     assert not _pin_lines(capsys.readouterr().err)
     assert json.loads((proj / vendor.LOCK).read_text())["mattpocock_sha"] == vendor.pinned_mattpocock_sha(kit)
+
+
+def test_an_update_keeps_skills_vendored_at_an_unknown_commit(mattpocock, kit, proj, capsys, tmp_path, monkeypatch):
+    """Skills the lock records as vendored with no commit read are never
+    removed by an update without `--mattpocock`: it refuses, as with a commit."""
+    path = os.environ.get("PATH", "")
+    _stub_git(tmp_path, monkeypatch, "echo 'hello world'")
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    lock = json.loads((proj / vendor.LOCK).read_text())
+    assert lock["mattpocock_sha"] is None and lock["mattpocock_skills"] == "vendored"
+    monkeypatch.setenv("PATH", path)
+    capsys.readouterr()
+
+    assert _vendor("update", "--kit", str(kit), project=proj) == 1
+    err = capsys.readouterr().err
+    assert "the lock records Matt Pocock's skills (at an unknown commit)" in err, err
+    assert "pass --mattpocock <a checkout of mattpocock/skills> so the update keeps them" in err
+    assert (proj / ".claude/skills/tdd/SKILL.md").exists()
+    assert json.loads((proj / vendor.LOCK).read_text()) == lock
+
+    # Skills the lock records as not vendored, with no commit either, update without it.
+    lock["mattpocock_skills"] = "not_vendored"
+    (proj / vendor.LOCK).write_text(json.dumps(lock))
+    assert _vendor("update", "--kit", str(kit), project=proj) == 0
+    assert "the lock records Matt Pocock's skills" not in capsys.readouterr().err

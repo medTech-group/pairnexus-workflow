@@ -801,10 +801,17 @@ def install(
     lock = lock or {}
     if mattpocock is not None and no_mattpocock:
         raise VendorError("give --mattpocock or --no-mattpocock, not both")
-    if update and lock.get("mattpocock_sha") and mattpocock is None and not no_mattpocock:
+    # Vendored with no commit read too (#1058): the update would remove them.
+    mp_vendored = lock.get("mattpocock_sha") or lock.get("mattpocock_skills") == "vendored"
+    if update and mp_vendored and mattpocock is None and not no_mattpocock:
+        at, checkout = (
+            (lock["mattpocock_sha"], "<checkout at SHA>")
+            if lock.get("mattpocock_sha")
+            else ("an unknown commit", "<a checkout of mattpocock/skills>")
+        )
         raise VendorError(
-            f"the lock records Matt Pocock's skills (at {lock['mattpocock_sha']}); "
-            "pass --mattpocock <checkout at SHA> so the update keeps them instead of removing them"
+            f"the lock records Matt Pocock's skills (at {at}); "
+            f"pass --mattpocock {checkout} so the update keeps them instead of removing them"
         )
     if not looks_like_kit(kit):
         raise VendorError(f"{kit} doesn't look like the kit (no skills/ and scripts/workflow.py); pass --kit <the kit's checkout>")
