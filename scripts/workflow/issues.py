@@ -140,6 +140,36 @@ def _escaped(c: str) -> str:
     return _NAMED.get(c) or f"\\u{ord(c):04x}"
 
 
+def strings_at(value, path: str | None = "") -> list[tuple[str | None, str]]:
+    """(path, text) for each text in a JSON value, in order, e.g.
+    ("amendments[0].change", "…"); `path` is where `value` sits ("" at the
+    top). `path` None builds no paths: each text comes with None, as the
+    guard's `_strings` reads them. Numbers, booleans and None hold no text.
+    The kit's one walk of a JSON value's texts: the guard's `_strings` and
+    `charter.page_texts` read through it (#1063). It keeps its own stack of
+    the values still to walk, one call in all."""
+    out: list[tuple[str | None, str]] = []
+    stack = [iter([(path, value)])]
+    while stack:
+        item = next(stack[-1], None)
+        if item is None:
+            stack.pop()
+            continue
+        at, v = item
+        if isinstance(v, str):
+            out.append((at, v))
+        elif isinstance(v, (dict, list)):
+            stack.append(_inside(at, v))
+    return out
+
+
+def _inside(at: str | None, v: dict | list):
+    """(path, value) for each value directly inside `v`, which sits at `at`."""
+    if isinstance(v, dict):
+        return ((None if at is None else f"{at}.{k}" if at else str(k), x) for k, x in v.items())
+    return ((None if at is None else f"{at}[{i}]", x) for i, x in enumerate(v))
+
+
 def labels_of(issue: dict) -> set[str]:
     """The issue's labels, casefolded, as GitHub matches them: names, or
     objects with a text `name`. A label of any other type is read past, the

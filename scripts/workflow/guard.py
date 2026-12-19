@@ -140,6 +140,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import fallback, masks, modes
+from . import issues as issues_mod
 from . import profile as profile_mod
 from . import roles as roles_mod
 from .posts import AGENT_MARKER
@@ -333,16 +334,9 @@ def could_match(rel: str, patterns: list[str]) -> str | None:
 
 
 def _strings(obj) -> list[str]:
-    out: list[str] = []
-    if isinstance(obj, str):
-        out.append(obj)
-    elif isinstance(obj, dict):
-        for v in obj.values():
-            out += _strings(v)
-    elif isinstance(obj, list):
-        for v in obj:
-            out += _strings(v)
-    return out
+    """Every text in a tool's input, in order, read through `issues.strings_at`
+    without paths."""
+    return [text for _, text in issues_mod.strings_at(obj, None)]
 
 
 _PWD = re.compile(r"^(?:\$PWD\b|\$\{PWD(?:%/)?\}|\$\(\s*pwd(?:\s+-[LP])?\s*\)|`\s*pwd(?:\s+-[LP])?\s*`)(?=/|$)")
