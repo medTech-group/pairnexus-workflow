@@ -4401,16 +4401,28 @@ def _global_config_problem(seg: Seg, t: _Targets) -> str | None:
             hit = global_config_hit(a, tree) if a else (_global_config_name(c.strip()) and c)
             if hit:
                 return f"writing `{tgt}` changes the global git config ({hit}), which can hold aliases, hooks and push settings; it isn't changed in these sessions"
-    toks = seg.words
-    if toks and _INTERP.match(Path(toks[0]).name):
-        code = _inline_code(toks)
-        if _WRITE_CALL.search(code):
-            for lit in re.findall(r"""['"]([^'"\n]+)['"]""", code):
-                p = lit.strip().lstrip("+<>").strip()
-                a = _abspath(p, seg.cwd) if p and not re.search(r"\s", p) else None
-                if a and global_config_hit(a):
-                    return f"this one-liner writes the global git config `{p}`; it isn't changed in these sessions"
+    for p in _one_liner_paths(seg):
+        a = _abspath(p, seg.cwd)
+        if a and global_config_hit(a):
+            return f"this one-liner writes the global git config `{p}`; it isn't changed in these sessions"
     return None
+
+
+def _one_liner_paths(seg: Seg) -> list[str]:
+    """The paths an interpreter one-liner (`python3 -c …`) names in quotes,
+    as written, when it calls a write; else none."""
+    toks = seg.words
+    if not (toks and _INTERP.match(Path(toks[0]).name)):
+        return []
+    code = _inline_code(toks)
+    if not _WRITE_CALL.search(code):
+        return []
+    out = []
+    for lit in re.findall(r"""['"]([^'"\n]+)['"]""", code):
+        p = lit.strip().lstrip("+<>").strip()
+        if p and not re.search(r"\s", p):
+            out.append(p)
+    return out
 
 
 def _shell_protected(seg: Seg, patterns: list[str], root: Path, t: _Targets | None = None) -> str | None:
@@ -4449,16 +4461,10 @@ def _shell_protected(seg: Seg, patterns: list[str], root: Path, t: _Targets | No
         hit = _protected_hit(src, seg, root, patterns, tree=True)
         if hit:
             return f"linking to `{src}` would let a protected path ({hit}) be written through the link"
-    toks = seg.words
-    if toks and _INTERP.match(Path(toks[0]).name):
-        code = _inline_code(toks)
-        if _WRITE_CALL.search(code):
-            for lit in re.findall(r"""['"]([^'"\n]+)['"]""", code):
-                p = lit.strip().lstrip("+<>").strip()
-                if p and not re.search(r"\s", p):
-                    rel = _norm(p, root, seg.cwd)
-                    if not _outside(rel) and matches(rel, patterns):
-                        return f"this one-liner writes the protected path `{p}`"
+    for p in _one_liner_paths(seg):
+        rel = _norm(p, root, seg.cwd)
+        if not _outside(rel) and matches(rel, patterns):
+            return f"this one-liner writes the protected path `{p}`"
     return None
 
 
@@ -8268,6 +8274,7 @@ def _reads_changed(segs: list[Seg], seg: Seg, root: Path, d: str, glob: list[str
             continue
         named = [(x, False) for x in t.files if x != "/dev/null"] + [(x, True) for x in t.trees + t.links]
         named += [(r, True) for r, _c in t.searched] + [(start, True) for *_n, start in t.named_from_root]
+        named += [(x, False) for x in _one_liner_paths(s)]  # the guard
         if t.unknown:
             changed = changed or label
             continue

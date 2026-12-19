@@ -889,6 +889,30 @@ def test_the_guard_pass_1_b_too(subs, monkeypatch, capsys, before):
         assert hook(monkeypatch, capsys, subs, command, role) == ("allow", ""), (command, role)
 
 
+@pytest.mark.parametrize(
+    "before, asked",
+    [
+        ("""python3 -c "open('rec.cfg','w').write('[submodule]\\n\\trecurse = true\\n')"; """, True),
+        ("""python3 -c "open('rec.cfg', 'a').write('[submodule]\\n\\trecurse = true\\n')" && """, True),
+        ("""node -e "require('fs').writeFileSync('rec.cfg', '[submodule]\\n\\trecurse = true\\n')" && """, True),
+        ("""python3 -c "open('notes.txt','w').write('[submodule]\\n\\trecurse = true\\n')"; """, False),
+        ("""python3 -c "print(open('rec.cfg').read())"; """, False),
+    ],
+)
+def test_the_guard_pass_1_c(subs, monkeypatch, capsys, before, asked):
+    """The guard (pass 1)."""
+    git(subs, "config", "include.path", "../rec.cfg")
+    command = before + "git push origin feature"
+    if asked:
+        d, why = hook(monkeypatch, capsys, subs, command)
+        assert d == "ask" and MINE in why, (command, d, why)
+        d, why = hook(monkeypatch, capsys, subs, command, "conductor")
+        assert d == "deny" and MINE in why, (command, d, why)
+    for c in [_off(command)] + ([] if asked else [command]):
+        for role in (None, "conductor"):
+            assert hook(monkeypatch, capsys, subs, c, role) == ("allow", ""), (c, role)
+
+
 def test_a_push_to_another_repository_decides_as_today(subs, tmp_path, monkeypatch, capsys):
     git(subs, "remote", "add", "other", str(_other_remote(tmp_path)))
     for role in (None, "conductor"):
