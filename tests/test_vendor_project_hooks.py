@@ -140,6 +140,17 @@ def test_a_project_prompt_hook_calling_the_kits_cli_gets_the_twice_warning(mattp
     assert len([l for l in capsys.readouterr().err.splitlines() if "UserPromptSubmit hook" in l]) == 1
 
 
+def test_install_reads_past_a_prompt_entry_whose_hooks_isnt_a_list(mattpocock, kit, proj, capsys):
+    """A local settings file with a number where a prompt entry's hooks
+    belong: install goes on, with no traceback and no warning for it."""
+    (proj / ".claude").mkdir(exist_ok=True)
+    (proj / ".claude/settings.local.json").write_text(json.dumps({"hooks": {"UserPromptSubmit": [{"hooks": 5}]}}))
+    capsys.readouterr()
+    _install(kit, mattpocock, proj)
+    err = capsys.readouterr().err
+    assert "Traceback" not in err and "UserPromptSubmit hook" not in err
+
+
 # ---------- every command a kit version wrote stays the kit's ----------
 
 
