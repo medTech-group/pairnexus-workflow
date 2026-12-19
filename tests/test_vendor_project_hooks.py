@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from changelog_notes import entry, released
+from conftest import run_vendor
 from test_doctor import _line, _prof, _project
 from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
 
@@ -29,16 +30,12 @@ DIFFERS = "the guard's hook entry in .claude/settings.json differs from the kit'
 WRITTEN = json.loads((ROOT / "tests/fixtures/kit_hooks/commands.json").read_text(encoding="utf-8"))
 
 
-def _vendor(*args, project) -> int:
-    return cli.main(["vendor", *args, "--project", str(project)])
-
-
 def _install(kit, mattpocock, proj):
-    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    assert run_vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
 
 
 def _update(kit, mattpocock, proj):
-    assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    assert run_vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
 
 
 def _settings(project) -> dict:
@@ -51,7 +48,7 @@ def _write_settings(project, settings: dict) -> None:
 
 def _verify(proj, capsys) -> tuple[int, dict, str]:
     capsys.readouterr()
-    code = _vendor("verify", project=proj)
+    code = run_vendor("verify", project=proj)
     out = capsys.readouterr()
     return code, json.loads(out.out), out.err
 
