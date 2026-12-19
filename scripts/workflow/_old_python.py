@@ -504,16 +504,32 @@ def wrangler_configs(root):
     `WRANGLER_SKIPPED` are never searched, and a link to a folder is never
     followed. A config that isn't a regular file counts (a folder, a broken
     link), to be named. The one walk (#1117): the short report's Previews
-    line and the full doctor's (`doctor._wrangler_configs`) read through it."""
+    line and the full doctor's (`doctor._wrangler_configs`) read through it.
+    A loop over its own list of folders, never `os.walk`, which recurses
+    before Python 3.12, so a deep tree never exhausts the stack."""
     found, unlisted = [], []
 
     def from_root(folder, *names):  # a folder (and a name in it) as a POSIX path from the root
         return pathlib.PurePosixPath(*pathlib.Path(os.path.relpath(folder, root)).parts, *names).as_posix()
 
-    for folder, folders, files in os.walk(root, onerror=lambda e: unlisted.append(from_root(e.filename or root))):
-        here = set(files) | set(folders)
+    def is_folder(entry):  # as os.walk sorts an entry: a link to a folder is one, an error isn't
+        try:
+            return entry.is_dir()
+        except OSError:
+            return False
+
+    left = [os.fspath(root)]  # the folders still to list, the next one last
+    while left:
+        folder = left.pop()
+        try:
+            with os.scandir(folder) as entries:
+                here = {e.name: is_folder(e) for e in entries}
+        except OSError as e:
+            unlisted.append(from_root(e.filename or folder))
+            continue
         found.extend(from_root(folder, n) for n in WRANGLER_JSON + (WRANGLER_TOML,) if n in here)
-        folders[:] = sorted(d for d in folders if not d.startswith(".") and d not in WRANGLER_SKIPPED)
+        below = sorted(n for n, d in here.items() if d and not n.startswith(".") and n not in WRANGLER_SKIPPED)
+        left.extend(p for p in (os.path.join(folder, n) for n in reversed(below)) if not os.path.islink(p))
     return found, unlisted
 
 

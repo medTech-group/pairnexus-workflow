@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import threading
+import types
 
 import pytest
 
@@ -446,6 +447,34 @@ def test_doctor_on_a_real_python_3_9(tmp_path):
         p = subprocess.run([*py, str(cli), "doctor", "--json", "--bogus"], capture_output=True, text=True, env=env, cwd=root, **_BOUNDED)
         assert (p.returncode, p.stdout) == (2, "") and "unrecognized arguments: --bogus" in p.stderr
     assert not list(root.rglob("__pycache__"))
+
+
+def test_the_wrangler_walk_goes_down_a_deep_folder_tree_on_an_old_python(tmp_path):
+    """A chain of 1100 folders, deeper than an old Python's `os.walk` can
+    recurse: the walk still finds both configs, and the short report on a real
+    Python 3.9 is the plugin mode's, with its Previews line."""
+    root = _project(tmp_path, profile=HEALTHY, vendored=False, settings=PLUGIN_ON)
+    (root / "wrangler.toml").write_text('name = "notes"\n')
+    chain = [root]
+    for _ in range(1100):
+        chain.append(chain[-1] / "a")
+        chain[-1].mkdir()
+    (chain[-1] / "wrangler.toml").write_text('name = "notes"\n')
+    try:
+        want = (["wrangler.toml", "a/" * 1100 + "wrangler.toml"], [])
+        assert _old_python.wrangler_configs(str(root)) == want
+        assert doctor._wrangler_configs(types.SimpleNamespace(root=root)) == want
+        py, _ = _old_entry_point()
+        env = {"PATH": os.environ["PATH"], "CLAUDE_PROJECT_DIR": str(root)}
+        p = subprocess.run([*py, str(CLI), "doctor", "--json"], capture_output=True, text=True, env=env, cwd=root, **_BOUNDED)
+        assert p.returncode == 0, p.stderr
+        ids = {ln["id"] for ln in json.loads(p.stdout)["lines"]}
+        assert {"kit.plugin", "previews.setup"} <= ids and not ids & {"kit.hooks", "kit.vendor"}, ids
+        assert _pairs(json.loads(p.stdout)) == _pairs(_old_report(root))
+    finally:  # one folder at a time, deepest first: an old Python's rmtree recurses too
+        (chain[-1] / "wrangler.toml").unlink()
+        for folder in reversed(chain[1:]):
+            folder.rmdir()
 
 
 def _with_a_closed_pipe(tmp_path, args, stream):
