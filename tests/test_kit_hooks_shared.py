@@ -12,7 +12,6 @@ from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
 from workflow import cli, doctor, vendor
 
 KIT = Path(__file__).resolve().parents[1]
-CLI_PATH = f'"$CLAUDE_PROJECT_DIR/{vendor.HOOK_TAG}"'
 
 
 def _settings() -> dict:
@@ -88,7 +87,8 @@ def test_an_entry_whose_hooks_is_a_number_beside_the_kits_entry_leaves_it_found(
 
 def test_a_kit_hook_on_an_event_the_kit_doesnt_write_comes_after_the_kits_own():
     s = _settings()
-    s["hooks"]["Notification"] = [{"hooks": [{"type": "command", "command": f"python3 {CLI_PATH} x"}]}]
+    # A kit hook under a name no kit writes now: still the kit's (#1056).
+    s["hooks"]["Notification"] = [{"hooks": [{"type": "command", "command": vendor.hook_command("old")}]}]
     s["hooks"]["Another"] = [{"hooks": [MINE]}]  # no kit hook: not listed
     got = vendor.kit_hooks_in(s)
     assert list(got) == [*vendor.KIT_HOOKS, "Notification"]
@@ -171,7 +171,9 @@ def test_verify_takes_hooks_ok_and_guard_ok_from_the_helper(mattpocock, kit, pro
     pre = got["PreToolUse"]
     faked = {**got,
              "Stop": vendor.KitHooks(stop.event, [], stop.want),
-             "PreToolUse": vendor.KitHooks(pre.event, [{"hooks": [{"command": vendor.HOOK_TAG}]}], pre.want)}
+             # The kit's guard with a field changed: still the kit's, and it differs.
+             "PreToolUse": vendor.KitHooks(pre.event, [{**pre.want[0], "hooks": [{**pre.want[0]["hooks"][0], "timeout": 5}]}],
+                                           pre.want)}
     monkeypatch.setattr(vendor, "kit_hooks_in", lambda s: faked)
     r = vendor.verify(proj)
     assert r["hooks_ok"] is False and r["guard_ok"] is False
