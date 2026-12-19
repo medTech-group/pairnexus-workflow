@@ -3642,14 +3642,20 @@ def check_environment_contents(i: Inputs) -> list[Line]:
 # ---------- Previews ----------
 #
 # Try-it links (#41): the profile's `[previews]` section beside the project's
-# Wrangler config, both read from the checkout. Only `wrangler.toml` is read,
-# as TOML, and only when no `wrangler.json` or `wrangler.jsonc` is beside it,
-# which Cloudflare could read instead: with one, the block can't be checked.
+# Wrangler configs, both read from the checkout: a config at its root or in a
+# folder below it (a Worker in `apps/web/`), `node_modules` and hidden folders
+# left out (#331). The `[previews]` block is read in one folder's config, the
+# root's when it has one: only its `wrangler.toml`, as TOML, and only when no
+# `wrangler.json` or `wrangler.jsonc` is beside it, which Cloudflare could read
+# instead: with one, the block can't be checked. On a project with sensitive
+# data and try-it links off, every config is read for `preview_urls` (#331).
 # A project with neither a Wrangler config nor a section gets no line. What
 # Cloudflare holds (Access, Preview URLs, no live site) is #41's by-hand check.
 
 WRANGLER_TOML = "wrangler.toml"
 WRANGLER_JSON = ("wrangler.json", "wrangler.jsonc")
+# The folders the search for Wrangler configs never goes into, besides hidden ones.
+WRANGLER_SKIPPED = ("node_modules",)
 # upgrade-setup's fourth path (#116), which the note's fix names.
 ADD_TRY_IT_LINKS = OFFERS["add_try_it_links"]
 NO_BLOCK = "missing a `previews` block"  # what Cloudflare's build log says without it
@@ -3667,8 +3673,57 @@ def _previews_page(i: Inputs) -> str:
 
 
 def _wrangler_configs(i: Inputs) -> list[str]:
-    """The Wrangler configs at the checkout's root, the JSON ones first."""
-    return [n for n in (*WRANGLER_JSON, WRANGLER_TOML) if os.path.lexists(_file(i.root, n)[0])]  # a broken link counts, to be named
+    """The Wrangler configs in the checkout, as paths from its root (POSIX):
+    the root's first, then each folder below it, in order, the JSON ones
+    first in each folder. Hidden folders (a name starting with `.`) and
+    `WRANGLER_SKIPPED` are never searched, a link to a folder is never
+    followed, and a folder that can't be read is passed over. A config that
+    isn't a regular file counts (a folder, a broken link), to be named."""
+    found = []
+    for folder, folders, files in os.walk(i.root, onerror=lambda e: None):
+        here = set(files) | set(folders)
+        rel = os.path.relpath(folder, i.root)
+        found += [PurePosixPath(*Path(rel).parts, n).as_posix() for n in (*WRANGLER_JSON, WRANGLER_TOML) if n in here]
+        folders[:] = sorted(d for d in folders if not d.startswith(".") and d not in WRANGLER_SKIPPED)
+    return found
+
+
+def _jsonc_text(text: str) -> str:
+    """JSONC as JSON: each comment (`//` to the line's end, `/* … */`) left
+    out, its line breaks kept so an error's line still matches, and each comma
+    just before a `}` or `]` left out, nothing inside a string touched.
+    Both JSON configs are read through it: plain JSON reads the same. An
+    unclosed `/*` raises `json.JSONDecodeError`."""
+    out, at, n, in_str = [], 0, len(text), False
+    while at < n:
+        c = text[at]
+        if in_str:
+            if c == "\\":
+                out.append(text[at:at + 2])
+                at += 2
+                continue
+            in_str = c != '"'
+        elif c == '"':
+            in_str = True
+        elif text.startswith("//", at):
+            end = text.find("\n", at)
+            at = n if end == -1 else end
+            continue
+        elif text.startswith("/*", at):
+            end = text.find("*/", at + 2)
+            if end == -1:
+                raise json.JSONDecodeError("Unterminated comment", text, at)
+            out.append("\n" * text.count("\n", at, end) or " ")
+            at = end + 2
+            continue
+        out.append(c)
+        at += 1
+    return _TRAILING_COMMA.sub(r"\1", "".join(out))
+
+
+# A comma, then only blank space, before a `}` or `]`: outside a string,
+# since a string is matched whole first and kept.
+_TRAILING_COMMA = re.compile(r'("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])')
 
 
 def _access_gap(page: str) -> Line:
@@ -3708,6 +3763,7 @@ def check_previews(i: Inputs) -> list[Line]:
         return lines
     p = i.profile.previews
     if not p.on:
+        urls = [_preview_urls_line(i, page, configs)] if i.profile.sensitive_patterns and configs else []
         if p.section:  # turned off on purpose: no offer, so never a nag
             # The upgrade needs a Wrangler config, so it's named only beside one.
             fix = Words(
@@ -3720,18 +3776,19 @@ def check_previews(i: Inputs) -> list[Line]:
             return [Line(g, id_, "note", Words(
                 "Try-it links aren't turned on in the kit's profile (its `[previews]` section doesn't say `on = true`).",
                 "`[previews]` doesn't say `on = true`: previews off.",
-            ), fix)]
+            ), fix)] + urls
         if not configs:
             return []
+        first = _one_line(configs[0])
         return [Line(g, id_, "note", Words(
-            f"Your project has a Wrangler config (`{configs[0]}`) but no try-it links yet: a working copy of each pull request's change, "
+            f"Your project has a Wrangler config (`{first}`) but no try-it links yet: a working copy of each pull request's change, "
             "to try before you merge it. That's fine until you want them.",
-            f"`{configs[0]}` found, and no `[previews]` section in the profile: previews not set up.",
+            f"`{first}` found, and no `[previews]` section in the profile: previews not set up.",
         ), Words(
             f"When you want a try-it link on each pull request, ask Claude to \"{ADD_TRY_IT_LINKS}\": it takes you through the steps "
             f"in {page} one screen at a time, then turns them on in a pull request of its own.",
             f"Set previews up when wanted: upgrade-setup's \"{ADD_TRY_IT_LINKS}\" guides {page}, then opens the `[previews] on = true` PR.",
-        ), offer="add_try_it_links")]
+        ), offer="add_try_it_links")] + urls
     lines = []
     if i.profile.sensitive_patterns:  # on = true there needs access = true, or the profile is refused
         lines.append(Line(g, "previews.access", "fine", Words(
@@ -3744,22 +3801,27 @@ def check_previews(i: Inputs) -> list[Line]:
 
 def _previews_block(i: Inputs, page: str, configs: list[str]) -> Line:
     """`previews.setup` with `on = true`: whether the Wrangler config has
-    its `[previews]` block."""
+    its `[previews]` block, read in the first folder holding one (the root's
+    when it has one: `_wrangler_configs`' order)."""
     g, id_ = "Previews", "previews.setup"
     on = "Try-it links are on in the kit's profile (`on = true`)"
     if not configs:
         return Line(g, id_, "gap", Words(
-            f"{on}, but there's no Wrangler config (`{WRANGLER_TOML}`) at the project's root with the `[previews]` block "
-            "Cloudflare's preview builds need.",
-            f"on = true, but there's no {WRANGLER_TOML}, {' or '.join(WRANGLER_JSON)} at the root, so no `[previews]` block.",
+            f"{on}, but there's no Wrangler config (`{WRANGLER_TOML}`) in the project, at its root or in a folder below it "
+            f"(leaving out `node_modules` and hidden folders), with the `[previews]` block Cloudflare's preview builds need.",
+            f"on = true, but there's no {WRANGLER_TOML}, {' or '.join(WRANGLER_JSON)} at the root or below it "
+            f"({', '.join(WRANGLER_SKIPPED)} and hidden folders skipped), so no `[previews]` block.",
         ), Words(
             f"Ask Claude to add a `{WRANGLER_TOML}` ending in an empty `[previews]` block, in a pull request: {page} shows it (step 6). "
             f"Without it, each preview build fails with \"{NO_BLOCK}\".",
             f"Add {WRANGLER_TOML} with `[previews]` ({page}, step 6); without it the build fails: \"{NO_BLOCK}\".",
         ))
-    json_ones = [n for n in configs if n in WRANGLER_JSON]
+    folder = posixpath.dirname(configs[0])
+    here = [c for c in configs if posixpath.dirname(c) == folder]
+    toml = posixpath.join(folder, WRANGLER_TOML)
+    json_ones = [c for c in here if posixpath.basename(c) in WRANGLER_JSON]
     if json_ones:
-        name = json_ones[0]
+        name = _one_line(json_ones[0])
         return Line(g, id_, "cant_check", Words(
             f"Can't check `{name}` for the `\"previews\"` setting try-it links need: the check reads only a `{WRANGLER_TOML}`, "
             "and only when there's no JSON Wrangler config beside it.",
@@ -3769,7 +3831,8 @@ def _previews_block(i: Inputs, page: str, configs: list[str]) -> Line:
             f"in a pull request: {page} has it (step 6).",
             f"Check `{name}` has a top-level `\"previews\"` object (`\"previews\": {{}}`); {page}, step 6.",
         ))
-    text, err = _read_text(i.root, WRANGLER_TOML)
+    shown = _one_line(toml)
+    text, err = _read_text(i.root, toml)
     data, detail = None, ""
     if text is not None:
         try:
@@ -3781,31 +3844,128 @@ def _previews_block(i: Inputs, page: str, configs: list[str]) -> Line:
     if data is None:
         why = err or "it links to a file that isn't there"  # listed, but missing: a broken link
         fix = Words(
-            f"Ask Claude to correct `{WRANGLER_TOML}` so it reads as TOML, then run this again ({page}, step 6, shows the block).",
-            f"Make {WRANGLER_TOML} valid TOML, with `[previews]` ({page}, step 6).",
+            f"Ask Claude to correct `{shown}` so it reads as TOML, then run this again ({page}, step 6, shows the block).",
+            f"Make {shown} valid TOML, with `[previews]` ({page}, step 6).",
         ) if detail else Words(
-            f"Ask Claude to look at what `{WRANGLER_TOML}` is: it should be a text file Cloudflare can read ({page}, step 6).",
-            f"Make {WRANGLER_TOML} a readable UTF-8 regular file ({page}, step 6).",
+            f"Ask Claude to look at what `{shown}` is: it should be a text file Cloudflare can read ({page}, step 6).",
+            f"Make {shown} a readable UTF-8 regular file ({page}, step 6).",
         )
         return Line(g, id_, "cant_check", Words(
-            f"Can't check `{WRANGLER_TOML}` for the `[previews]` block try-it links need: {why}.",
-            f"{WRANGLER_TOML} unreadable: {why}{detail}.",
+            f"Can't check `{shown}` for the `[previews]` block try-it links need: {why}.",
+            f"{shown} unreadable: {why}{detail}.",
         ), fix)
     block = data.get("previews")
     if isinstance(block, dict):
         return Line(g, id_, "fine", Words(
-            f"Try-it links are on, and `{WRANGLER_TOML}` has the `[previews]` block Cloudflare's preview builds need.",
-            f"on = true; {WRANGLER_TOML} has `[previews]`.",
+            f"Try-it links are on, and `{shown}` has the `[previews]` block Cloudflare's preview builds need.",
+            f"on = true; {shown} has `[previews]`.",
         ))
     what = Words("has no `[previews]` block", "has no `[previews]` table") if block is None else Words(
         "has a `previews` setting that isn't a `[previews]` block", "has `previews` as a value, not a `[previews]` table")
     return Line(g, id_, "gap", Words(
-        f"{on}, but `{WRANGLER_TOML}` {what.new}, which Cloudflare's preview builds need.",
-        f"on = true, but {WRANGLER_TOML} {what.developer}.",
+        f"{on}, but `{shown}` {what.new}, which Cloudflare's preview builds need.",
+        f"on = true, but {shown} {what.developer}.",
     ), Words(
-        f"Ask Claude to add an empty `[previews]` block at the end of `{WRANGLER_TOML}`, in a pull request: {page} shows it (step 6). "
+        f"Ask Claude to add an empty `[previews]` block at the end of `{shown}`, in a pull request: {page} shows it (step 6). "
         f"Without it, each preview build fails with \"{NO_BLOCK}\".",
-        f"Append `[previews]` to {WRANGLER_TOML} ({page}, step 6); without it the build fails: \"{NO_BLOCK}\".",
+        f"Append `[previews]` to {shown} ({page}, step 6); without it the build fails: \"{NO_BLOCK}\".",
+    ))
+
+
+def _wrangler_data(i: Inputs, rel: str) -> tuple[dict | None, Words | None]:
+    """A Wrangler config's settings (TOML, or JSON read as JSONC), and why it
+    can't be read, in both wordings (the parser's detail the developer's)."""
+    text, err = _read_text(i.root, rel)
+    if err or text is None:
+        why = err or "it links to a file that isn't there"  # listed, but missing: a broken link
+        return None, Words(why, why)
+    if posixpath.basename(rel) == WRANGLER_TOML:
+        try:
+            return tomllib.loads(text), None
+        except tomllib.TOMLDecodeError as e:
+            return None, Words("it isn't valid TOML", f"it isn't valid TOML ({e})")
+        except RecursionError:
+            return None, Words("it isn't valid TOML", "it isn't valid TOML (nested too deeply)")
+    data, why = _parse_json(text, lambda t: json.loads(_jsonc_text(t)))
+    if why:
+        return None, Words(why.split(" (")[0], why)
+    if not isinstance(data, dict):
+        return None, Words("it doesn't hold a JSON object", "it doesn't hold a JSON object")
+    return data, None
+
+
+def _preview_urls_open(data: dict) -> list[Words]:
+    """Where a Wrangler config leaves `preview_urls` other than `false`, in
+    both wordings: at its top, where leaving it out keeps what Cloudflare has
+    (Wrangler's docs: "If omitted, Wrangler does not change an existing
+    setting", and a new Worker's follows `workers_dev`), and in each
+    environment (`env`) that sets it, since an environment inherits the top's."""
+    top = data.get("preview_urls", None)
+    found = []
+    if "preview_urls" not in data:
+        found.append(Words("leaves `preview_urls` out, so Wrangler leaves the setting on Cloudflare as it is (on, for a new Worker with `workers_dev` on)",
+                           "no preview_urls (Wrangler keeps the existing setting; a new Worker's follows workers_dev)"))
+    elif top is True:
+        found.append(Words("says `preview_urls = true`", "preview_urls = true"))
+    elif top is not False:
+        found.append(Words("sets `preview_urls` to something other than `false`", "preview_urls not false"))
+    envs = data.get("env")
+    for name, env in (envs.items() if isinstance(envs, dict) else ()):
+        if isinstance(env, dict) and "preview_urls" in env and env["preview_urls"] is not False:
+            shown = _shown(str(name))
+            found.append(Words(f"turns `preview_urls` on for its `{shown}` environment (`[env.{shown}]`)",
+                               f"[env.{shown}] preview_urls not false"))
+    return found
+
+
+def _preview_urls_line(i: Inputs, page: str, configs: list[str]) -> Line:
+    """`previews.preview_urls`, on a project with `[sensitive]` patterns and
+    try-it links off in the profile (#331): every Wrangler config must say
+    `preview_urls = false`, or its pull requests can still get public links.
+    A gap naming each config that doesn't; `cant_check` when none is open but
+    one can't be read; fine when each says `false`."""
+    g, id_ = "Previews", "previews.preview_urls"
+    open_, unread = [], []
+    for rel in configs:
+        data, why = _wrangler_data(i, rel)
+        if why:
+            unread.append((_one_line(rel), why))
+        else:
+            open_ += [(_one_line(rel), w) for w in _preview_urls_open(data)]
+    files = Words(*(", ".join(dict.fromkeys(f"`{n}`" for n, _ in found)) for found in (open_, open_)))
+    unread_new = "; ".join(f"`{n}` ({w.new})" for n, w in unread)
+    unread_dev = "; ".join(f"`{n}` ({w.developer})" for n, w in unread)
+    if open_:
+        also = Words(f" It couldn't read {unread_new} to check {'them' if len(unread) > 1 else 'it'} too.",
+                     f" Unread: {unread_dev}.") if unread else NONE
+        return Line(g, id_, "gap", Words(
+            "Your project has sensitive data and try-it links are off in the kit's profile, but Cloudflare can still give its "
+            "pull requests public links, which anyone with the link can open: "
+            + "; ".join(f"`{n}` {w.new}" for n, w in open_) + "." + also.new,
+            "[sensitive] patterns with previews off, but preview_urls isn't false in: "
+            + "; ".join(f"`{n}` ({w.developer})" for n, w in open_) + "." + also.developer,
+        ), Words(
+            f"Ask Claude to set `preview_urls = false` in {files.new} (in a JSON config, `\"preview_urls\": false`), for each "
+            f"environment too, in a pull request, and turn **Preview URLs** off in the Worker's dashboard ({page}, step 7). "
+            f"Or, to have try-it links, put Cloudflare Access on them first ({page}, step 7).",
+            f"Set `preview_urls = false` (JSON: `\"preview_urls\": false`) in {files.developer}, `[env.*]` included, and Preview URLs "
+            f"off in the dashboard; or put Cloudflare Access on them ({page}, step 7).",
+        ))
+    names = ", ".join(f"`{_one_line(c)}`" for c in configs)
+    if unread:
+        return Line(g, id_, "cant_check", Words(
+            f"Can't check whether Cloudflare can give your pull requests public links on a project with sensitive data: "
+            f"`preview_urls` can't be read in {unread_new}.",
+            f"preview_urls unchecked ([sensitive], previews off): {unread_dev}.",
+        ), Words(
+            f"Ask Claude to correct {', '.join(f'`{n}`' for n, _ in unread)} so Cloudflare can read it, then run this again: "
+            "with sensitive data and try-it links off, each Wrangler config needs `preview_urls = false`.",
+            f"Make {', '.join(f'`{n}`' for n, _ in unread)} readable; each config needs `preview_urls = false` ({page}, step 7).",
+        ))
+    return Line(g, id_, "fine", Words(
+        f"Your project has sensitive data and try-it links are off, and each Wrangler config says `preview_urls = false` ({names}), "
+        "so Cloudflare gives its pull requests no public links.",
+        f"[sensitive] with previews off: preview_urls = false in {names}.",
     ))
 
 
