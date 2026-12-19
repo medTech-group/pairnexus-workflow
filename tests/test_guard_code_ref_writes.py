@@ -412,7 +412,7 @@ def test_guard_7(tmp_path, monkeypatch, capsys):
     for role in (None, "conductor"):
         for command in (
             "gh api repos/acme/demo/git/refs --input clean.json",
-            "echo hi > other.txt && gh api repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -F sha=@sha2.txt",
+            "git status && gh api repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -F sha=@sha2.txt",
         ):
             d, why = _decide(monkeypatch, capsys, root, bash(command), role)
             assert d == "allow", (command, role, why)
@@ -508,6 +508,34 @@ def test_guard_10(tmp_path, monkeypatch, capsys):
     for role in (None, "conductor"):
         d, why = _decide(monkeypatch, capsys, root, bash("gh api repos/acme/demo/git/refs --input - < small.json"), role)
         assert d == "deny" and "`prototype/x`" in why, (role, why)
+
+
+def test_guard_11(tmp_path, monkeypatch, capsys):
+    root, proto, main = _prepared(tmp_path)
+    (root / "sha2.txt").write_text(main + "\n")
+    (root / "bodies").mkdir()
+    (root / "bodies/evil-refs.json").write_text((root / "ref.json").read_text())
+    (root / "w").mkdir()
+    (root / "w/g2pre.json").write_text((root / "clean.json").read_text())
+    refs = "gh api repos/acme/demo/git/refs --input clean.json"
+    for command in (
+        f"(sleep 1; {refs}) & cp ref.json clean.json",
+        f"{refs} | cp ref.json clean.json",
+        f"for i in 1 2; do {refs}; cp ref.json clean.json; done",
+        "{ sleep 1; gh api repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -F sha=@sha2.txt; } & git rev-parse prototype/x > sha2.txt",
+        f"sort -o clean.json ref.json && {refs}",
+        f"curl -so clean.json file://$PWD/ref.json && {refs}",
+        f"python3 -c \"import shutil; shutil.copy('ref.json','clean.json')\" && {refs}",
+        "install -m 644 bodies/evil-refs.json w/g2pre.json && gh api repos/acme/demo/git/refs --input w/g2pre.json",
+        "echo hi > other.txt && gh api repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -F sha=@sha2.txt",
+        "cp ref.json clean.json && cat clean.json | gh api repos/acme/demo/git/refs --input -",
+        "cp ref.json clean.json && gh api repos/acme/demo/git/refs --input - < clean.json",
+    ):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
+    for role in (None, "conductor"):
+        for command in (f"git status && {refs}", f"{refs} | cat", f"echo start; {refs}", "cat clean.json | gh api repos/acme/demo/git/refs --input -"):
+            d, why = _decide(monkeypatch, capsys, root, bash(command), role)
+            assert d == "allow", (command, role, why)
 
 
 # ---------- the same calls carrying no prototype code: as today ----------
