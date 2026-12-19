@@ -507,8 +507,8 @@ def wrangler_configs(root):
     before Python 3.12, so a deep tree never exhausts the stack."""
     found, unlisted = [], []
 
-    def from_root(folder, *names):  # a folder (and a name in it) as a POSIX path from the root
-        return pathlib.PurePosixPath(*pathlib.Path(os.path.relpath(folder, root)).parts, *names).as_posix()
+    def from_root(parts, *names):  # a folder's names from the root (and a name in it) as a POSIX path
+        return pathlib.PurePosixPath(*parts, *names).as_posix()
 
     def is_folder(entry):  # as os.walk sorts an entry: a link to a folder is one, an error isn't
         try:
@@ -516,18 +516,21 @@ def wrangler_configs(root):
         except OSError:
             return False
 
-    left = [os.fspath(root)]  # the folders still to list, the next one last
+    # The folders still to list, the next one last, each with its names from
+    # the root, so a path from it never needs the current folder (#1117).
+    left = [(os.fspath(root), ())]
     while left:
-        folder = left.pop()
+        folder, parts = left.pop()
         try:
             with os.scandir(folder) as entries:
                 here = {e.name: is_folder(e) for e in entries}
-        except OSError as e:
-            unlisted.append(from_root(e.filename or folder))
+        except OSError:
+            unlisted.append(from_root(parts))
             continue
-        found.extend(from_root(folder, n) for n in WRANGLER_JSON + (WRANGLER_TOML,) if n in here)
+        found.extend(from_root(parts, n) for n in WRANGLER_JSON + (WRANGLER_TOML,) if n in here)
         below = sorted(n for n, d in here.items() if d and not n.startswith(".") and n not in WRANGLER_SKIPPED)
-        left.extend(p for p in (os.path.join(folder, n) for n in reversed(below)) if not os.path.islink(p))
+        left.extend((os.path.join(folder, n), parts + (n,)) for n in reversed(below)
+                    if not os.path.islink(os.path.join(folder, n)))
     return found, unlisted
 
 

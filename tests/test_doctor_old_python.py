@@ -9,6 +9,7 @@ import contextlib
 import io
 import json
 import os
+import pathlib
 import re
 import subprocess
 import sys
@@ -475,6 +476,22 @@ def test_the_wrangler_walk_goes_down_a_deep_folder_tree_on_an_old_python(tmp_pat
         (chain[-1] / "wrangler.toml").unlink()
         for folder in reversed(chain[1:]):
             folder.rmdir()
+
+
+def test_the_wrangler_walk_from_a_relative_root_with_the_current_folder_deleted(tmp_path, monkeypatch):
+    """CLAUDE_PROJECT_DIR a relative path and the current folder gone: the
+    root can't be listed, so the walk gives it back as "." and never asks for
+    the current folder, and the short report is still the plugin mode's, as
+    main's was."""
+    here = tmp_path / "here"
+    here.mkdir()
+    monkeypatch.chdir(here)
+    here.rmdir()
+    for root in ("proj", pathlib.Path("proj")):
+        assert _old_python.wrangler_configs(root) == ([], ["."])
+    assert doctor._wrangler_configs(types.SimpleNamespace(root=pathlib.Path("proj"))) == ([], ["."])
+    ids = {ln["id"] for ln in _old_report("proj")["lines"]}
+    assert "kit.plugin" in ids and not ids & {"kit.hooks", "kit.vendor", "previews.setup"}, ids
 
 
 def _with_a_closed_pipe(tmp_path, args, stream):
