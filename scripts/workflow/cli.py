@@ -237,19 +237,33 @@ def _escaped(text: str, encoding: str | None) -> str:
         return text.encode("ascii", "backslashreplace").decode("ascii")
 
 
+def _taken(c: str, encoding: str | None, errors: str) -> bool:
+    """Whether an output in `encoding` (ASCII for none) with the error handler
+    `errors` writes `c` rather than refusing it."""
+    try:
+        c.encode(encoding or "ascii", errors)
+    except (LookupError, UnicodeError):
+        return False
+    return True
+
+
 def _write_text(write, stream, text: str):
     """The one rule for a command's text meeting an output that can't take a
-    character (#1067): `text` is written as it is, and only where the output's
-    encoding refuses a character (`UnicodeEncodeError`) is it written again
-    through `_escaped`. So an output with its own error handler keeps it
-    (`replace` gives `?`, UTF-8 `surrogateescape` the raw byte), a strict one
-    gets the escapes, and the command's exit code is unchanged. `write` writes
-    to `stream`, whose `encoding` names what it takes; a text stream encodes
-    the whole text before writing any of it, so nothing is written twice."""
+    character (#1067): `text` is written as it is, and only where the output
+    refuses a character (`UnicodeEncodeError`) is it written again, each
+    character the output's encoding with its own error handler refuses through
+    `_escaped`, the rest as it is for the handler to write. So an output with
+    its own error handler keeps it (`replace` gives `?`, `surrogateescape` the
+    raw byte), a strict one gets the escapes, and the command's exit code is
+    unchanged. `write` writes to `stream`, whose `encoding` and `errors` name
+    what it takes; a text stream encodes the whole text before writing any of
+    it, so nothing is written twice."""
     try:
         return write(text)
     except UnicodeEncodeError:
-        return write(_escaped(text, getattr(stream, "encoding", None)))
+        encoding = getattr(stream, "encoding", None)
+        errors = getattr(stream, "errors", None) or "strict"
+        return write("".join(c if _taken(c, encoding, errors) else _escaped(c, encoding) for c in text))
 
 
 def _print_text(text: str, file=None) -> None:

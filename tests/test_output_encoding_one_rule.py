@@ -204,6 +204,24 @@ def test_a_surrogateescape_output_keeps_its_raw_byte(monkeypatch, capsys, tmp_pa
     assert _main(monkeypatch, capsys, argv, "utf-8", "surrogateescape") == (0, "a \udcff b \u2192\n".encode("utf-8", "surrogateescape"))
 
 
+def test_a_refused_character_leaves_the_handlers_own_result_for_the_rest(monkeypatch, capsys, tmp_path):
+    """ASCII with `surrogateescape`: the output takes `\\udcff` as its raw byte and refuses `→`. Only `→` is escaped."""
+    argv = _printing(monkeypatch, tmp_path, "a \udcff \u2192")
+    assert _main(monkeypatch, capsys, argv, "ascii", "surrogateescape") == (0, b"a \xff \\u2192\n")
+
+
+def test_a_utf8_surrogateescape_output_escapes_only_the_surrogate_it_refuses(monkeypatch, capsys, tmp_path):
+    """`\\udcff` is a byte the handler writes back; `\\ud800` is none, so it alone is escaped."""
+    argv = _printing(monkeypatch, tmp_path, "\udcff \ud800")
+    assert _main(monkeypatch, capsys, argv, "utf-8", "surrogateescape") == (0, b"\xff \\ud800\n")
+
+
+def test_a_strict_output_still_escapes_every_character_it_refuses(monkeypatch, capsys, tmp_path):
+    """The other side: a strict ASCII output takes neither `\\udcff` nor `→`, so both are escaped."""
+    argv = _printing(monkeypatch, tmp_path, "a \udcff \u2192")
+    assert _main(monkeypatch, capsys, argv, "ascii", "strict") == (0, b"a \\udcff \\u2192\n")
+
+
 def test_status_under_replace(monkeypatch, capsys, tmp_path):
     code, raw = _main(monkeypatch, capsys, _status(monkeypatch, tmp_path, TITLE), "ascii", "replace")
     assert code == 0
@@ -347,6 +365,14 @@ def test_print_text_on_an_unwrapped_surrogateescape_stream_keeps_its_raw_byte():
     cli._print_text("a \udcff b", file=out)
     out.flush()
     assert raw.getvalue() == b"a \xff b\n"
+
+
+def test_print_text_on_an_unwrapped_stream_escapes_only_what_its_handler_refuses():
+    raw = io.BytesIO()
+    out = io.TextIOWrapper(raw, encoding="ascii", errors="surrogateescape", newline="\n")
+    cli._print_text("a \udcff \u2192", file=out)
+    out.flush()
+    assert raw.getvalue() == b"a \xff \\u2192\n"
 
 
 def test_print_text_with_no_standard_output_takes_nothing(monkeypatch):
