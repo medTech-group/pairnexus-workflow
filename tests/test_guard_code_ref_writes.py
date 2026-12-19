@@ -106,15 +106,10 @@ CARRIES = [
 CLEAN = [
     "gh api -X POST repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -f sha={main}",
     "gh api repos/acme/demo/git/refs --input clean.json",
-    "gh api -X POST repos/acme/demo/git/refs -f ref=refs/heads/prototype/y -f sha={sha}",
-    "gh api -X POST repos/acme/demo/git/refs -f ref=refs/heads/prototype/y/z -f sha={sha}",
     "gh api -X PATCH repos/acme/demo/git/refs/heads/feature -f sha={main}",
-    "gh api -X PATCH repos/acme/demo/git/refs/heads/prototype/y -f sha={sha} -F force=true",
     "gh api -X POST repos/acme/demo/merges -f base=feature -f head=other",
     "gh api -X POST repos/acme/demo/merges -f base=feature -f head={main}",
-    "gh api -X POST repos/acme/demo/merges -f base=prototype/y -f head=prototype/x",
     "gh api -X POST repos/acme/demo/branches/feature/rename -f new_name=feature-2",
-    "gh api -X POST repos/acme/demo/branches/prototype/x/rename -f new_name=prototype/z",
     "gh api repos/acme/demo/git/refs",
     "gh api repos/acme/demo/git/refs/heads/prototype/x",
     "gh api -X DELETE repos/acme/demo/git/refs/heads/prototype/x",
@@ -123,6 +118,17 @@ CLEAN = [
     "gh api -X POST repos/other/thing/branches/prototype/x/rename -f new_name=feature-2",
     "gh api -X POST repos/acme/demo/issues/1/comments -f 'body=prototype/x <!-- workflow:agent -->'",
 ]
+
+# A prototype's code onto `prototype/*` branches only: a planning session's
+# exception (#393), which the conductor never gets (#338's answer 32).
+TO_PROTOTYPES = [
+    "gh api -X POST repos/acme/demo/git/refs -f ref=refs/heads/prototype/y -f sha={sha}",
+    "gh api -X POST repos/acme/demo/git/refs -f ref=refs/heads/prototype/y/z -f sha={sha}",
+    "gh api -X PATCH repos/acme/demo/git/refs/heads/prototype/y -f sha={sha} -F force=true",
+    "gh api -X POST repos/acme/demo/merges -f base=prototype/y -f head=prototype/x",
+    "gh api -X POST repos/acme/demo/branches/prototype/x/rename -f new_name=prototype/z",
+]
+TO_PROTOTYPES_MCP = {"owner": "acme", "repo": "demo", "branch": "prototype/y", "from_branch": "prototype/x"}
 
 # Calls whose source the guard can't place, or whose fields it can't read.
 UNSURE = [
@@ -235,8 +241,9 @@ def test_the_branch_gh_fills_in_is_the_checkouts(tmp_path, monkeypatch, capsys):
     for role in (None, "conductor"):
         d, why = _decide(monkeypatch, capsys, root, bash("gh api -X POST repos/acme/demo/merges -f base=feature -f 'head={branch}'"), role)
         assert d == "allow", (role, why)
+        # Onto a `prototype/*` branch: a planning session's exception only.
         d, why = _decide(monkeypatch, capsys, root, bash("gh api -X POST 'repos/{owner}/{repo}/branches/{branch}/rename' -F 'new_name=prototype/{branch}'"), role)
-        assert d == "allow", (role, why)
+        assert d == ("deny" if role == "conductor" else "allow"), (role, why)
     git(root, "checkout", "-q", "feature")
     for role in (None, "conductor"):
         d, why = _decide(monkeypatch, capsys, root, bash("gh api -X POST 'repos/{owner}/{repo}/branches/{branch}/rename' -f new_name=feature-2"), role)
@@ -263,7 +270,6 @@ def test_the_same_calls_carrying_no_prototype_code_decide_as_today(tmp_path, mon
         {"owner": "acme", "repo": "demo", "branch": "feature-2", "from_branch": "feature"},
         {"owner": "acme", "repo": "demo", "branch": "feature-2"},
         {"owner": "acme", "repo": "demo", "branch": "feature-2", "from_branch": ""},
-        {"owner": "acme", "repo": "demo", "branch": "prototype/y", "from_branch": "prototype/x"},
         {"owner": "other", "repo": "thing", "branch": "feature-2", "from_branch": "prototype/x"},
         {"owner": "acme", "repo": "demo", "branch": "feature-2", "from_branch": "prototypes/x"},
     ):
@@ -271,6 +277,25 @@ def test_the_same_calls_carrying_no_prototype_code_decide_as_today(tmp_path, mon
         assert d == "allow", (who, inp, why)
         if same:
             assert _decide(monkeypatch, capsys, other, mcp("create_branch", **inp), role)[0] == "allow", (who, inp)
+
+
+@pytest.mark.parametrize("who", list(SESSIONS))
+def test_onto_prototype_branches_only_goes_through_in_a_planning_session_alone(tmp_path, monkeypatch, capsys, who):
+    """A planning session keeps the prototype exception; the conductor is
+    refused, as its `git push` of the same commit to `prototype/y` is."""
+    role, branch = SESSIONS[who]
+    root, proto, main = _prepared(tmp_path, branch=branch)
+    for command in TO_PROTOTYPES:
+        d, why = _decide(monkeypatch, capsys, root, bash(_fill(command, proto, main)), role)
+        if who == "conductor":
+            assert d == "deny" and "`prototype/x`" in why and "the conductor writes no code" in why, (command, why)
+        else:
+            assert d == "allow", (who, command, why)
+    d, why = _decide(monkeypatch, capsys, root, mcp("create_branch", **TO_PROTOTYPES_MCP), role)
+    if who == "conductor":
+        assert d == "deny" and "`prototype/x`" in why and "`prototype/y`" in why, why
+    else:
+        assert d == "allow", (who, why)
 
 
 # ---------- what the guard can't place: unsure ----------
@@ -338,7 +363,7 @@ def test_under_any_or_absent_every_case_decides_as_today(tmp_path, monkeypatch, 
     role, branch = SESSIONS[who]
     root, proto, main = _prepared(tmp_path, code_writers, branch=branch)
     ticket = who in ("mistyped WORKFLOW_ROLE", "branch-only ticket session")  # ticket sessions under "any", with their own rules
-    for command in CARRIES + CLEAN + UNSURE:
+    for command in CARRIES + CLEAN + TO_PROTOTYPES + UNSURE:
         d, why = _decide(monkeypatch, capsys, root, bash(_fill(command, proto, main)), role)
         assert "`prototype/*`" not in why, (code_writers, who, command, why)
         if not ticket and command in CARRIES and not ("merges" in command and "base=" not in command):  # no base: the default branch, refused today
@@ -346,6 +371,7 @@ def test_under_any_or_absent_every_case_decides_as_today(tmp_path, monkeypatch, 
     for inp in (
         {"owner": "acme", "repo": "demo", "branch": "feature-2", "from_branch": "prototype/x"},
         {"owner": "acme", "repo": "demo", "branch": "feature-2", "from_branch": 7},
+        TO_PROTOTYPES_MCP,
     ):
         d, why = _decide(monkeypatch, capsys, root, mcp("create_branch", **inp), role)
         assert "`prototype/*`" not in why and (ticket or d == "allow"), (code_writers, who, inp, why)
@@ -354,7 +380,7 @@ def test_under_any_or_absent_every_case_decides_as_today(tmp_path, monkeypatch, 
 def test_a_ticket_session_decides_as_today(tmp_path, monkeypatch, capsys):
     root, proto, main = _prepared(tmp_path / "ticket", branch="claude/build-1")
     other, oproto, omain = _prepared(tmp_path / "any", "any", branch="claude/build-1")
-    for command in CARRIES + CLEAN + UNSURE:
+    for command in CARRIES + CLEAN + TO_PROTOTYPES + UNSURE:
         d, why = _decide(monkeypatch, capsys, root, bash(_fill(command, proto, main)), "ticket")
         assert "`prototype/*`" not in why, (command, why)
         assert d == _decide(monkeypatch, capsys, other, bash(_fill(command, oproto, omain)), "ticket")[0], command

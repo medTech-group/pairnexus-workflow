@@ -10159,7 +10159,8 @@ def _unsure_code(unsure: str, role: str, code: _Code) -> Decision:
 # `gh api`'s `POST …/git/refs`, `PATCH …/git/refs/<ref>`, `POST …/merges` and
 # `POST …/branches/<branch>/rename`. Under `code_writers = "ticket"`, in a
 # planning session and in the conductor, each one that would put a
-# `prototype/*` branch's code on a ref that isn't a `prototype/*` branch is
+# `prototype/*` branch's code on a ref that isn't a `prototype/*` branch (in
+# the conductor, which never gets the prototype exception, on any ref) is
 # refused outright, never judged commit by commit (the owner's choice at
 # triage, as spec #412 prefers). Its source is a branch by name (a
 # `prototype/*` one, in any case, with `refs/` and `heads/` dropped, as GitHub
@@ -10250,10 +10251,16 @@ def _judge_ref_write(
     `sources` name (("name" | "commit" | "either", value), None for one it
     can't read) on `dests` ((the ref, or None for one it can't read; how it
     is shown)). Each None when it doesn't apply. Not `sure`: the call may
-    not be this write at all (a method the guard can't read)."""
+    not be this write at all (a method the guard can't read). Onto
+    `prototype/*` branches only is a planning session's exception (#393):
+    the conductor never gets it (#338's answer 32)."""
     if not sources or not dests:
         return None, None  # GitHub writes nothing
-    if all(_to_prototype(ref) for ref, _ in dests):
+
+    def another(ref: str | None) -> bool:
+        return ref is not None and not (code.planning() and _to_prototype(ref))
+
+    if code.planning() and all(_to_prototype(ref) for ref, _ in dests):
         return None, None  # onto `prototype/*` branches only
     d = os.path.realpath(str(root))
     carried, unsure = None, None
@@ -10272,13 +10279,14 @@ def _judge_ref_write(
         elif where == "unsure":
             unsure = unsure or why
     if carried:
-        to = next((shown for ref, shown in dests if ref is not None and not _to_prototype(ref)), None)
+        to = next((shown for ref, shown in dests if another(ref)), None)
         if to is None or not sure:
             where = "it names where it goes with something the guard can't read" if to is None else f"it may put it on {to}"
             return None, f"{call} may put a `prototype/*` branch's code on another branch: {carried}, and {where}"
         return (
-            f"{call} would put a `prototype/*` branch's code on {to}: {carried}. A prototype's code goes to `prototype/*` "
-            f"branches only, and reaches another branch only through a ticket session's pull request; {code.instead}"
+            f"{call} would put a `prototype/*` branch's code on {to}: {carried}. "
+            + ("The conductor puts a prototype's code on no branch, `prototype/*` ones included: it" if code.conductor() else "A prototype's code goes to `prototype/*` branches only, and")
+            + f" reaches another branch only through a ticket session's pull request; {code.instead}"
         ), None
     if unsure:
         return None, f"{call} may put a `prototype/*` branch's code on another branch: {unsure}"
