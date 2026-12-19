@@ -10451,12 +10451,12 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
         return current["b"]
 
     # As gh sends it: `{branch}` filled in first, then read as GitHub reads it (a `#` in a branch's name ends the path).
-    written = _gh_placeholders(call.path)
-    if "{branch}" in written and branch() is not None:
-        written = written.replace("{branch}", branch() or "")
-    path = _api_path(written) if call.path else ""
+    sent = _gh_placeholders(call.path)
+    if "{branch}" in sent and branch() is not None:
+        sent = sent.replace("{branch}", branch() or "")
+    path = _api_path(sent) if call.path else ""
     # Anywhere in the path as written, the repository's slots included: what the shell fills in may hold a `?` or `#`.
-    filled = bool(_EXPANDS.search(call.word)) or "{branch}" in written
+    filled = bool(_EXPANDS.search(call.word)) or "{branch}" in sent
     # A part of the command but this one that may write a file, before the call or beside it (`&`, a pipe, a loop).
     others = any(s is not seg and not _reads_only(s) for s in segs)
 
@@ -10476,7 +10476,7 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
             return None, None  # outside a repository's routes
         # Under a plain resource too: what the shell fills in may hold `..`, which GitHub reads as a step back to another route.
         if seg.fed or body.unread or any(k in _REF_FIELDS for k, _ in body.fields):
-            why = "xargs gives it more words" if seg.fed else "gh fills in `{branch}` as the command runs" if "{branch}" in written else "its path is one the shell fills in"
+            why = "xargs gives it more words" if seg.fed else "gh fills in `{branch}` as the command runs" if "{branch}" in sent else "its path is one the shell fills in"
             fix = "; write the path out, a pull request's number too" if why.startswith("its path") else ""
             return None, f"`gh api {_brief(call.word) or '…'}` may put a `prototype/*` branch's code on another branch: {why}, so the guard can't tell which route it calls{fix}"
         return None, None
