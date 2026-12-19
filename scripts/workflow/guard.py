@@ -8261,6 +8261,8 @@ def _reads_changed(segs: list[Seg], seg: Seg, root: Path, d: str, glob: list[str
                 moved = moved or label
         try:
             t = _write_targets(s, root)
+            if posixpath.basename(s.words[0]) == "cp" and any(_CP_LINKS.fullmatch(a) for a in s.words[1:]):
+                _copy_targets("ln", s.words, s, root, t)  # the guard
         except Exception:  # a write it can't read
             changed = changed or label
             continue
@@ -8275,10 +8277,22 @@ def _reads_changed(segs: list[Seg], seg: Seg, root: Path, d: str, glob: list[str
             full = _expand_known(tgt)
             cands = [] if _brace_overflow(full) or "$" in full or "`" in full else _candidates(full, s.cwd)
             paths = [_abspath(c, s.cwd) for c in cands if c.strip()]
-            if places is None or not paths or any(a is None or _place_hit(a, places, tree) for a in paths):
+            if places is None or not paths or any(a is None or _place_hit(a, places, tree) or (not tree and _more_links(a)) for a in paths):
                 changed = changed or label
                 break
     return changed, sets, tracked, moved
+
+
+_CP_LINKS = re.compile(r"--l[\w-]*|--sy[\w-]*|-[a-zA-Z]*[ls][a-zA-Z]*")  # the guard (#420)
+
+
+def _more_links(path: str) -> bool:
+    """The guard (#420)."""
+    try:
+        st = os.stat(path)
+    except (OSError, ValueError):
+        return False
+    return stat.S_ISREG(st.st_mode) and st.st_nlink > 1
 
 
 def _git_files(d: str, glob: list[str]) -> list[tuple[str, bool]] | None:

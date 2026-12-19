@@ -12,6 +12,8 @@ repositories cloned from a bare remote (`…/acme/demo.git`), the submodule a
 clone of that same remote. The commands are data given to the hook; only
 the set-up runs."""
 
+import os
+
 import pytest
 
 from changelog_notes import since_0110
@@ -851,6 +853,40 @@ def test_the_guard_pass_1_a_too(tmp_path, monkeypatch, capsys):
     for command in ("git fetch origin && git push --recurse-submodules=on-demand origin feature", "git fetch --all && git push --recurse-submodules=on-demand origin other"):
         for role in (None, "conductor"):
             assert hook(monkeypatch, capsys, root, command, role) == ("allow", ""), (command, role)
+
+
+REC = "printf '[submodule]\\n\\trecurse = true\\n' >> "
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        REC + "hl; ",
+        "cp -l gd/config hl2 && " + REC + "hl2 && ",
+        "cp -s gd/config hl2 && " + REC + "hl2 && ",
+        "cp -fl gd/config hl2 && " + REC + "hl2 && ",
+        "cp --link gd/config hl2 && " + REC + "hl2 && ",
+    ],
+)
+def test_the_guard_pass_1_b(subs, monkeypatch, capsys, before):
+    """The guard (pass 1)."""
+    os.link(subs / ".git" / "config", subs / "hl")
+    (subs / "gd").symlink_to(".git")
+    command = before + "git push origin feature"
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    d, why = hook(monkeypatch, capsys, subs, command, "conductor")
+    assert d == "deny" and MINE in why, (command, d, why)
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, subs, _off(command), role) == ("allow", ""), role
+
+
+@pytest.mark.parametrize("before", [REC + "docs/guide.md; ", "cp -l docs/guide.md docs/linked.md && ", "cp -s guide.md docs/sym.md && "])
+def test_the_guard_pass_1_b_too(subs, monkeypatch, capsys, before):
+    """The guard (pass 1)."""
+    command = before + "git push origin feature"
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, subs, command, role) == ("allow", ""), (command, role)
 
 
 def test_a_push_to_another_repository_decides_as_today(subs, tmp_path, monkeypatch, capsys):
