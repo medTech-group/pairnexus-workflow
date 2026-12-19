@@ -2022,11 +2022,12 @@ def _offerable(i: Inputs, rep: protection_mod.Report) -> _Answer:
 
 def _unread_ran(i: Inputs, line: Line, unread: _Answer, base: str) -> Line:
     """The line, saying the checks that ran on the base branch couldn't be
-    read, and why, so none is offered (#329)."""
+    read, and why, so none is offered; its fix, then how to read them (#329)."""
+    fix = Words(line.fix.new + " " + unread.fix.new, line.fix.developer + " " + unread.fix.developer) if unread.fix else line.fix
     return Line(line.group, line.id, line.status, Words(
         line.message.new + f" The checks that ran on `{base}` couldn't be read, so none can be offered to require: {_relative(i, unread.why.new)}.",
         line.message.developer + f" Checks that ran on `{base}` unread: {_relative(i, unread.why.developer)}.",
-    ), line.fix, offer=line.offer)
+    ), fix, offer=line.offer)
 
 
 def _with_offer(line: Line, ran: list[dict], base: str) -> Line:

@@ -82,11 +82,16 @@ def test_the_gap_stays_a_gap_and_says_the_checks_that_ran_couldnt_be_read(tmp_pa
     calls = [
         (_project(tmp_path / "gap", profile=_prof("ruleset = true\n", TWO)), (), {"path": _bin(tmp_path / "gap", gh=_unreadable_gh())}),
         (_project(tmp_path / "none"), _files(tmp_path / "none", [RULESET]), {"path": _bin(tmp_path / "none", gh=_unreadable_gh())}),
+        (_project(tmp_path / "dev", profile=_prof("ruleset = true\n", TWO)), (), {"path": _bin(tmp_path / "dev", gh=_unreadable_gh()), "env": {"WORKFLOW_EXPERIENCE": "developer"}}),
     ]
-    gap, none = (_line(r) for r in _each_at_once(tmp_path, _report, calls))
+    gap, none, dev = (_line(r) for r in _each_at_once(tmp_path, _report, calls))
     assert gap["status"] == "gap" and "`lint`" in gap["message"], gap
     assert "couldn't be read" in gap["message"] and "502" in gap["message"], gap
     assert none["status"] == "note" and "couldn't be read" in none["message"], none
+    # Its fix says how to read them, as well as the gap's own fix (#329).
+    assert dev["status"] == "gap" and "unread" in dev["message"], dev
+    assert "Require these checks" in dev["fix"] and "--checks" in dev["fix"], dev
+    assert "Run the check again" in gap["fix"] and "Run the check again" in none["fix"], (gap, none)
 
 
 # The wording of checks that ran but aren't required
