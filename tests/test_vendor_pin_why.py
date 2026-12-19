@@ -271,6 +271,43 @@ def test_an_update_keeps_skills_an_older_lock_lists_at_an_unknown_commit(
     assert "the lock records Matt Pocock's skills" not in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("odd", ["Vendored", "yes", "vendored ", 1, True, ["vendored"], {"a": 1}, False, 0, ""])
+def test_a_mattpocock_skills_value_that_is_no_state_is_read_as_no_key(
+    mattpocock, kit, proj, capsys, tmp_path, monkeypatch, odd
+):
+    """A `mattpocock_skills` that isn't `vendored`, `declined` or
+    `not_vendored` is read as no key at all: with the skills' licence listed
+    it is `vendored`, and an update without `--mattpocock` refuses rather than
+    remove them; with none listed it is `not_vendored`, and updates."""
+    path = os.environ.get("PATH", "")
+    empty = tmp_path / "empty-bin"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    older = tmp_path / "older-proj"
+    (older / ".claude").mkdir(parents=True)
+    assert _vendor("install", "--kit", str(kit), project=older) == 0
+    monkeypatch.setenv("PATH", path)
+    lock = json.loads((proj / vendor.LOCK).read_text())
+    assert lock["mattpocock_sha"] is None and vendor.MP_NOTICE.as_posix() in lock["files"]
+    lock["mattpocock_skills"] = odd
+    (proj / vendor.LOCK).write_text(json.dumps(lock))
+
+    assert _verified_mattpocock(proj, capsys) == "vendored"
+    assert _vendor("update", "--kit", str(kit), project=proj) == 1
+    assert "the lock records Matt Pocock's skills (at an unknown commit)" in capsys.readouterr().err
+    assert (proj / vendor.MP_NOTICE).exists() and (proj / ".claude/skills/tdd/SKILL.md").exists()
+    assert json.loads((proj / vendor.LOCK).read_text()) == lock
+
+    old_lock = json.loads((older / vendor.LOCK).read_text())
+    assert vendor.MP_NOTICE.as_posix() not in old_lock["files"]
+    old_lock["mattpocock_skills"] = odd
+    (older / vendor.LOCK).write_text(json.dumps(old_lock))
+    assert _verified_mattpocock(older, capsys) == "not_vendored"
+    assert _vendor("update", "--kit", str(kit), project=older) == 0
+    assert "the lock records Matt Pocock's skills" not in capsys.readouterr().err
+
+
 def test_a_commit_in_the_lock_is_vendored_skills_for_verify_and_update(mattpocock, kit, proj, capsys):
     """`vendor verify` and `vendor update` read the lock's Matt Pocock state
     alike: a commit recorded means vendored, whatever `mattpocock_skills` says."""

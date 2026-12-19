@@ -705,12 +705,13 @@ def read_lock(project: Path) -> dict | None:
 
 def mattpocock_state(lock: dict) -> str:
     """The lock's Matt Pocock state: `vendored`, `declined` or `not_vendored`.
-    A commit recorded means vendored; else `mattpocock_skills` says; a lock
-    older than that key, with no commit read, is vendored when its files list
-    the skills' licence (`MP_NOTICE`) (#1058)."""
+    A commit recorded means vendored; else `mattpocock_skills` says, when it
+    is one of those three; a lock older than that key, or with any other
+    value in it, with no commit read, is vendored when its files list the
+    skills' licence (`MP_NOTICE`) (#1058)."""
     if lock.get("mattpocock_sha"):
         return "vendored"
-    if lock.get("mattpocock_skills"):
+    if lock.get("mattpocock_skills") in ("vendored", "declined", "not_vendored"):
         return lock["mattpocock_skills"]
     return "vendored" if MP_NOTICE.as_posix() in (lock.get("files") or {}) else "not_vendored"
 
