@@ -707,6 +707,8 @@ def test_a_push_to_the_base_from_a_source_holding_a_colon(tmp_path, monkeypatch,
         ("git push --no-recurse-submodules --recurse-submodules=on-demand origin prototype/x", None),
         ("git push origin prototype/x", ("push.recurseSubmodules", "no", "submodule.recurse", "true")),
         ("git push origin prototype/x", ("submodule.recurse", "true", "push.recurseSubmodules", "no")),
+        ("git push origin prototype/x", ("submodule.recurse", "")),
+        ("git push origin prototype/x", ("push.recurseSubmodules", "")),
     ],
 )
 def test_a_push_that_may_push_submodules_too_is_judged(tmp_path, monkeypatch, capsys, command, setting):
