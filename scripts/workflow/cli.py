@@ -2176,9 +2176,10 @@ def cmd_vendor(a) -> int:
         if not r["hooks_ok"]:
             problems.append("the kit's hooks aren't all in .claude/settings.json; run `vendor update`")
         if not r["guard_ok"]:
+            how = "; ".join(r["guard_differs"]) or (
+                "its matcher, or a field of its hook such as timeout, onFailure or command")
             problems.append(
-                "the guard's hook entry in .claude/settings.json differs from the kit's "
-                "(its matcher, or a field of its hook such as timeout, onFailure or command); "
+                f"the guard's hook entry in .claude/settings.json differs from the kit's: {how}. "
                 "`vendor update` writes the kit's guard back; if this line is still there after the update, "
                 "a PreToolUse hook naming the kit's CLI stays until you remove it or move it to another event"
             )
