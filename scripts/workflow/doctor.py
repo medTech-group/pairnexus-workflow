@@ -1455,9 +1455,8 @@ def _given_fix(flag: str) -> Words:
 
 
 def _given_shown(i: Inputs, given: Path | str) -> str:
-    """A file given on the command line, as its messages name it: the home
-    directory as `~` and the checkout's path left out before it is cut."""
-    return "standard input" if given == "-" else _shown_middle(_relative(i, _home(i, Path(given))), 120)
+    """A file given on the command line, as its messages name it."""
+    return "standard input" if given == "-" else _shown_middle(_home(i, Path(given)), 120)
 
 
 def _given(i: Inputs, given: Path | str, flag: str, fix: Words | None = None, what: str = "GitHub's answer") -> _Answer:
