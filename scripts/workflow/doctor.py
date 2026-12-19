@@ -939,8 +939,7 @@ def check_vendor(i: Inputs) -> list[Line]:
             "Ask Claude to look at the changed files: an update of the kit puts its own files back, and a change you meant to keep can be recorded.",
             "`vendor update` (update-workflow) restores the copy; `vendor resolve --keep <file>` records a deliberate edit, `vendor resolve <file>` a settled conflict.",
         ))]
-    mp = lock.get("mattpocock_skills") or ("vendored" if lock.get("mattpocock_sha") else "not_vendored")
-    if mp == "not_vendored":
+    if vendor_mod.mattpocock_state(lock) == "not_vendored":  # as `vendor verify` reads it (#1102)
         return [Line(g, id_, "note", Words(
             "The kit's copy is as the kit wrote it, but without Matt Pocock's skills, which building and reviewing tickets use.",
             "`vendor verify` passes, but Matt Pocock's skills aren't vendored (`vendor verify --strict` fails on this).",
