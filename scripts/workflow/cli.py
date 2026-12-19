@@ -2144,10 +2144,8 @@ def cmd_vendor(a) -> int:
             problems.append(
                 "the guard's hook entry in .claude/settings.json differs from the kit's "
                 "(its matcher, or a field of its hook such as timeout, onFailure or command); "
-                "`vendor update` takes out every PreToolUse hook whose command is one a kit version wrote but for "
-                "its hook's name (any run of letters, digits, `.`, `_` or `-`), whatever its matcher, timeout or "
-                "onFailure, and writes the kit's guard back; any other PreToolUse hook naming the kit's CLI stays "
-                "until you remove it or move it to another event"
+                "`vendor update` writes the kit's guard back; if this line is still there after the update, "
+                "a PreToolUse hook naming the kit's CLI stays until you remove it or move it to another event"
             )
         if r["plugin_also_enabled"]:
             problems.append(f"the {vendor_mod.PLUGIN_KEY} plugin is enabled too: pick one mode")

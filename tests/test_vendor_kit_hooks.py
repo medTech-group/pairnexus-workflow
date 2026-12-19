@@ -46,13 +46,14 @@ def _guard(settings: dict) -> dict:
 
 DIFFERS = "the guard's hook entry in .claude/settings.json differs from the kit's"
 # What verify's line says `vendor update` does with each PreToolUse hook it
-# reaches (#1056).
+# reaches (#1056). It says nothing of which hooks the update takes out, so it
+# is true whatever a hook's name.
 _GUARD = vendor.KIT_HOOKS["PreToolUse"][0]["hooks"][0]["command"]
-WRITTEN_BACK = (
-    "`vendor update` takes out every PreToolUse hook whose command is one a kit version wrote but for its hook's name "
-    "(any run of letters, digits, `.`, `_` or `-`), whatever its matcher, timeout or onFailure, and writes the kit's guard back"
+WRITTEN_BACK = "`vendor update` writes the kit's guard back"
+STAYS = (
+    "if this line is still there after the update, a PreToolUse hook naming the kit's CLI stays "
+    "until you remove it or move it to another event"
 )
-STAYS = "any other PreToolUse hook naming the kit's CLI stays until you remove it or move it to another event"
 
 
 def _fails_plainly(proj, capsys) -> str:
@@ -66,6 +67,7 @@ def _fails_plainly(proj, capsys) -> str:
     # after an update too (#1056).
     assert "run `vendor update`" not in line
     assert WRITTEN_BACK in line and STAYS in line
+    assert "hook's name" not in line
     return out.err
 
 
@@ -203,13 +205,20 @@ def test_verify_reports_a_kit_written_pretooluse_hook_under_another_name_and_upd
         (lambda s: _guard(s).update(command=_GUARD.replace(" hook guard", " hook gate")), True),
         (lambda s: _guard(s).update(command=_GUARD.replace(" hook guard", " hook guard-debug")), True),
         (lambda s: _guard(s).update(command=_GUARD.replace(" hook guard", " hook gaurd")), True),
+        (lambda s: _guard(s).update(command=_GUARD.replace(" hook guard", " hook guard_2")), True),
+        (lambda s: _guard(s).update(command=_GUARD.replace(" hook guard", " hook guard.v2")), True),
         (lambda s: _guard(s).update(command=vendor.hook_command("gate"), timeout=5), True),
-        # Any other hook naming the kit's CLI: a name past the run, a
-        # project's own step.
+        # Any other hook naming the kit's CLI: a name past the run, a letter
+        # outside ASCII, a project's own step.
         (lambda s: _guard(s).update(command=_GUARD.replace(" hook guard", " hook gu@rd")), False),
+        (lambda s: _guard(s).update(command=_GUARD.replace(" hook guard", " hook gärd")), False),
+        (lambda s: _guard(s).update(command=_GUARD.replace(" hook guard", " hook guard²")), False),
         (lambda s: _guard(s).update(command=f"./lint.sh && python3 {CLI_PATH} status"), False),
     ],
-    ids=["timeout", "onFailure", "matcher", "gate", "guard-debug", "gaurd", "stops-gate", "past-the-run", "own-step"],
+    ids=[
+        "timeout", "onFailure", "matcher", "gate", "guard-debug", "gaurd", "guard_2", "guard.v2", "stops-gate",
+        "past-the-run", "non-ascii-letter", "superscript", "own-step",
+    ],
 )
 def test_verify_s_line_is_true_for_each_hook_it_reaches(mattpocock, kit, proj, capsys, edit, replaced):
     """Verify's line says, for each PreToolUse hook it fails on, what `vendor
@@ -330,14 +339,12 @@ def test_the_changelog_note_says_what_verify_s_line_gives_as_the_fix():
     note = entry("#333")
     (verify,) = [l for l in note.splitlines() if l.startswith("- **`vendor verify`**")]
     assert "with `vendor update` as the fix" not in verify
-    # What verify's line says (#1056): a command a kit version wrote, under
-    # any hook's name, is replaced; any other naming the kit's CLI stays.
+    # It says what verify's line says (#1056), in the same words but for its
+    # backticks, and so nothing of which hooks the update takes out.
     assert "no kit version wrote" not in verify
-    assert (
-        "`vendor update` takes out every `PreToolUse` hook whose command is one a kit version wrote but for its "
-        "hook's name, whatever its matcher, `timeout` or `onFailure`, and writes the kit's guard back" in verify
-    )
-    assert "any other `PreToolUse` hook naming the kit's CLI stays until it is removed or moved to another event" in verify
+    assert "hook's name" not in verify
+    plain = verify.replace("`", "")
+    assert f"{WRITTEN_BACK}; {STAYS}".replace("`", "") in plain
 
 
 def test_the_changelog_note_says_what_update_does_to_an_edited_guard_entry():
