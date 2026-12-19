@@ -70,7 +70,16 @@ OWNED_DIRS = (".claude/workflow/bin/workflow", ".claude/workflow/docs", ".claude
 
 
 class VendorError(RuntimeError):
-    pass
+    """A refusal, in words. Its message can quote a project's or a checkout's
+    own text, so it is held through `issues.escape_unprintable`, as
+    `ProfileError`'s and `AdoptError`'s are, and the `workflow:` line prints as
+    one plain line. `items`, when given, are its own lines, each `- ` and
+    escaped the same way. Escaping again changes nothing (#870)."""
+
+    def __init__(self, message: object = "", items: list | tuple = ()) -> None:
+        lines = [issues.escape_unprintable(str(message))]
+        lines += ["- " + issues.escape_unprintable(str(i)) for i in items]
+        super().__init__("\n".join(lines))
 
 
 def _hash(p: Path) -> str:
@@ -858,9 +867,7 @@ def install(
             )
             warnings.append(pin_warning)
     if strict_pin and warnings:
-        # The warning may quote a hook's command from the settings: escaped, so the refusal stays one line.
-        first = issues.escape_unprintable(pin_warning or warnings[0])
-        raise VendorError(first + "; check out the pinned SHA, or drop --strict-pin")
+        raise VendorError((pin_warning or warnings[0]) + "; check out the pinned SHA, or drop --strict-pin")
     old_files: dict[str, str] = dict(lock.get("files", {}))
     merged: dict[str, str] = dict(lock.get("merged", {}))
     pending: dict[str, str] = dict(lock.get("conflicts", {}))
@@ -907,10 +914,7 @@ def install(
         else:
             conflicts.append(dst)
     if clashes:
-        raise VendorError(
-            "nothing was written: these are already in the project and aren't the kit's:\n- "
-            + "\n- ".join(_clash_message(clashes))
-        )
+        raise VendorError("nothing was written: these are already in the project and aren't the kit's:", _clash_message(clashes))
 
     removed: list[str] = []
     orphans: list[str] = []
