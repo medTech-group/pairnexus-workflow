@@ -394,10 +394,12 @@ def test_a_cloud_session_gathers_the_base_branchs_checks_every_page_in_one_file(
     assert "leave `--checks` out" in cloud
 
 
-def test_the_checks_file_is_looked_at_before_doctor_since_a_wrong_one_is_silent():
+def test_the_checks_file_is_looked_at_before_doctor():
     cloud = _section(_text(), "In a cloud session", "###")
-    assert "a wrong one is silent" in cloud
-    # What makes it wrong without a word from doctor.
+    # Doctor says when it can't read one (#329), but not when its halves are of two commits.
+    assert "a wrong one is silent" not in cloud and "no line says why" not in cloud
+    assert "**Look at `checks.json` before you pass it.** Doctor says when it can't read it, but not when its check runs and statuses are of different commits." in cloud
+    # What makes it wrong.
     assert "`app`" in cloud and "`slug`" in cloud
     assert "`total_count`" in cloud
     assert "`head_sha`" in cloud and "`sha`" in cloud
@@ -406,9 +408,10 @@ def test_the_checks_file_is_looked_at_before_doctor_since_a_wrong_one_is_silent(
     assert "Each command above must exit 0" in cloud and "run the steps again once from step 1" in cloud
     # The commit is the first page's `sha`, as `--slurp` writes it.
     assert "[0][\"sha\"]" in cloud
-    # And a checks file doctor couldn't use is the exception to "a `cant_check` line".
+    # A checks file doctor couldn't use is no exception to "a `cant_check` line" (#329).
     failed = _section(_text(), "When something goes wrong", "###")
-    assert "`--checks` is the exception" in failed and "can read `fine`" in failed
+    assert "`--checks` is the exception" not in failed and "can read `fine`" not in failed
+    assert "A checks file it couldn't use is named in `github.required_checks` too: `cant_check`, or a gap or note saying the checks that ran couldn't be read." in failed
 
 
 def test_a_cloud_session_gathers_the_open_pull_requests_in_full():
@@ -434,15 +437,15 @@ def test_a_local_session_leaves_the_checks_and_pull_requests_to_doctors_own_gh()
     assert "--checks" not in local_cmd and "--prs" not in local_cmd
 
 
-def test_checks_not_handed_to_doctor_are_said_once_only_where_doctor_would_offer():
-    # Doctor makes no offer and says nothing when the checks can't be read. It would
-    # offer only with the base branch protected and not in solo mode: `github.ruleset` fine.
+def test_checks_doctor_couldnt_read_are_said_by_its_own_line_not_by_the_skill():
+    # Doctor's line says the checks that ran couldn't be read (#329): the skill
+    # shows it as it is, and adds no note of its own repeating it.
     text = _text()
-    assert "couldn't be read from this session, so if some aren't required yet, \"Require these checks\" can't be offered here." in text
-    # With the next step, as upgrade-setup gives it when it can't read the checks.
-    assert "To see them, ask Claude to check the set-up again where GitHub's command-line tool (`gh`) is signed in." in text
-    assert "- you left `--checks` out;\n- `github.ruleset` is `fine`;\n- `github.required_checks` has no `offer`;" in text
-    assert "Otherwise say nothing about it." in text
+    assert "couldn't be read from this session, so if some aren't required yet" not in text
+    assert "- you left `--checks` out;" not in text
+    assert ("When it can't, `github.required_checks` says the checks that ran couldn't be read, with the reason and the fix, "
+            "and makes no \"Require these checks\" offer: `cant_check` where it would be `fine`, else its gap or note says so. "
+            "Show it as it is, and say nothing more about it.") in text
 
 
 def test_doctor_offers_require_checks_exactly_where_github_ruleset_is_fine(tmp_path):
