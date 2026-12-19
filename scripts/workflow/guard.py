@@ -8161,6 +8161,7 @@ def _push_recurses(p: _Push, cfg: dict[str, list[str]]) -> bool:
 
 # The settings that turn a push's submodule recursion on (#420), as `-c`, `--config-env` or a config variable sets them.
 _RECURSE_KEYS = re.compile(r"(?i)\s*(push\.recursesubmodules|submodule\.recurse)(=|$)", re.S)
+_RECURSE_SECTIONS = re.compile(r"(?i)submodule(\.|$)")
 _RECURSES = (
     "with submodule recursion on (`--recurse-submodules`, `push.recurseSubmodules` or `submodule.recurse`), git also "
     "pushes the submodules' new commits, which the guard doesn't read"
@@ -8179,7 +8180,7 @@ def _may_recurse(p: _Push, cfg: dict[str, list[str]], cs: list[str], segs: list[
         return _push_recurses(p, cfg)
     if any(_RECURSE_KEYS.match(k) for k in cs):
         return True
-    return bool(_push_env(segs, seg, _PUSH_ENV) or _push_env_config(segs, seg, _RECURSE_KEYS) or changers.first(seg, "config"))
+    return bool(_push_env(segs, seg, _PUSH_ENV) or _push_env_config(segs, seg, _RECURSE_KEYS) or changers.first(seg, "config") or changers.first(seg, "recurse"))
 
 
 _GITLINK = re.compile(r":[0-7]{6} 160000 \S+ \S+ \S+\t(.*)")  # a `--raw` change whose new side is a submodule
@@ -8486,7 +8487,8 @@ def _ref_args(rest: list[str]) -> tuple[list[str], list[str]]:
 def _config_changes(rest: list[str]) -> str | None:
     """What a `git config` command may change that a push reads: "url" (a
     setting that may rewrite a URL a push is given, or one the guard can't
-    read), "config" (another push setting), else None."""
+    read), "config" (another push setting), "recurse" (the guard, #420),
+    else None."""
     opts, words = _config_args(rest)
     if opts is None:
         return "url"  # an option it can't read: anything
@@ -8501,10 +8503,12 @@ def _config_changes(rest: list[str]) -> str | None:
     if {"--rename-section", "--remove-section"} & opts or sub in ("rename-section", "remove-section"):
         names = keys[:2] if "--rename-section" in opts or sub == "rename-section" else keys[:1]
         hit = [k for k in names if _PUSH_CONFIG_SECTIONS.match(k) or _key_spelled(k)]
+        recurse = [k for k in names if _RECURSE_SECTIONS.match(k)]
     else:
         hit = [k for k in keys[:1] if _PUSH_CONFIG_KEYS.match(k) or _key_spelled(k)]
+        recurse = [k for k in keys[:1] if _RECURSE_KEYS.match(k)]
     if not hit:
-        return None  # another setting (`user.email`): no push reads it
+        return "recurse" if recurse else None  # else another setting (`user.email`): no push reads it
     return "url" if any(_URL_CONFIG_KEYS.match(k) or _key_spelled(k) for k in hit) else "config"
 
 

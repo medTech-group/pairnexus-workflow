@@ -125,6 +125,49 @@ def test_the_ask_says_why_and_how_to_push_without_it(subs, monkeypatch, capsys):
     assert "`.gitmodules`" in reason and "push with `--no-recurse-submodules`" in reason, reason
 
 
+ROUND_1_B = [
+    "git config submodule.recurse true && git push origin feature",
+    "git config --global submodule.recurse true; git push origin feature",
+    "git config --local --bool submodule.recurse true; git push origin feature",
+    "git config --add submodule.recurse true; git push origin feature",
+    "git config set --append submodule.recurse true; git push origin feature",
+    "git config --unset submodule.recurse; git push origin feature",
+    "git config push.recurseSubmodules on-demand; git push origin feature",
+    "git config --rename-section other submodule; git push origin feature",
+]
+
+
+@pytest.mark.parametrize("command", ROUND_1_B)
+def test_the_guard_round_1_b(subs, monkeypatch, capsys, command):
+    """The guard (round 1)."""
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    d, why = hook(monkeypatch, capsys, subs, command, "conductor")
+    assert d == "deny" and (MINE in why or "git config push." in command), (command, d, why)  # else refused by another rule first
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git config user.name t && git push origin feature",
+        "git config --get submodule.recurse; git push origin feature",
+        "git config submodule.recurse true && git push --no-recurse-submodules origin feature",
+    ],
+)
+def test_the_guard_round_1_b_too(subs, monkeypatch, capsys, command):
+    """The guard (round 1)."""
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, subs, command, role) == ("allow", ""), (command, role)
+
+
+def test_the_guard_round_1_b_without_submodules(tmp_path, monkeypatch, capsys):
+    """The guard (round 1)."""
+    root = _clone(tmp_path)
+    _commit(root, "docs/guide.md")
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, root, ROUND_1_B[0], role) == ("allow", ""), role
+
+
 # ---------- recursion off: as today ----------
 
 
