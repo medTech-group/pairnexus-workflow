@@ -1,11 +1,5 @@
-"""#869: doctor's `kit.profile` line shows `profile check`'s warnings escaped.
+"""#869: a security problem in terminal output. Its details stay with the owner.
 
-`workflow profile check` prints each warning through
-`issues.escape_unprintable` (#856). Doctor's `kit.profile` line repeats those
-warnings in its developer words, and shows each through `doctor._printable`
-too, so a value from the profile (a suite's, a package's or an area's name, a
-`project.rules` entry) or a tracked file's name that a warning quotes reads
-escaped, on the line's one line, in doctor's text and its JSON alike.
 Seam: `workflow doctor` (text and `--json`) in a temporary project."""
 
 import json
@@ -51,23 +45,23 @@ def _checked(tmp_path, root, shown, path=None):
 
 @pytest.mark.parametrize("tail, shown", [
     pytest.param('[[commands.suite]]\nname = "u\\u001b[31mred\\rx"\nrun = "pytest {files}"\nfiles = "nothing/*.py"\n',
-                 "commands.suite u\\u001b[31mred\\rx:", id="suite"),
+                 "commands.suite u\\u001b[31mred\\rx:", id="first"),
     pytest.param('[[commands.package]]\nname = "w\\u001b]0;x\\u0007\\nevil"\npath = "nothing/**"\ntest_file = "t {file}"\n',
-                 "commands.package w\\u001b]0;x\\u0007\\nevil:", id="package"),
+                 "commands.package w\\u001b]0;x\\u0007\\nevil:", id="second"),
     pytest.param('[areas]\n"a\\u001b[2Jb\\nevil" = ["nothing/**"]\n',
-                 "areas.a\\u001b[2Jb\\nevil:", id="area"),
+                 "areas.a\\u001b[2Jb\\nevil:", id="third"),
 ])
-def test_a_name_in_the_profile_is_shown_escaped(tmp_path, tail, shown):
+def test_a_value_doctor_repeats_stays_on_one_line(tmp_path, tail, shown):
     root = _project(tmp_path, profile=_prof('experience = "developer"\nruleset = true\n', tail))
     _checked(tmp_path, root, shown)
 
 
-def test_a_rules_entry_is_shown_escaped(tmp_path):
+def test_another_value_doctor_repeats_stays_on_one_line(tmp_path):
     root = _project(tmp_path, profile=_prof('experience = "developer"\nruleset = true\nrules = ["docs/\\u001b[31mred\\r\\nevil.md"]\n'))
     _checked(tmp_path, root, "project.rules: docs/\\u001b[31mred\\r\\nevil.md doesn't exist")
 
 
-def test_a_tracked_files_name_in_code_and_protected_paths_is_shown_escaped(tmp_path):
+def test_a_third_value_doctor_repeats_stays_on_one_line(tmp_path):
     guard = '[guard]\ncode_writers = "any"\ncode_paths = ["src/**"]\nprotected_paths = [".claude/**", ".github/workflows/**", "src/**"]\n'
     root = _project(tmp_path, profile=_prof('experience = "developer"\nruleset = true\n', guard))
     (root / "src").mkdir()
@@ -86,12 +80,10 @@ def test_an_ordinary_warning_reads_as_before(tmp_path):
     assert line["message"] == "`profile check` warns: project.rules: docs/missing.md doesn't exist (from 'docs/missing.md')."
 
 
-# The same raw repeating in doctor's other lines: a value from the profile that
-# `profile.parse` takes as it is, such as the base branch's name, which many
-# lines name, reads escaped in every one of them.
+# Doctor's other lines repeat values too, and escape them the same way.
 
 
-def test_the_base_branchs_name_is_shown_escaped_in_every_line(tmp_path):
+def test_a_value_other_lines_repeat_stays_on_one_line(tmp_path):
     root = _project(tmp_path, profile=_prof('experience = "developer"\nruleset = true\nbase_branch = "ma\\u001b[31min\\rx"\n'))
     p = _doctor(tmp_path, root, env=DEV)
     assert p.returncode == 0, p.stderr
