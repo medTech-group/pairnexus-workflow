@@ -359,6 +359,16 @@ def test_the_changelog_note_says_what_update_does_to_an_edited_guard_entry():
 # writes the kit's guard back over it, and verify then passes (#1085).
 _CUT_DOWN = f"python3 {CLI_PATH} hook guard"
 
+# Each line's own words for the rule the exception is to: a hand-edited guard
+# is kept beside the kit's, and verify fails on it until it is removed.
+_KEPT_AND_REPORTED = {
+    "#333": "the update keeps it beside the kit's guard, and verify fails on it until you remove it",
+    "#1056": (
+        "the update now keeps it beside the kit's own, where it used to replace it, and both run; "
+        "`vendor verify` fails on an edited guard until you do"
+    ),
+}
+
 
 @pytest.mark.parametrize("ticket", ["#333", "#1056"])
 def test_the_updating_lines_say_the_update_replaces_a_command_a_kit_version_wrote(ticket):
@@ -367,6 +377,7 @@ def test_the_updating_lines_say_the_update_replaces_a_command_a_kit_version_wrot
     wrote, under a hook name `_command_hash` takes out, which the update
     replaces (`_is_kit_hook`, `merge_hooks`), so verify no longer fails on it."""
     line = updating(ticket)
+    assert _KEPT_AND_REPORTED[ticket] in line
     assert "is one a kit version wrote (under any hook name of ASCII letters, digits, `.`, `_` or `-`)" in line
     assert f"`{_CUT_DOWN}`" in line
     assert "the update replaces that one, and verify no longer fails on it" in line
