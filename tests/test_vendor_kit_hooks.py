@@ -278,13 +278,14 @@ def test_verify_reports_on_an_entry_whose_hooks_isnt_a_list(mattpocock, kit, pro
     assert json.loads(out.out)["guard_ok"] is True
 
 
-def test_verify_prints_no_value_from_the_settings(mattpocock, kit, proj, capsys):
+def test_verify_prints_no_raw_value_from_the_settings(mattpocock, kit, proj, capsys):
+    """Since #1057 the line names the value, escaped as JSON: never raw."""
     assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     s = _settings(proj)
     _guard(s)["onFailure"] = "\x1b[2Jblock"
     _write_settings(proj, s)
     err = _fails_plainly(proj, capsys)
-    assert "\x1b" not in err and "2Jblock" not in err
+    assert "\x1b" not in err and '"\\u001b[2Jblock"' in err
 
 
 # ---------- an edited guard entry, as #333's changelog note says ----------
