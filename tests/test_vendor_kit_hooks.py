@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from changelog_notes import entry, updating
 from conftest import run_vendor, stub_git
+from kit_text import _read
 from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
 
 from workflow import vendor
@@ -401,7 +402,7 @@ def test_the_updating_lines_come_from_the_shared_helper():
         changelog_notes.updating("#8", notes)
     source = inspect.getsource(test_the_updating_lines_say_the_update_replaces_a_command_a_kit_version_wrote)
     assert "updating(ticket)" in source and "splitlines()" not in source, source
-    page = (Path(__file__).resolve().parent.parent / "docs/architecture/tests.md").read_text(encoding="utf-8")
+    page = _read("docs/architecture/tests.md")
     assert "- `updating`: in `changelog_notes.py`" in page
 
 
