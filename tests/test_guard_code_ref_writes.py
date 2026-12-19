@@ -361,6 +361,29 @@ def test_guard_3(tmp_path, monkeypatch, capsys):
         assert d == "allow", (role, why)
 
 
+def test_guard_5(tmp_path, monkeypatch, capsys):
+    root, proto, main = _prepared(tmp_path)
+    for command in (
+        "gh api -X $M repos/acme/demo/issues",
+        "gh api --method $M repos/acme/demo/issues",
+        "gh api -p $H repos/acme/demo/issues/1/comments",
+        f"H='x -X POST repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -f sha={proto} -p'; gh api -p $H repos/acme/demo/issues/1/comments",
+        "gh api -X $(cat m.txt) user",
+        "gh api --jq $H repos/acme/demo/issues",
+        "gh api -q $H repos/acme/demo/issues",
+        "gh api -t $H repos/acme/demo/issues",
+        "gh api -H $H repos/acme/demo/issues",
+        "gh api --hostname $H repos/acme/demo/issues",
+        "gh api --cache $H repos/acme/demo/issues",
+        "gh api -f body=$B repos/acme/demo/issues/1/comments",
+    ):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
+    for role in (None, "conductor"):
+        for command in ("gh api repos/acme/demo/issues $Q", 'gh api --jq "$Q" repos/acme/demo/issues/1'):
+            d, why = _decide(monkeypatch, capsys, root, bash(command), role)
+            assert d == "allow", (command, role, why)
+
+
 def test_guard_4(tmp_path, monkeypatch, capsys):
     from test_guard_code_writers import powershell
 

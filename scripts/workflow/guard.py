@@ -1981,6 +1981,7 @@ class _ApiCall:
     files: list[str]  # @file fields and --input
     stdin: bool
     word: str = ""  # the path as written
+    at: int = 0  # the path word's place in the call's words (their count when it has none)
 
 
 _STDIN_RE = re.compile(r"-|/dev/stdin|/dev/fd/0|/proc/(?:self|thread-self|\d+|\$\$|\$BASHPID)/fd/0")
@@ -2017,6 +2018,7 @@ def _api(toks: list[str]) -> _ApiCall | None:
     fields: list[str] = []
     files: list[str] = []
     stdin = False
+    at = len(toks)
     i = start
     while i < len(toks):
         t = toks[i]
@@ -2065,12 +2067,12 @@ def _api(toks: list[str]) -> _ApiCall | None:
             i += 2
             continue
         if not t.startswith("-") and path is None:
-            path = t
+            path, at = t, i
         i += 1
     has_body = bool(fields) or bool(files) or stdin
     method = (method or ("POST" if has_body else "GET")).upper()
     p = re.sub(r"^https?://[^/]+/(api/v3/)?", "", path or "").lstrip("/").split("?", 1)[0].rstrip("/")
-    return _ApiCall(method, p, " ".join(toks[start:]), fields, files, stdin, path or "")
+    return _ApiCall(method, p, " ".join(toks[start:]), fields, files, stdin, path or "", at)
 
 
 def _field_values(call: _ApiCall, name: str) -> list[str]:
@@ -10394,7 +10396,8 @@ def _gh_ref_write(seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: 
     method = call.method
     unknown = bool(_EXPANDS.search(method))
     split = _split_api_word(seg, toks)
-    if split and not _outside_ref_routes(call, code):
+    # A word the shell splits before the path may hold the real one, and end with a flag taking the written path as its value.
+    if split and not (_split_api_word(seg, toks[: call.at]) is None and _outside_ref_routes(call, code)):
         return None, f"`gh api {_brief(call.word) or '…'}` may put a `prototype/*` branch's code on another branch: {split}, so the guard can't tell which route it calls or what it sends"
     if method in ("GET", "HEAD", "DELETE"):
         return None, None
