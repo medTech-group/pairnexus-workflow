@@ -3654,9 +3654,10 @@ def check_environment_contents(i: Inputs) -> list[Line]:
 # Wrangler configs, both read from the checkout: a config at its root or in a
 # folder below it (a Worker in `apps/web/`), `node_modules` and hidden folders
 # left out (#331). The `[previews]` block is read in one folder's config, the
-# root's when it has one: only its `wrangler.toml`, as TOML, and only when no
-# `wrangler.json` or `wrangler.jsonc` is beside it, which Cloudflare could read
-# instead: with one, the block can't be checked. On a project with sensitive
+# root's, else the one folder holding one (with several, it can't be checked):
+# only its `wrangler.toml`, as TOML, and only when no `wrangler.json` or
+# `wrangler.jsonc` is beside it, which Cloudflare could read instead: with
+# one, the block can't be checked. On a project with sensitive
 # data and try-it links off, every config is read for `preview_urls` (#331).
 # A project with neither a Wrangler config nor a section gets no line. What
 # Cloudflare holds (Access, Preview URLs, no live site) is #41's by-hand check.
@@ -3815,8 +3816,9 @@ def check_previews(i: Inputs) -> list[Line]:
 
 def _previews_block(i: Inputs, page: str, configs: list[str]) -> Line:
     """`previews.setup` with `on = true`: whether the Wrangler config has
-    its `[previews]` block, read in the first folder holding one (the root's
-    when it has one: `_wrangler_configs`' order)."""
+    its `[previews]` block, read at the root when it holds one, else in the
+    one folder below it holding one: with none at the root and several
+    folders holding one, which Cloudflare builds can't be told (`cant_check`)."""
     g, id_ = "Previews", "previews.setup"
     on = "Try-it links are on in the kit's profile (`on = true`)"
     if not configs:
@@ -3831,6 +3833,18 @@ def _previews_block(i: Inputs, page: str, configs: list[str]) -> Line:
             f"Add {WRANGLER_TOML} with `[previews]` ({page}, step 6); without it the build fails: \"{NO_BLOCK}\".",
         ))
     folder = posixpath.dirname(configs[0])
+    folders = list(dict.fromkeys(posixpath.dirname(c) for c in configs))
+    if folder and len(folders) > 1:  # no config at the root, and several folders hold one
+        shown = ", ".join(f"`{_one_line(f)}`" for f in folders)
+        return Line(g, id_, "cant_check", Words(
+            f"Can't check which Wrangler config has the `[previews]` block try-it links need: there's none at the project's root, "
+            f"and several folders hold one ({shown}), so the check can't tell which Worker Cloudflare builds.",
+            f"No root Wrangler config and several folders with one ({shown}): which one Cloudflare builds is unknown.",
+        ), Words(
+            f"Check that the Wrangler config of the Worker Cloudflare builds has a `[previews]` block; if it's missing, ask Claude "
+            f"to add it in a pull request: {page} shows it (step 6).",
+            f"Check the built Worker's config has `[previews]` ({page}, step 6).",
+        ))
     here = [c for c in configs if posixpath.dirname(c) == folder]
     toml = posixpath.join(folder, WRANGLER_TOML)
     json_ones = [c for c in here if posixpath.basename(c) in WRANGLER_JSON]

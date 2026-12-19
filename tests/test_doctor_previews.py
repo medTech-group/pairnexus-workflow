@@ -430,6 +430,19 @@ def test_a_link_to_a_folder_is_never_followed(tmp_path):
     assert line["status"] == "gap" and "below" in line["message"] and "apps/link" not in line["message"], line  # the "no config" gap
 
 
+def test_with_no_root_config_and_several_folders_holding_one_the_block_cant_be_checked(tmp_path):
+    # Which of them Cloudflare builds can't be told from the checkout: never `fine` on one folder's word.
+    one = _with(tmp_path, "one", ON, {"apps/api/wrangler.toml": NO_BLOCK, "apps/web/wrangler.toml": WITH_BLOCK})
+    other = _with(tmp_path, "other", ON, {"apps/api/wrangler.toml": WITH_BLOCK, "apps/web/wrangler.toml": NO_BLOCK})
+    calls = [(root, (), env) for root in (one, other) for env in (NEW, DEV)]
+    for (root, _, _), r in zip(calls, _reports(tmp_path, calls)):
+        line = _previews(r)["previews.setup"]
+        assert line["status"] == "cant_check", (root, line)
+        assert "`apps/api`" in line["message"] and "`apps/web`" in line["message"], line
+        assert "`[previews]`" in line["fix"] and "docs/previews.md" in line["fix"] and "step 6" in line["fix"], line
+        assert r["strict_ok"] is False
+
+
 def test_a_folders_odd_name_is_shown_on_one_line(tmp_path):
     root = _with(tmp_path, "odd", SENSITIVE_OFF, {"a`b\nc/wrangler.toml": URLS_ON})
     line = _urls(_report(tmp_path, root))
