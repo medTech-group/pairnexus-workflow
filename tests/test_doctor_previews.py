@@ -392,6 +392,12 @@ def test_the_root_config_is_the_one_the_block_check_reads_and_every_config_is_re
     root = _with(tmp_path, "root", ON, {"wrangler.toml": WITH_BLOCK, "apps/web/wrangler.toml": NO_BLOCK})
     line = _previews(_report(tmp_path, root))["previews.setup"]
     assert line["status"] == "fine" and "apps/web" not in line["message"], line
+    # A JSON config below it neither: the block check reads only the root's folder.
+    json_below = _with(tmp_path, "json-below", ON, {"wrangler.toml": WITH_BLOCK, "apps/web/wrangler.jsonc": JSONC})
+    for r in _both(tmp_path, json_below):
+        line = _previews(r)["previews.setup"]
+        assert line["status"] == "fine" and "wrangler.toml" in line["message"], line
+        assert "apps/web" not in line["message"], line
     # Every Worker's config can make public links: each is read for `preview_urls`.
     many = _with(tmp_path, "many", SENSITIVE_OFF, {"wrangler.toml": URLS_OFF, "apps/web/wrangler.toml": URLS_OFF,
                                                    "apps/api/wrangler.jsonc": '{"name": "api"}'})
