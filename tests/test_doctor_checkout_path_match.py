@@ -230,7 +230,12 @@ def test_free_text_keeps_a_path_beside_or_around_the_checkouts_whole(tmp_path, t
     ('open "/w/proj/": is a directory', 'open ".": is a directory'),
     ("open /w/proj/", "open ."),
     ("open /w/proj/, then", "open ., then"),
-    # a `.` or `..` after the separator is a name, never punctuation
+    # a bare separator, then punctuation with a `.` in it: the checkout itself
+    ("(see /w/proj/).", "(see .)."),
+    ("(in /w/proj/). Retry", "(in .). Retry"),
+    ('open "x /w/proj/".', 'open "x .".'),
+    ("open /w/proj/!.", "open .!."),
+    # a `.` or `..` just after the separator is a name, never punctuation
     ("open /w/proj/..: denied", "open ..: denied"),
     ("open /w/proj/.: is a directory", "open .: is a directory"),
     ("open /w/proj/..", "open .."),

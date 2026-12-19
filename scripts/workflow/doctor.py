@@ -383,9 +383,10 @@ _CLOSES = {"'": "'", '"': '"', "`": "`", "(": ")", "[": "]", "{": "}", "<": ">"}
 # The checkout's path ends here, with no separator after it: at the text's
 # end (after any whitespace or sentence punctuation), or before `: `.
 _ENDS_BARE = re.compile(r"[\s.,;:!?]*\Z|:\s")
-# The checkout's path and a separator end here: no name follows. A `.` after
-# the separator is never punctuation: `.` and `..` are names.
-_ENDS_SEP = re.compile(r"[,;:!?)\]}>'\"`]*(?:\s|\Z)")
+# The checkout's path and a separator end here: no name follows. A `.` just
+# after the separator is never punctuation: `.` and `..` are names. One after
+# other punctuation is (`/w/proj/).`).
+_ENDS_SEP = re.compile(r"(?!\.)[.,;:!?)\]}>'\"`]*(?:\s|\Z)")
 
 
 def _relative(i: Inputs, text: str) -> str:
