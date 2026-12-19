@@ -227,21 +227,42 @@ def _out(obj) -> None:
     print(json.dumps(obj, indent=2) if not isinstance(obj, str) else obj)
 
 
+def _escaped(text: str, encoding: str | None) -> str:
+    """`text` with each character `encoding` can't take written as Python's
+    backslash escape (`\\U0001f600`, `\\u2026`, `\\xe4`), the rest as it is; in
+    ASCII, escaped the same way, for no encoding or one Python can't round-trip."""
+    try:
+        return text.encode(encoding or "ascii", "backslashreplace").decode(encoding or "ascii")
+    except (LookupError, UnicodeError):
+        return text.encode("ascii", "backslashreplace").decode("ascii")
+
+
+def _write_text(write, stream, text: str):
+    """The one rule for a command's text meeting an output that can't take a
+    character (#1067): `text` is written as it is, and only where the output's
+    encoding refuses a character (`UnicodeEncodeError`) is it written again
+    through `_escaped`. So an output with its own error handler keeps it
+    (`replace` gives `?`, UTF-8 `surrogateescape` the raw byte), a strict one
+    gets the escapes, and the command's exit code is unchanged. `write` writes
+    to `stream`, whose `encoding` names what it takes; a text stream encodes
+    the whole text before writing any of it, so nothing is written twice."""
+    try:
+        return write(text)
+    except UnicodeEncodeError:
+        return write(_escaped(text, getattr(stream, "encoding", None)))
+
+
 def _print_text(text: str, file=None) -> None:
-    """Print a command's text with each character the stream's encoding can't
-    take written as Python's backslash escape (`\\U0001f600`, `\\u2026`,
-    `\\xe4`), the rest as it is, so a standard output in cp1252 or ASCII never
-    ends the command in a traceback (#786). A stream that names no encoding
-    takes the text as it is; one whose encoding Python can't round-trip gets
-    it in ASCII, escaped the same way."""
+    """Print a command's text through `_write_text`, on any stream: standard
+    output inside `main` or not, so a cp1252 or ASCII output never ends the
+    command in a traceback (#786), and an output with its own error handler
+    keeps it (#1067). A stream that names no encoding takes the text as it is;
+    no stream at all (`sys.stdout` None) takes nothing, as with `print`."""
     stream = sys.stdout if file is None else file
-    encoding = getattr(stream, "encoding", None)
-    if encoding:
-        try:
-            text = text.encode(encoding, "backslashreplace").decode(encoding)
-        except (LookupError, UnicodeError):
-            text = text.encode("ascii", "backslashreplace").decode("ascii")
-    print(text, file=stream)
+    if stream is None:
+        return
+    _write_text(stream.write, stream, text)
+    stream.write("\n")
 
 
 class _OutputError(Exception):
@@ -249,9 +270,9 @@ class _OutputError(Exception):
 
 
 class _Stdout:
-    """Standard output while `main` runs a command (#328): a failed write
-    raises `_OutputError`, told apart from the command's own `OSError`s; its
-    byte `buffer` too."""
+    """Standard output while `main` runs a command (#328): text is written
+    through `_write_text` (#1067), and a failed write raises `_OutputError`,
+    told apart from the command's own `OSError`s; its byte `buffer` too."""
 
     def __init__(self, stream):
         self._stream = stream
@@ -264,7 +285,7 @@ class _Stdout:
         return _Stdout(self._stream.buffer)
 
     def write(self, s):
-        return self._do("write", s)
+        return _write_text(lambda t: self._do("write", t), self._stream, s)
 
     def flush(self):
         return self._do("flush")

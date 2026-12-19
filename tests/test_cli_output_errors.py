@@ -242,10 +242,11 @@ def test_the_changelogs_closed_pipe_example_is_one_that_exits_141():
 
 
 def test_the_architecture_page_leaves_escaping_to_print_text():
-    """`_Stdout` doesn't escape (#1067's): the `_print_text` line keeps its rule, and the `_Stdout` line claims none."""
+    """#1067 gave the page one rule, `_write_text`'s: the `_print_text` and `_Stdout` lines name it rather than
+    each giving their own, and neither tells a command to print through `_print_text`."""
     lines = (KIT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8").splitlines()
     text = next(l for l in lines if l.startswith("- `_print_text`: in `cli.py`"))
     stdout = next(l for l in lines if l.startswith("- `_Stdout`: in `cli.py`"))
-    assert "calls it rather than printing directly" in text
-    assert "`_Stdout`" not in text
-    assert "escape" not in stdout and "prints as it likes" not in stdout
+    assert "calls it rather than printing directly" not in text
+    assert "through `_write_text`" in text and "through `_write_text`" in stdout
+    assert "backslash escape" not in text and "backslash escape" not in stdout
