@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**The conductor labels a run's by-hand issue `owner-task` when it opens it** (#336). The kick-off opened the by-hand issue with no label, and `workflow status` lists every unlabelled open issue under "New issues to sort", so each run's by-hand issue was listed there until someone labelled it by hand; the conductor skill's kick-off step that creates it now labels it `owner-task`, so it is listed under "Waiting on a person". Nothing else changes: an abandoned kick-off still closes it as not planned, and the run report still reads its open checkboxes.
+
+- **Words read:** a run goes up by 20 words, and a quick ticket, a spec and building a ticket are unchanged: `tests/test_words_read.py`'s ceiling for a run is raised to its exact new count, 51,952, since the label and why it is set are one new sentence in the conductor skill's kick-off step 6, which the ticket asks for and its test reads.
+- **For projects updating:** nothing to do. `VERSION` is unchanged. A by-hand issue already open from an earlier run keeps its labels. Tests: `tests/test_conductor_by_hand_owner_task.py`.
+
 **The guard and `charter splice` read a JSON value's texts through one walk** (#1063). `issues.strings_at` is now the kit's one walk of a JSON value's texts, giving each with its path (`amendments[0].change`), and both `guard._strings` and `charter.page_texts` read through it. `charter._strings_at` is gone. The walk keeps its own stack rather than calling itself, and builds no paths for the guard. That changes one thing the guard decides. A tool input nested deeper than about 990 levels used to make the guard fail, so it was refused in ticket and conductor sessions and left to the can't-decide fallback in attended ones, which leaves anything but a push or a merge undecided. Now it is checked like any other input: refused or asked about when it holds sensitive text, allowed when clean. An input too deep for Python's JSON reader is handled as before: refused in ticket and conductor sessions, and left to the can't-decide fallback in attended ones. `charter splice` is unchanged, since `validate` refuses a charter that deep before the walk reads it.
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_strings_at.py`.

@@ -207,7 +207,7 @@ Then:
 
 4. Run `WF charter validate charter.json --queue <on|off>` and ask again about anything it reports.
 5. Choose the run id (`yyyy-mm-dd-word`).
-6. Create the **by-hand issue** from `TEMPLATES/by-hand-issue.md`, filling in `RUN_ID`. Both templates already end with the marker.
+6. Create the **by-hand issue** from `TEMPLATES/by-hand-issue.md`, filling in `RUN_ID`. Both templates already end with the marker. Label it `owner-task`, so `workflow status` lists it under "Waiting on a person" rather than under "New issues to sort".
 7. Create the **tracking issue** from `TEMPLATES/tracking-issue.md`, label `workflow:run`, filling in `RUN_ID` and `BY_HAND_ISSUE`, and its charter section with `WF charter splice --body .workflow/run/body.md --charter charter.json --tickets "<n>:<area>,…" --estimate estimate.json --out .workflow/run/body.md`, so the one page carries the estimate. Then link it from the by-hand issue.
 8. Show the owner the rendered charter and ask "Go / Change something". Its "Tickets filed during the run" line says that tickets to fix old bugs, tickets to fix late findings and split tickets filed by this run's sessions join it (check-in step 1), so the go approves that too; an owner who doesn't want one built names it in `scope.exclude`.
    - **If the kick-off is abandoned** (the owner says stop, or never answers before this session ends), close the tracking and by-hand issues as not planned, with a comment saying the run never started. An open `workflow:run` issue counts as a run in progress for `workflow status` and the guided start.
