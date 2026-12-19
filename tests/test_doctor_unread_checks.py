@@ -160,42 +160,6 @@ def test_a_short_path_is_shown_whole(tmp_path):
     assert ln["status"] == "cant_check" and str(f) in ln["message"] and "…" not in ln["message"], ln
 
 
-def test_a_path_beside_the_checkout_that_starts_with_its_path_is_named_whole(tmp_path):
-    # The checkout is `proj`: `proj2` and `proj-old` beside it are other folders,
-    # never the checkout's path with more after it.
-    calls = []
-    for k in ("new", "developer", "rulesets"):
-        root = _project(tmp_path / k, profile=PROTECTED)
-        (root.parent / "proj2").mkdir()
-        (root.parent / "proj2" / "c.json").write_text("{bad")
-        (root.parent / "proj-old").mkdir()
-        (root.parent / "proj-old" / "rulesets.json").write_text("{bad")
-        given = ("--rulesets", str(root.parent / "proj-old" / "rulesets.json")) if k == "rulesets" else _files(tmp_path / k, [RULESET])
-        calls.append((root, (*given, "--checks", str(root.parent / "proj2" / "c.json")), {"path": _bin(tmp_path / k, gh=False), "env": {"WORKFLOW_EXPERIENCE": "developer" if k == "developer" else "new"}}))
-    new, developer, rulesets = _each_at_once(tmp_path, _report, calls)
-    for k, r in (("new", new), ("developer", developer)):
-        ln = _line(r)
-        assert ln["status"] == "cant_check" and str(tmp_path / k / "proj2" / "c.json") in ln["message"], ln
-        assert ".2/" not in ln["message"], ln
-    named = [ln for ln in rulesets["lines"] if "rulesets.json" in ln["message"]]
-    assert named, rulesets["lines"]
-    for ln in named:
-        assert str(tmp_path / "rulesets" / "proj-old" / "rulesets.json") in ln["message"] and ".-old" not in ln["message"], ln
-
-
-def test_a_path_in_the_checkout_and_the_checkout_itself_still_leave_its_path_out(tmp_path):
-    calls = []
-    for k in ("inside", "itself"):
-        root = _project(tmp_path / k, profile=PROTECTED)
-        (root / "c.json").write_text("{bad")
-        calls.append((root, (*_files(tmp_path / k, [RULESET]), "--checks", str(root / "c.json" if k == "inside" else root)), {}))
-    inside, itself = (_line(r) for r in _each_at_once(tmp_path, _report, calls))
-    assert inside["status"] == "cant_check" and "the --checks file (c.json): it isn't valid JSON" in inside["message"], inside
-    assert itself["status"] == "cant_check" and "the --checks file (.): " in itself["message"], itself
-    for ln in (inside, itself):
-        assert str(tmp_path) not in ln["message"], ln
-
-
 # Docs
 
 

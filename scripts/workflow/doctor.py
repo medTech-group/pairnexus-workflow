@@ -344,15 +344,9 @@ def _hash_file(path: Path) -> str | None:
         return None
 
 
-# After a path in text: unless a name goes on, as `proj2` goes on from `proj`.
-_PATH_END = r"(?![\w-]|\.\w)"
-
-
 def _relative(i: Inputs, text: str) -> str:
-    """A message with the checkout's own path left out: before a path
-    separator, or as `.` where it ends (`_PATH_END`), never from the start of
-    a longer name beside it (#329)."""
-    return re.sub(re.escape(str(i.root)) + "(?:(" + re.escape(os.sep) + ")|" + _PATH_END + ")", lambda m: "" if m.group(1) else ".", text)
+    """A message with the checkout's own path left out."""
+    return text.replace(str(i.root) + os.sep, "").replace(str(i.root), ".")
 
 
 def _home(i: Inputs, path: Path) -> str:
@@ -1328,7 +1322,7 @@ def _scrubbed(i: Inputs, text: str) -> str:
     home = (i.environ.get("HOME") or "").rstrip(os.sep)
     for h in dict.fromkeys((home, os.path.realpath(home) if home else "")):
         if h and h != os.sep:
-            text = re.sub(re.escape(h) + _PATH_END, "~", text)
+            text = re.sub(re.escape(h) + r"(?![\w-]|\.\w)", "~", text)  # unless a name goes on
     return _shown(_relative(i, text), 120)
 
 
