@@ -16,6 +16,15 @@ CLI_PATH = f'"$CLAUDE_PROJECT_DIR/{vendor.HOOK_TAG}"'
 OWN_STOP = f"./scripts/notify.sh && python3 {CLI_PATH} status"
 OWN_PRE = f'F={CLI_PATH}; ./lint.sh && python3 -B "$F" status'
 OWN_PROMPT = f"python3 {CLI_PATH} status --json > /dev/null; exit 0"
+# A project's own hooks that run a kit hook's call among steps of their own:
+# none is a command a kit version wrote, so each is the project's.
+OWN_AROUND = [
+    ("Notification", f'F={CLI_PATH}; ./scripts/pre.sh; python3 "$F" hook context'),
+    ("Stop", f'F={CLI_PATH}; python3 -B "$F" hook gate; ./scripts/notify.sh'),
+    ("Stop", f"""F={CLI_PATH}; echo 'run "$F" hook gate by hand'"""),
+    ("Stop", f'F={CLI_PATH}; python3 "$F" status # "$F" hook gate'),
+    ("SubagentStop", f'F={CLI_PATH}; python3 -B "$F" hook repair || echo failed >> log.txt'),
+]
 
 
 def _vendor(*args, project) -> int:
@@ -70,7 +79,7 @@ def test_update_replaces_the_kits_earlier_hook_commands(mattpocock, kit, proj):
     old_guard = f'python3 {CLI_PATH} hook guard'
     old_gate = f'F={CLI_PATH}; [ -f "$F" ] || exit 0; python3 "$F" hook gate'
     old_context = f'F={CLI_PATH}; if [ -f "$F" ]; then exec python3 -B "$F" hook context; fi; exit 0'
-    old_repair = f'F={CLI_PATH}; rc=0; if [ -f "$F" ] && command -v python3 >/dev/null 2>&1; then python3 -B "$F" hook repair; rc=$?; fi; exit 0'
+    old_repair = f'F={CLI_PATH}; if [ -f "$F" ]; then exec python3 -B "$F" hook repair; fi; exit 0'
     assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     _write_settings(
         proj,
@@ -91,15 +100,43 @@ def test_update_replaces_the_kits_earlier_hook_commands(mattpocock, kit, proj):
         assert all(old not in _commands(after, ev) for ev in after["hooks"])
 
 
-@pytest.mark.parametrize("own", [OWN_STOP, OWN_PRE, OWN_PROMPT, f"echo {vendor.HOOK_TAG}"])
+@pytest.mark.parametrize("event, own", OWN_AROUND)
+def test_update_keeps_a_project_hook_that_runs_a_kit_hook_among_its_own_steps(mattpocock, kit, proj, event, own):
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    s = _settings(proj)
+    s["hooks"].setdefault(event, []).append({"hooks": [{"type": "command", "command": own}]})
+    _write_settings(proj, s)
+    assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    after = _settings(proj)
+    assert _commands(after, event).count(own) == 1
+    assert _kit_entries(after) == vendor.KIT_HOOKS
+
+
+@pytest.mark.parametrize("own", [OWN_STOP, OWN_PRE, OWN_PROMPT, f"echo {vendor.HOOK_TAG}", *(c for _, c in OWN_AROUND)])
 def test_a_command_that_only_mentions_the_cli_is_the_projects(own):
     assert not vendor._is_kit_hook({"type": "command", "command": own})
 
 
 @pytest.mark.parametrize("sub", ["guard", "gate", "context", "repair"])
 def test_the_kits_own_commands_are_the_kits(sub):
+    # A change to hook_command adds its new commands to vendor.KIT_COMMANDS.
     assert vendor._is_kit_hook({"type": "command", "command": vendor.hook_command(sub)})
     assert vendor._is_kit_hook({"type": "command", "command": f"python3 {CLI_PATH} hook {sub}"})
+
+
+def test_update_replaces_a_kit_hook_this_version_doesnt_write(mattpocock, kit, proj):
+    """A kit hook of a name this version doesn't write is still the kit's: update takes it out."""
+    stale = f"python3 {CLI_PATH} hook old"
+    assert vendor._is_kit_hook({"type": "command", "command": stale})
+    assert vendor._is_kit_hook({"type": "command", "command": vendor.hook_command("old")})
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    s = _settings(proj)
+    s["hooks"]["PostToolUse"] = [{"hooks": [{"type": "command", "command": stale}]}]
+    _write_settings(proj, s)
+    assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    after = _settings(proj)
+    assert "PostToolUse" not in after["hooks"]
+    assert _kit_entries(after) == vendor.KIT_HOOKS
 
 
 def test_verify_doesnt_count_a_project_hook_that_calls_the_cli_as_the_guard(mattpocock, kit, proj, capsys):
@@ -128,7 +165,7 @@ def _guard(settings: dict) -> dict:
         (lambda h: h.pop("timeout"), "has no timeout (the kit writes 30)"),
         (lambda h: h.update(onFailure="continue"), 'onFailure is "continue" (the kit writes "block")'),
         (lambda h: h.pop("onFailure"), 'has no onFailure (the kit writes "block")'),
-        (lambda h: h.update(command=h["command"].replace("exit 0", "exit 2")), "command isn't the one this kit writes"),
+        (lambda h: h.update(command=f"python3 {CLI_PATH} hook guard"), "command isn't the one this kit writes"),
         (lambda h: h.update(timeout="30"), 'timeout is "30" (the kit writes 30)'),
     ],
 )
