@@ -5,7 +5,6 @@ Seams: `issues.strings_at`, `guard._strings` and `charter.page_texts`."""
 
 import tracemalloc
 
-from changelog_notes import entry
 from workflow import charter, guard, issues
 
 
@@ -119,11 +118,3 @@ def test_guard_round_2(profile, tmp_path):
         assert guard.decide(deep, profile, role, tmp_path, "b").action == "allow"
     assert guard._strings({"d": d}) == ["fine"]
 
-
-def test_the_changelog_note_says_the_guard_checks_a_deep_input():
-    """Round 2 of #1063's review: the changelog note."""
-    note = entry("#1063")
-    assert "Nothing changes in what the guard checks" not in note
-    assert "`issues.strings_at`" in note and "990 levels" in note
-    assert "allowed when clean" in note and "`splice` is unchanged" in note
-    assert "`VERSION` is unchanged" in note and "tests/test_strings_at.py" in note

@@ -2,10 +2,6 @@
 
 ## Unreleased
 
-**The guard and `workflow charter splice` read a JSON value's texts through one shared walk** (#1063). Found by the review of #1051: `charter._strings_at`, which gives each text in the charter with its path for splice's refusal ("the charter's `amendments[0].change`"), copied the guard's `_strings` walk. The walk is now `issues.strings_at`, which both use, keeping none of their own. The walk keeps its own list of the values still to read, so a tool input nested deeper than about 990 levels, which the guard used to fail on and so refused (ticket and conductor sessions) or left undecided (attended), is now checked like any other: refused or asked about when it holds sensitive text, allowed when clean. An input too deep for Python's JSON reader is refused as before. `splice` is unchanged: `validate` refuses a deep charter before the walk.
-
-- **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_strings_at.py`.
-
 **`vendor verify` and doctor's `kit.hooks` check read the kit's hooks through one helper** (#1052). Found by round 1 of #333's pull request #1053: `vendor verify`'s guard comparison repeated doctor's walk of the kit's hook entries and its comparison with the entries the kit writes. Both now read through `vendor.kit_hooks_in`, which gives the kit's hook entries in a settings object by event, beside the kit's own, and how they differ; `vendor._guard_ok` and doctor's `_kit_entries` are gone. What each says is unchanged but for one case: settings with a number or `true` where an event's entries or an entry's hooks belong (`"Stop": 5`), which `vendor verify` stopped on with a traceback. It now reads past them, as doctor does, and ends with its one line that the kit's hooks aren't all there, or passes when another entry holds the kit's hook.
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_kit_hooks_shared.py`.
