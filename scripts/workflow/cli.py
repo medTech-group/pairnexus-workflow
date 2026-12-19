@@ -227,21 +227,56 @@ def _out(obj) -> None:
     print(json.dumps(obj, indent=2) if not isinstance(obj, str) else obj)
 
 
+def _escaped(text: str, encoding: str | None) -> str:
+    """`text` with each character `encoding` can't take written as Python's
+    backslash escape (`\\U0001f600`, `\\u2026`, `\\xe4`), the rest as it is; in
+    ASCII, escaped the same way, for no encoding or one Python can't round-trip."""
+    try:
+        return text.encode(encoding or "ascii", "backslashreplace").decode(encoding or "ascii")
+    except (LookupError, UnicodeError):
+        return text.encode("ascii", "backslashreplace").decode("ascii")
+
+
+def _taken(c: str, encoding: str | None, errors: str) -> bool:
+    """Whether an output in `encoding` (ASCII for none) with the error handler
+    `errors` writes `c` rather than refusing it."""
+    try:
+        c.encode(encoding or "ascii", errors)
+    except (LookupError, UnicodeError):
+        return False
+    return True
+
+
+def _write_text(write, stream, text: str):
+    """The one rule for a command's text meeting an output that can't take a
+    character (#1067): `text` is written as it is, and only where the output
+    refuses a character (`UnicodeEncodeError`) is it written again, each
+    character the output's encoding with its own error handler refuses through
+    `_escaped`, the rest as it is for the handler to write. So an output with
+    its own error handler keeps it (`replace` gives `?`, `surrogateescape` the
+    raw byte), a strict one gets the escapes, and the command's exit code is
+    unchanged. `write` writes to `stream`, whose `encoding` and `errors` name
+    what it takes; a text stream encodes the whole text before writing any of
+    it, so nothing is written twice."""
+    try:
+        return write(text)
+    except UnicodeEncodeError:
+        encoding = getattr(stream, "encoding", None)
+        errors = getattr(stream, "errors", None) or "strict"
+        return write("".join(c if _taken(c, encoding, errors) else _escaped(c, encoding) for c in text))
+
+
 def _print_text(text: str, file=None) -> None:
-    """Print a command's text with each character the stream's encoding can't
-    take written as Python's backslash escape (`\\U0001f600`, `\\u2026`,
-    `\\xe4`), the rest as it is, so a standard output in cp1252 or ASCII never
-    ends the command in a traceback (#786). A stream that names no encoding
-    takes the text as it is; one whose encoding Python can't round-trip gets
-    it in ASCII, escaped the same way."""
+    """Print a command's text through `_write_text`, on any stream: standard
+    output inside `main` or not, so a cp1252 or ASCII output never ends the
+    command in a traceback (#786), and an output with its own error handler
+    keeps it (#1067). A stream that names no encoding takes the text as it is;
+    no stream at all (`sys.stdout` None) takes nothing, as with `print`."""
     stream = sys.stdout if file is None else file
-    encoding = getattr(stream, "encoding", None)
-    if encoding:
-        try:
-            text = text.encode(encoding, "backslashreplace").decode(encoding)
-        except (LookupError, UnicodeError):
-            text = text.encode("ascii", "backslashreplace").decode("ascii")
-    print(text, file=stream)
+    if stream is None:
+        return
+    _write_text(stream.write, stream, text)
+    stream.write("\n")
 
 
 class _OutputError(Exception):
@@ -249,9 +284,9 @@ class _OutputError(Exception):
 
 
 class _Stdout:
-    """Standard output while `main` runs a command (#328): a failed write
-    raises `_OutputError`, told apart from the command's own `OSError`s; its
-    byte `buffer` too."""
+    """Standard output while `main` runs a command (#328): text is written
+    through `_write_text` (#1067), and a failed write raises `_OutputError`,
+    told apart from the command's own `OSError`s; its byte `buffer` too."""
 
     def __init__(self, stream):
         self._stream = stream
@@ -264,7 +299,7 @@ class _Stdout:
         return _Stdout(self._stream.buffer)
 
     def write(self, s):
-        return self._do("write", s)
+        return _write_text(lambda t: self._do("write", t), self._stream, s)
 
     def flush(self):
         return self._do("flush")
@@ -2815,35 +2850,43 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("name", choices=sorted(HOOKS))
     s.set_defaults(fn=cmd_hook)
 
-    a = p.parse_args(argv)
-    if a.cmd == "charter" and a.action in {"validate", "markdown", "diff", "reuse", "pin-plan", "estimate"} and not a.file:
-        p.error("give the charter file")
-    if a.cmd == "charter" and a.action == "diff" and not a.other:
-        p.error("charter diff needs OLD and NEW")
-    if a.cmd == "charter" and a.action == "splice" and not (a.body and a.charter):
-        p.error("charter splice needs --body and --charter")
-    if a.cmd == "state" and a.action == "init" and not (a.charter and a.run_id):
-        p.error("state init needs --charter and --run-id")
-    if a.cmd == "state" and a.action != "init" and not a.body:
-        p.error("give --body (the tracking issue's body, a file or -)")
-    if a.cmd == "state" and a.issue is not None and a.action not in ("init", "put"):
-        p.error("--issue is for state init and state put")
-    if a.cmd == "state" and a.action == "put" and not a.state:
-        p.error("state put needs --state")
-    if a.cmd == "state" and a.action == "patch" and not a.patch:
-        p.error("state patch needs --patch")
-    if a.cmd == "state" and a.action == "drop" and (None in (a.ticket, a.head, a.answer) or not a.out):
-        p.error("state drop needs --ticket, --head, --answer and --out")
-    if a.cmd == "state" and a.action == "queue" and not (a.queue and a.out):
-        p.error("state queue needs --queue and --out")
-    if a.cmd == "state" and a.action == "join" and not (a.out and (a.fetch or (a.issues and a.permissions))):
-        p.error("state join needs --out, and --issues and --permissions (or --fetch)")
-    if a.cmd == "state" and a.action == "join" and a.fetch and (a.issues or a.permissions):
-        p.error("state join: give --fetch or --issues and --permissions, not both")
     out = sys.stdout
-    # None: descriptor 1 was closed at start, and the command writes nowhere (#1066).
-    sys.stdout = _Stdout(_Nowhere() if out is None else out)
+    # argparse's help is written as a command's text is (#1067); with no standard
+    # output, argparse writes it as it always has.
+    sys.stdout = None if out is None else _Stdout(out)
     try:
+        try:
+            a = p.parse_args(argv)
+        except SystemExit:  # argparse's help, or a usage error
+            if sys.stdout is not None:
+                sys.stdout.flush()  # help meets a closed pipe here, not at exit
+            raise
+        if a.cmd == "charter" and a.action in {"validate", "markdown", "diff", "reuse", "pin-plan", "estimate"} and not a.file:
+            p.error("give the charter file")
+        if a.cmd == "charter" and a.action == "diff" and not a.other:
+            p.error("charter diff needs OLD and NEW")
+        if a.cmd == "charter" and a.action == "splice" and not (a.body and a.charter):
+            p.error("charter splice needs --body and --charter")
+        if a.cmd == "state" and a.action == "init" and not (a.charter and a.run_id):
+            p.error("state init needs --charter and --run-id")
+        if a.cmd == "state" and a.action != "init" and not a.body:
+            p.error("give --body (the tracking issue's body, a file or -)")
+        if a.cmd == "state" and a.issue is not None and a.action not in ("init", "put"):
+            p.error("--issue is for state init and state put")
+        if a.cmd == "state" and a.action == "put" and not a.state:
+            p.error("state put needs --state")
+        if a.cmd == "state" and a.action == "patch" and not a.patch:
+            p.error("state patch needs --patch")
+        if a.cmd == "state" and a.action == "drop" and (None in (a.ticket, a.head, a.answer) or not a.out):
+            p.error("state drop needs --ticket, --head, --answer and --out")
+        if a.cmd == "state" and a.action == "queue" and not (a.queue and a.out):
+            p.error("state queue needs --queue and --out")
+        if a.cmd == "state" and a.action == "join" and not (a.out and (a.fetch or (a.issues and a.permissions))):
+            p.error("state join needs --out, and --issues and --permissions (or --fetch)")
+        if a.cmd == "state" and a.action == "join" and a.fetch and (a.issues or a.permissions):
+            p.error("state join: give --fetch or --issues and --permissions, not both")
+        # None: descriptor 1 was closed at start, and the command writes nowhere (#1066).
+        sys.stdout = _Stdout(_Nowhere() if out is None else out)
         code = a.fn(a)
         sys.stdout.flush()  # what the buffer holds meets a closed pipe here, not at exit
         return code
