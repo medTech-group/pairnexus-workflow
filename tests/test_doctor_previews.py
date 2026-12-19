@@ -3,6 +3,7 @@
 a temporary checkout, its profile and its Wrangler config, and the fake
 `python3`, `claude` and `gh` of test_doctor.py."""
 
+import inspect
 import json
 import os
 import re
@@ -313,19 +314,62 @@ def test_a_jsonc_config_cut_off_in_a_string_is_read_in_one_pass():
     assert json.loads(doctor._jsonc_text('{"a": [1, 2, /* x */ ],\n "b": ",}", // y\n}')) == {"a": [1, 2], "b": ",}"}
 
 
-def test_a_config_that_cant_be_read_is_never_counted_as_saying_false(tmp_path):
-    # Its "can't check" wording is #1118's: until then, no line rather than `fine` on its word.
+def test_a_config_that_cant_be_read_for_preview_urls_cant_be_checked(tmp_path):
+    # #1118: never counted as saying `false`, and never passed over: "can't check", naming it and why.
     bad = _with(tmp_path, "bad", SENSITIVE_OFF, {"wrangler.toml": 'name = "notes\n'})
     bad_json = _with(tmp_path, "bad-json", SENSITIVE_OFF, {"wrangler.jsonc": '{"name": '})
     beside_off = _with(tmp_path, "beside-off", SENSITIVE_OFF, {"wrangler.toml": URLS_OFF, "apps/api/wrangler.toml": "x = \n"})
-    beside_on = _with(tmp_path, "beside-on", SENSITIVE_OFF, {"wrangler.toml": URLS_ON, "apps/api/wrangler.toml": "x = \n"})
-    calls = [(root, (), env) for root in (bad, bad_json, beside_off, beside_on) for env in (NEW, DEV)]
-    for (root, _, _), r in zip(calls, _reports(tmp_path, calls)):
+    calls = [(root, (), env) for root in (bad, bad_json, beside_off) for env in (NEW, DEV)]
+    named = {bad: ("`wrangler.toml`", "it isn't valid TOML"), bad_json: ("`wrangler.jsonc`", "it isn't valid JSON"),
+             beside_off: ("`apps/api/wrangler.toml`", "it isn't valid TOML")}
+    reports = _reports(tmp_path, calls)
+    for (root, _, env), r in zip(calls, reports):
         line = _urls(r)
-        if root == beside_on:  # one that reads with `preview_urls` on: the gap, naming it
-            assert line["status"] == "gap" and "`wrangler.toml`" in line["message"], line
-        else:
-            assert line is None, (root, line)
+        assert line is not None and line["status"] == "cant_check", (root, r["lines"])
+        name, why = named[root]
+        assert f"{name} ({why}" in line["message"] and "preview_urls" in line["message"], line
+        assert name in line["fix"] and "`preview_urls = false`" in line["fix"], line
+        assert "docs/previews.md" in line["fix"] and "step 7" in line["fix"], line
+        assert line["offer"] is None and r["strict_ok"] is False
+    assert "`wrangler.toml`" not in _urls(reports[4])["message"], _urls(reports[4])  # the one that reads isn't named
+    # The parser's detail is the developer's; the new wording keeps to plain words.
+    assert "(at line" in _urls(reports[1])["message"] and "(at line" not in _urls(reports[0])["message"], reports[:2]
+    for key in ("message", "fix"):  # worded by experience
+        assert _urls(reports[0])[key] != _urls(reports[1])[key]
+
+
+def test_the_cant_check_says_it_or_them_through_doctors_one_helper(tmp_path):
+    one = _with(tmp_path, "one", SENSITIVE_OFF, {"apps/a/wrangler.toml": "x=\n"})
+    two = _with(tmp_path, "two", SENSITIVE_OFF, {"apps/a/wrangler.toml": "x=\n", "apps/b/wrangler.json": "{"})
+    o_new, o_dev, t_new, t_dev = (_urls(r) for r in _reports(tmp_path, [(one, (), NEW), (one, (), DEV), (two, (), NEW), (two, (), DEV)]))
+    for line in (o_new, o_dev, t_new, t_dev):
+        assert line["status"] == "cant_check", line
+        assert "docs/previews.md" in line["fix"] and "step 7" in line["fix"], line
+    assert "`apps/a/wrangler.toml` so Cloudflare can read it " in o_new["fix"], o_new
+    assert "`apps/a/wrangler.toml`, `apps/b/wrangler.json` so Cloudflare can read them " in t_new["fix"], t_new
+    for line in (t_new, t_dev):  # each named, with why
+        assert "`apps/a/wrangler.toml` (it isn't valid TOML" in line["message"], line
+        assert "`apps/b/wrangler.json` (it isn't valid JSON" in line["message"], line
+    assert "this Wrangler config" in o_new["message"] and "these Wrangler configs" in t_new["message"], (o_new, t_new)
+    # Chosen by count only through `_s`, never an inline choice (#1115's round 2).
+    src = inspect.getsource(doctor._preview_urls_line)
+    assert not re.search(r"""['"](?:it|them)['"]\s+if\b""", src) and "_s(len(unread), 'it', 'them')" in src
+
+
+def test_a_config_that_cant_be_read_is_named_beside_the_gap(tmp_path):
+    # One that reads with `preview_urls` on: still the gap, its message naming the one it couldn't read, and why.
+    one = _with(tmp_path, "beside-on", SENSITIVE_OFF, {"wrangler.toml": URLS_ON, "apps/api/wrangler.toml": "x = \n"})
+    two = _with(tmp_path, "beside-two", SENSITIVE_OFF,
+                {"wrangler.toml": URLS_ON, "apps/api/wrangler.toml": "x = \n", "apps/web/wrangler.jsonc": "{"})
+    o_new, o_dev, t_new, t_dev = (_urls(r) for r in _reports(tmp_path, [(one, (), NEW), (one, (), DEV), (two, (), NEW), (two, (), DEV)]))
+    for line in (o_new, o_dev, t_new, t_dev):
+        assert line["status"] == "gap", line
+        assert "`wrangler.toml`" in line["message"] and "`apps/api/wrangler.toml` (it isn't valid TOML" in line["message"], line
+        assert "`apps/api/wrangler.toml`" not in line["fix"], line  # the fix is the gap's: `preview_urls = false` where it's on
+    for line in (t_new, t_dev):
+        assert "`apps/web/wrangler.jsonc` (it isn't valid JSON" in line["message"], line
+    assert "to check it too." in o_new["message"] and "to check them too." in t_new["message"], (o_new, t_new)
+    assert o_new["message"] != o_dev["message"]
 
 
 def test_preview_urls_is_left_alone_without_sensitive_patterns_or_with_previews_on(tmp_path):
@@ -407,7 +451,7 @@ def test_the_root_config_is_the_one_the_block_check_reads_and_every_config_is_re
     assert "apps/web" not in line["message"] and "`wrangler.toml`" not in line["message"], line
 
 
-def test_an_unclosed_comment_or_a_config_below_the_root_that_isnt_a_file_is_never_fine(tmp_path):
+def test_an_unclosed_comment_or_a_config_below_the_root_that_isnt_a_file_cant_be_checked(tmp_path):
     unclosed = _with(tmp_path, "unclosed", SENSITIVE_OFF, {"wrangler.jsonc": '{"preview_urls": false /* x'})
     # Whole JSON before it: only the unclosed `/*` keeps it from reading.
     after = _with(tmp_path, "after", SENSITIVE_OFF, {"wrangler.jsonc": '{"preview_urls": false} /* x'})
@@ -416,9 +460,14 @@ def test_an_unclosed_comment_or_a_config_below_the_root_that_isnt_a_file_is_neve
     dangling = _with(tmp_path, "dangling", SENSITIVE_OFF)
     (dangling / "apps/web").mkdir(parents=True)
     (dangling / "apps/web/wrangler.toml").symlink_to(dangling / "apps/web/nowhere.toml")
+    why = {unclosed: "it isn't valid JSON", after: "it isn't valid JSON", folder: "it isn't a file",
+           dangling: "it links to a file that isn't there"}
     calls = [(root, (), env) for root in (unclosed, after, folder, dangling) for env in (NEW, DEV)]
     for (root, _, _), r in zip(calls, _reports(tmp_path, calls)):
-        assert _urls(r) is None, (root, r["lines"])
+        line = _urls(r)
+        assert line is not None and line["status"] == "cant_check", (root, r["lines"])
+        name = "`wrangler.jsonc`" if root in (unclosed, after) else "`apps/web/wrangler.toml`"
+        assert f"{name} ({why[root]}" in line["message"] and name in line["fix"], line
 
 
 def test_a_link_to_a_folder_is_never_followed(tmp_path):
@@ -505,9 +554,16 @@ def test_a_folder_that_cant_be_listed_is_never_passed_over_as_holding_no_config(
     unread = _with(tmp_path, "deep-unread", SENSITIVE_OFF, {"wrangler.toml": 'name = "notes\n'})
     for root in (gap, unread):
         _too_long_to_open(root, URLS_OFF)
-    c, d = _reports(tmp_path, [(gap, (), NEW), (unread, (), DEV)])
+    c, d, e = _reports(tmp_path, [(gap, (), NEW), (unread, (), DEV), (unread, (), NEW)])
     assert _urls(c)["status"] == "gap" and "`wrangler.toml`" in _urls(c)["message"], _urls(c)
-    assert _urls(d)["status"] == "cant_check", _urls(d)
+    # #1118: the folder's line, naming the config it couldn't read too, in both wordings, and its fix.
+    for line in (_urls(d), _urls(e)):
+        assert line["status"] == "cant_check", line
+        assert "`…/d" in line["message"] and "`wrangler.toml` (it isn't valid TOML" in line["message"], line
+        assert "step 7" in line["fix"], line
+    assert "to check it too." in _urls(e)["message"], _urls(e)
+    assert "correct `wrangler.toml` so Cloudflare can read it " in _urls(e)["fix"], _urls(e)
+    assert "Make `wrangler.toml` readable" in _urls(d)["fix"], _urls(d)
     # With two folders it couldn't search, the line names the first it met and counts the other.
     two = _with(tmp_path, "deep-two", SENSITIVE_OFF, {"wrangler.toml": URLS_OFF})
     first, _ = _too_long_to_open(two, URLS_ON, "a" * 200), _too_long_to_open(two, URLS_OFF, "b" * 200)
