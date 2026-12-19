@@ -418,6 +418,25 @@ def test_guard_7(tmp_path, monkeypatch, capsys):
             assert d == "allow", (command, role, why)
 
 
+def test_guard_8(tmp_path, monkeypatch, capsys):
+    root, proto, main = _prepared(tmp_path)
+    git(root, "worktree", "add", "-q", str(tmp_path / "otherwt"), "prototype/x")
+    gd = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").strip() + "/worktrees/otherwt"
+    rename = "gh api -X POST 'repos/{owner}/{repo}/branches/{branch}/rename' -f new_name=feature-2"
+    for command in (
+        f"GIT_DIR={gd} {rename}",
+        f"export GIT_DIR={gd}; gh api -X POST repos/:owner/:repo/branches/:branch/rename -f new_name=feature-2",
+        f"env GIT_DIR={gd} {rename}",
+        f"GIT_DIR={gd} gh api -X POST 'repos/{{owner}}/{{repo}}/merges' -f base=feature -F 'head={{branch}}'",
+        f"GIT_DIR={gd} gh api -X POST repos/acme/demo/merges -f base=feature -F head=:branch",
+        f"GIT_WORK_TREE={tmp_path / 'otherwt'} {rename}",
+        f"GIT_COMMON_DIR={gd} {rename}",
+    ):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
+    d, why = _decide(monkeypatch, capsys, root, bash(f"GH_DEBUG=1 {rename}"), None)
+    assert d == "allow", why
+
+
 def test_guard_4(tmp_path, monkeypatch, capsys):
     from test_guard_code_writers import powershell
 

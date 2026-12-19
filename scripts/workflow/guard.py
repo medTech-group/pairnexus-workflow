@@ -9480,19 +9480,26 @@ def _key_spelled(key: str) -> bool:
     return _shell_spelled(k) or bool(_GLOB_CHARS.search(k.partition(".")[0]) or _GLOB_CHARS.search(k.rpartition(".")[2]))
 
 
-def _push_env_config(segs: list[Seg], seg: Seg, keys_re: re.Pattern) -> str | None:
-    """A config variable (`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_KEY_<n>`), set
-    by a `NAME=value` the guard reads, for the push or anywhere in the
-    command, that sets a key matching `keys_re`, one the shell spells, or a
-    value it can't read. One added to (`+=`) or exported bare, or a count or
-    value whose keys it doesn't set (inherited), counts whatever its keys."""
+def _assignments(segs: list[Seg], seg: Seg) -> list[tuple[str, str, str]]:
+    """The `NAME=value` pairs (as `str.partition("=")` gives them) the part
+    `seg` may run with: its own prefixes (`env`'s too), and each bare
+    assignment or declaration (`export`) anywhere in the command `segs`."""
     pairs = [a.partition("=") for a in seg.assigns]
     for s in segs:
         if not s.words:
             pairs += [a.partition("=") for a in s.assigns]
         elif s.words[0] in _DECLARES:
             pairs += [w.partition("=") for w in s.words[1:] if not w.startswith("-")]
-    pairs = [(n, eq, v) for n, eq, v in pairs if _CONFIG_VAR.fullmatch(n.removesuffix("+"))]
+    return pairs
+
+
+def _push_env_config(segs: list[Seg], seg: Seg, keys_re: re.Pattern) -> str | None:
+    """A config variable (`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_KEY_<n>`), set
+    by a `NAME=value` the guard reads, for the push or anywhere in the
+    command, that sets a key matching `keys_re`, one the shell spells, or a
+    value it can't read. One added to (`+=`) or exported bare, or a count or
+    value whose keys it doesn't set (inherited), counts whatever its keys."""
+    pairs = [(n, eq, v) for n, eq, v in _assignments(segs, seg) if _CONFIG_VAR.fullmatch(n.removesuffix("+"))]
     keys_set = {n.removeprefix("GIT_CONFIG_KEY_") for n, eq, _ in pairs if n.startswith("GIT_CONFIG_KEY_") and eq}
     for n, eq, v in pairs:
         if n.endswith("+") or not eq:
@@ -10410,9 +10417,12 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
     current: dict[str, str | None] = {}
 
     def branch() -> str | None:
-        """The checkout's branch, as gh fills `{branch}` in; None when the guard can't tell which it will be."""
+        """The checkout's branch, as gh fills `{branch}` in; None when the guard
+        can't tell which it will be: the command may change it, or point git
+        at another repository (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`)."""
         if "b" not in current:
-            current["b"] = (_head_branch(seg.cwd, []) or None) if seg.cwd and not moves() else None
+            elsewhere = any(n.removesuffix("+") in _GIT_REPO_ENV for n, _, _ in _assignments(segs, seg))
+            current["b"] = (_head_branch(seg.cwd, []) or None) if seg.cwd and not moves() and not elsewhere else None
         return current["b"]
 
     path = _api_path(_gh_placeholders(call.path)) if call.path else ""
