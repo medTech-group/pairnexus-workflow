@@ -937,6 +937,26 @@ BELOW_THE_ROOT = {
     "[project] as an inline table": ('project = { name = "demo", repo = "acme/demo", owner = "someone", experience = "new", '
                                      'ruleset = true }\n' + RUN + '[ci]\nrequired_checks = ["tests"]\n', False),
     "[project] as an array of tables": (HEALTHY.replace("[project]", "[[project]]"), True),
+    # TOML that doesn't parse inside a value: a text read tells it apart, so the short report gives the line too.
+    "two strings in an array with no comma": (HEALTHY.replace('["tests"]', '["tests" "lint"]'), True),
+    "a bare word in an array": (HEALTHY.replace('["tests"]', "[tests]"), True),
+    "two commas in an array": (HEALTHY.replace('["tests"]', '["tests",,]'), True),
+    "a trailing comma in an inline table": (('project = { name = "demo", repo = "acme/demo", owner = "someone", }\n' + RUN
+                                             + '[ci]\nrequired_checks = ["tests"]\n'), True),
+    "a key with no value in an inline table": (('project = { name = "demo", repo = "acme/demo", owner }\n' + RUN
+                                                + '[ci]\nrequired_checks = ["tests"]\n'), True),
+    "an inline table across lines": (HEALTHY + "x = {\n}\n", True),
+    "a comment in an inline table": (HEALTHY + "x = { a = 1 # c\n}\n", True),
+    "two keys on one line": (HEALTHY + "x = 1 y = 2\n", True),
+    "a number with letters after it": (HEALTHY.replace("ruleset = true", "ruleset = 1abc"), True),
+    "a bool with a word after it": (HEALTHY.replace("ruleset = true", "ruleset = true x"), True),
+    "a number with a string after it": (HEALTHY.replace("ruleset = true", 'ruleset = 1"x"'), True),
+    "a date that isn't a day": (HEALTHY + "x = 2026-02-30\n", True),
+    "a control character in a comment": (HEALTHY + "# \x01\n", True),
+    "a delete character in a string": (HEALTHY.replace('owner = "someone"', 'owner = "some\x7fone"'), True),
+    "a carriage return alone": (HEALTHY + "# a\rb\n", True),
+    "a surrogate escape in the project name": (HEALTHY.replace('name = "demo"', 'name = "\\uD800"'), True),
+    "a surrogate escape in a key": (HEALTHY + '"\\uDFFF" = 1\n', True),
 }
 # The known differences (#1144), named in `_old_python`'s comment, the architecture page and the changelog: a profile
 # whose text reads as loading that TOML or the profile's check refuses. Each with whether the full doctor gives a
@@ -996,12 +1016,25 @@ def test_old_pythons_text_read_of_the_profile_reads_valid_toml_as_toml_and_never
              BELOW_THE_ROOT["[project] as an inline table"][0], BELOW_THE_ROOT["loads with comments, quoted keys and multi-line values"][0],
              "", "\n", "# only a comment", "a = 1", "a.b . c = 'x'", "'a b'.\"c\" = -1.5e3", "[[x.y]]\nz = true\n[[x.y]]\nz = false",
              "a = [[1, 2], [\"x\", 'y'], {b = 1}]", "a = '''\nb'''\nc = \"\"\"d\\\"\"\"\"\"", 'a = """x""""', "a = +inf\nb = nan\nc = 0x1F",
-             "a = 1979-05-27\nb = 07:32:00\n", "a = \"\\\"#\" # c\n[t]  # c\n", "[ t . 'u' ]\n", "a = []\r\nb = {}\r\n[t]\r\nc = 1 # c\r\n"]
+             "a = 1979-05-27\nb = 07:32:00\n", "a = \"\\\"#\" # c\n[t]  # c\n", "[ t . 'u' ]\n", "a = []\r\nb = {}\r\n[t]\r\nc = 1 # c\r\n",
+             "a = 1979-05-27T07:32:00Z\nb = 1979-05-27 07:32:00.999999-07:00\nc = 1979-05-27t00:32:00\nd = 2024-02-29\ne = 00:32:00.5\n",
+             "a = 0o755\nb = 0b1101\nc = 1_000\nd = 5e+22\ne = -0.01\nf = -inf\ng = +nan\nh = 0xdead_beef\ni = 6.626E-34\nj = -0\n",
+             "a = { }\nb = {c = [\n1,\n2, # two\n], d.e = 'f', g = {}}\nc = {h=1,i=\"\"\"j\nk\"\"\"}\n", "a = [ # c\n1 , # d\n2\n , ]\n",
+             "a = [\"x\",[],{},true,1979-05-27,[[]]]\n", "a = \"tab\there\" # a\ttab\nb = '\\x'\n", "a = \"\\U0010FFFF\\uE000\\uD7FF\"\n",
+             "a = \"\"\"x\r\ny\"\"\"\r\n", "a = [\r\n1,\r\n]\r\n", "a = true#c\nb=false\n", "\"\\u0070\" = 1\n"]
     for text in valid:
         tomllib.loads(text)  # each is TOML
         assert _old_python._statements(text) is not None, text
     invalid = ["[", "]", "[[a]", "[a]]", "[a] b", "x", "x =", "x = ", "x = [", "x = ]", 'x = "', "x = '''", 'x = """', "x = {",
-               "x = }", "x = abc", "x = True", 'x = "a\nb"', "a.b. = 1", "= 1", "x = [1, [2]", "x = 1]"]
+               "x = }", "x = abc", "x = True", 'x = "a\nb"', "a.b. = 1", "= 1", "x = [1, [2]", "x = 1]",
+               # Inside a value (#1144): separators, bare values, control characters and escapes.
+               'x = ["a" "b"]', "x = [a]", 'x = ["a",,]', "x = [,]", "x = [,1]", "x = [1 2]", "x = { a = 1, }", "x = { a = 1, b }",
+               "x = {,}", "x = { a = 1 b = 2 }", "x = {\n}", "x = { a = 1\n}", "x = { a = 1 # c\n}", "x = 1 y = 2", "x = 1abc",
+               "x = true x", 'x = 1"x"', "x = truex", "x = 0123", "x = 1__0", "x = 1_", "x = +0x1", "x = 1.e5", "x = .5",
+               "x = 1.5.5", "x = Inf", "x = 2026-02-30", "x = 2026-13-01", "x = 24:00:00", "x = 1979-05-27T25:00:00",
+               "x = 1979-05-27 x", "x = [1979-05-27x]", "# \x01", 'x = "\x7f"', "x = 'a\x00'", 'x = """\x0b"""', "x = 1\x0c",
+               "a = 1\rb = 2", "a = 1\r", 'x = "\\uD800"', 'x = "\\uDFFF"', 'x = "\\U0000D800"', 'x = "\\U00110000"',
+               'x = ["\\uD800"]', 'x = { a = "\\uD800" }', '"\\uDFFF" = 1', '["\\uD800"]']
     for text in invalid:
         try:
             tomllib.loads(text)
@@ -1043,7 +1076,8 @@ def test_old_pythons_profile_read_gives_each_value_its_full_key_and_reads_its_st
     assert values == {("a", "b c", "d"): "x", ("a", "b c", "e", "f"): ["y"], ("t", "h"): "[u]\n", ("v", None, "w"): "\U0001F600A\"\\",
                       ("v", None, "z"): "one two"}, values
     assert tomllib.loads(text)["v"][0]["z"] == "one two"
-    for text in ('x = "\\/"', 'x = "\\q"', 'x = "\\u12"', 'x = "a\\\nb"', 'x = ["\\e"]', '"\\q" = 1', '[t."\\/"]'):
+    for text in ('x = "\\/"', 'x = "\\q"', 'x = "\\u12"', 'x = "a\\\nb"', 'x = ["\\e"]', '"\\q" = 1', '[t."\\/"]', 'x = "\\uD800"',
+                 '"\\uD800" = 1'):
         assert _old_python._statements(text) is None, text
     page = (KIT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8")
     line = next(ln for ln in page.splitlines() if ln.startswith("- `_statements`: in `_old_python.py`"))

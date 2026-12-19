@@ -30,6 +30,7 @@ refuses the tool when WORKFLOW_ROLE is firm, and doctor still gives its gap.
 
 import argparse
 import collections
+import datetime
 import errno
 import fnmatch
 import json
@@ -263,24 +264,41 @@ WRANGLER_SKIPPED = ("node_modules",)
 _PREVIEWS_TABLE = re.compile(r"^[ \t]*\[[ \t]*[\"']?previews[\"']?[ \t]*[\].]", re.M)
 _PREVIEWS_KEY = re.compile(r"^[ \t]*[\"']?previews[\"']?[ \t]*[.=]", re.M)
 _FIRST_TABLE = re.compile(r"^[ \t]*\[", re.M)
+# The hex digits of a TOML `\uXXXX` and `\UXXXXXXXX` escape naming a Unicode
+# scalar value, as TOML needs: not a surrogate, nor above U+10FFFF (#1144).
+_U4 = r"(?![dD][89a-fA-F])[0-9A-Fa-f]{4}"
+_U8 = r"(?!0000[dD][89a-fA-F])(?:000[0-9A-Fa-f]|0010)[0-9A-Fa-f]{4}"
 # The profile's text read as TOML, roughly (`_statements`, #1144): a key
 # (bare, or quoted), dotted, and each of its parts; a table's header, `[t]` or
-# `[[t]]`; `key =`; how a value starts; a line holding nothing, or only a
-# comment; and the comma between an inline table's keys.
-_KEY = r"""(?:[A-Za-z0-9_-]+|"(?:[^"\\\n]|\\(?:[btnfr"\\]|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}))*"|'[^'\n]*')"""
+# `[[t]]`; `key =`; a line holding nothing, or only a comment; the spaces
+# between values, with line breaks in an array; and a control character TOML
+# refuses anywhere (all but a tab, and a line break's, `\n` or `\r\n`).
+_KEY = r"""(?:[A-Za-z0-9_-]+|"(?:[^"\\\n]|\\(?:[btnfr"\\]|u""" + _U4 + "|U" + _U8 + r"""))*"|'[^'\n]*')"""
 _KEY_PART = re.compile(_KEY)
 _DOTTED = _KEY + r"(?:[ \t]*\.[ \t]*" + _KEY + r")*"
 _LINE_END = r"[ \t]*(?:#[^\n]*)?\r?(?=\n|$)"
 _HEADER = re.compile(r"[ \t]*(?:\[\[[ \t]*(?P<array>" + _DOTTED + r")[ \t]*\]\]|\[[ \t]*(?P<table>" + _DOTTED + r")[ \t]*\])"
                      + _LINE_END)
 _ASSIGN = re.compile(r"[ \t]*(?P<key>" + _DOTTED + r")[ \t]*=[ \t]*")
-_VALUE_START = re.compile(r"""["'\[{0-9+-]|(?:true|false|inf|nan)\b""")
 _NOTHING = re.compile(_LINE_END)
-_COMMA = re.compile(r"[ \t]*,")
-# A TOML basic string's escapes (#1144): a short one, `\uXXXX`, `\UXXXXXXXX`,
-# and a multi-line string's line-ending backslash, which drops the line break
-# and the whitespace after it.
-_ESCAPE = re.compile(r"\\(?:([btnfr\"\\])|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|([ \t]*\r?\n[ \t\r\n]*))")
+_SPACE = re.compile(r"[ \t]*")
+_SPACE_LINES = re.compile(r"[ \t\r\n]*")
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\r(?!\n)")
+# A TOML value that isn't a string, an array or an inline table, in the order
+# tomllib tries them (#1144): a date, with a time after it or not; a time; a
+# number; inf or nan; a bool.
+_TIME = r"(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?"
+_BARE = re.compile(
+    r"(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
+    r"(?:[Tt ]" + _TIME + r"(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?)?"
+    r"|" + _TIME
+    + r"|0(?:x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*|b[01](?:_?[01])*|o[0-7](?:_?[0-7])*)"
+    r"|[+-]?(?:0|[1-9](?:_?[0-9])*)(?:\.[0-9](?:_?[0-9])*)?(?:[eE][+-]?[0-9](?:_?[0-9])*)?"
+    r"|[+-]?(?:inf|nan)|true|false")
+# A TOML basic string's escapes (#1144): a short one, `\uXXXX`, `\UXXXXXXXX`
+# (`_U4`, `_U8`), and a multi-line string's line-ending backslash, which drops
+# the line break and the whitespace after it.
+_ESCAPE = re.compile(r"\\(?:([btnfr\"\\])|u(" + _U4 + ")|U(" + _U8 + r")|([ \t]*\r?\n[ \t\r\n]*))")
 _SHORT_ESCAPES = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r", '"': '"', "\\": "\\"}
 # An owner/repo `project.repo`, as the profile's check needs it.
 _OWNER_REPO = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+\Z")
@@ -641,12 +659,15 @@ def _statements(text):
     """The values in `text` read as TOML, roughly, without tomllib (#1144),
     each as its key's full path and where it starts: its table's path (from
     the header above it, `[[t]]`'s with None after it), then its own dotted
-    key's, quoted parts read, and an inline table's keys followed into. None
-    when it doesn't read as TOML: each line outside a value holds nothing (or
-    only a comment), a table's header or `key = value`; each value starts as
-    a TOML value does and ends (`_value_end`), with at most a comment after
-    it on its line. What only parsing sees (a key or a table given twice, a
-    value of the wrong form) it misses. Never raises."""
+    key's, quoted parts read, and an inline table's keys followed into
+    (`_value_end`). None when it doesn't read as TOML: it holds a control
+    character TOML refuses (`_CONTROL`), or a line outside a value holds more
+    than nothing (or only a comment), a table's header or `key = value`, each
+    value reading as TOML reads one (`_value_end`), with at most a comment
+    after it on its line. What only parsing sees (a key or a table given
+    twice, a value of the wrong type) it misses. Never raises."""
+    if _CONTROL.search(text):
+        return None
     out, table, at, n = [], (), 0, len(text)
     while at < n:
         m = _NOTHING.match(text, at)
@@ -658,34 +679,11 @@ def _statements(text):
             at = m.end() + 1
             continue
         m = _ASSIGN.match(text, at)
-        if not m or not _VALUE_START.match(text, m.end()):
-            return None
-        out.extend(_entries(text, m.end(), table + _key_path(m.group("key"))))
-        end = _value_end(text, m.end())
+        end = _value_end(text, m.end(), table + _key_path(m.group("key")), out) if m else -1
         m = _NOTHING.match(text, end) if end >= 0 else None
         if not m:
             return None
         at = m.end() + 1
-    return out
-
-
-def _entries(text, at, path):
-    """The value that starts at `at`, its key's full path `path`, as
-    (path, where it starts): itself, or, for an inline table, each of its
-    keys' values, followed into, their paths after `path`. A loop, never
-    recursion, so a deep inline table never exhausts the stack."""
-    out, left = [], [(path, at)]
-    while left:
-        path, at = left.pop()
-        if not text.startswith("{", at):
-            out.append((path, at))
-            continue
-        m = _ASSIGN.match(text, at + 1)
-        while m and _VALUE_START.match(text, m.end()):
-            left.append((path + _key_path(m.group("key")), m.end()))
-            end = _value_end(text, m.end())
-            comma = _COMMA.match(text, end) if end >= 0 else None
-            m = _ASSIGN.match(text, comma.end()) if comma else None
     return out
 
 
@@ -705,35 +703,77 @@ def _value(text, at):
     return _array_strings(text, at + 1) if c == "[" else None
 
 
-def _value_end(text, at):
-    """Where the TOML value that starts at `at` ends: after its string's
-    closing quotes (`_string_end`), or its array's or inline table's closing
-    bracket, followed across lines, a comment in it skipped (`_comment_end`);
-    a bare value (a number, a date, `true`) at the next `,`, `]`, `}`, `#` or
-    line break. -1 when a string, array or inline table in it doesn't end."""
-    depth, n = 0, len(text)
-    while at < n:
-        c = text[at]
-        if c in "\"'":
-            at = _string_end(text, at)
-            if at < 0 or not depth:
+def _value_end(text, at, path=(), out=None):
+    """Where the TOML value that starts at `at` ends, as TOML reads it, or -1
+    when it doesn't read as one (#1144): a string (`_string_end`); a date, a
+    time, a number, inf, nan or a bool (`_BARE`'s, a date a day of the
+    calendar); an array, its values split by commas, one after the last
+    allowed, across lines, a comment in it skipped (`_comment_end`); or an
+    inline table, its `key = value`s split by commas on its one line, none
+    after the last. Each value in an array or an inline table is read the
+    same way. With `out`, it adds to it the value, as (`path`, where it
+    starts), or, for an inline table, each of its keys' values, followed
+    into, their full paths after `path`; an array's values it doesn't. A
+    loop, never recursion, so a deep array or inline table never exhausts
+    the stack."""
+    def skip(at, lines):  # past spaces and tabs, and in an array (`lines`) line breaks and comments too
+        while True:
+            at = (_SPACE_LINES if lines else _SPACE).match(text, at).end()
+            if not lines or not text.startswith("#", at):
                 return at
-            continue
-        if c == "#" and depth:
             at = _comment_end(text, at)
-            continue
-        if c in "[{":
-            depth += 1
-        elif c in "]}":
-            if not depth:
-                return at
-            depth -= 1
-            if not depth:
-                return at + 1
-        elif not depth and c in ",#\n":
+
+    def key(at, path):  # past an inline table's `key =` at `at`, and its key's full path; -1 for none
+        m = _ASSIGN.match(text, at)
+        return (m.end(), path + _key_path(m.group("key"))) if m else (-1, path)
+
+    def bare(at):  # past a value `_BARE` reads at `at`, a date a day of the calendar; -1 for none
+        m = _BARE.match(text, at)
+        try:
+            if m and m.group("year"):
+                datetime.date(int(m.group("year")), int(m.group("month")), int(m.group("day")))
+        except ValueError:
+            return -1
+        return m.end() if m else -1
+
+    open_, arrays = [], 0  # the arrays and inline tables around `at`, innermost last: (`[` or `{`, its key's path)
+    while at >= 0:
+        # A value starts at `at`, its key's full path `path`.
+        c = text[at:at + 1]
+        if out is not None and not arrays and c != "{":
+            out.append((path, at))
+        if c in ("[", "{"):
+            at = skip(at + 1, c == "[")
+            if not text.startswith("]" if c == "[" else "}", at):
+                open_.append((c, path))
+                arrays += c == "["
+                if c == "{":
+                    at, path = key(at, path)
+                continue
+            at += 1
+        elif c in ('"', "'"):
+            at = _string_end(text, at)
+        else:
+            at = bare(at)
+        # A value ends at `at`: each array or inline table it ends closes, or goes on after a comma.
+        while at >= 0 and open_:
+            b, path = open_[-1]
+            at = skip(at, b == "[")
+            if text.startswith(",", at):
+                at = skip(at + 1, b == "[")
+                if b == "{":
+                    at, path = key(at, path)
+                    break
+                if not text.startswith("]", at):  # a comma after an array's last value allowed
+                    break
+            elif not text.startswith("]" if b == "[" else "}", at):
+                return -1
+            at += 1
+            open_.pop()
+            arrays -= b == "["
+        else:
             return at
-        at += 1
-    return -1 if depth else n
+    return -1
 
 
 def _string_end(text, at):
@@ -814,10 +854,7 @@ def _basic(raw):
         short, code = m.group(1), m.group(2) or m.group(3)
         if short:
             return _SHORT_ESCAPES[short]
-        if code:
-            point = int(code, 16)
-            return chr(point) if point < 0x110000 and not 0xD800 <= point < 0xE000 else m.group(0)
-        return ""
+        return chr(int(code, 16)) if code else ""
     return _ESCAPE.sub(read, raw)
 
 
