@@ -66,6 +66,7 @@ from pathlib import Path
 _STARTED = time.monotonic()  # the guard's time budget counts from here, before the kit's modules load
 
 from . import adopt as adopt_mod
+from ._old_python import _drop
 from . import architecture as architecture_mod
 from . import charter as charter_mod
 from . import context as context_mod
@@ -240,6 +241,38 @@ def _print_text(text: str, file=None) -> None:
         except (LookupError, UnicodeError):
             text = text.encode("ascii", "backslashreplace").decode("ascii")
     print(text, file=stream)
+
+
+class _OutputError(Exception):
+    """Standard output couldn't be written; its `OSError` is the cause."""
+
+
+class _Stdout:
+    """Standard output while `main` runs a command (#328): a failed write
+    raises `_OutputError`, told apart from the command's own `OSError`s; its
+    byte `buffer` too."""
+
+    def __init__(self, stream):
+        self._stream = stream
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+    @property
+    def buffer(self):
+        return _Stdout(self._stream.buffer)
+
+    def write(self, s):
+        return self._do("write", s)
+
+    def flush(self):
+        return self._do("flush")
+
+    def _do(self, name, *args):
+        try:
+            return getattr(self._stream, name)(*args)
+        except OSError as e:
+            raise _OutputError() from e
 
 
 # How deep `_fetch` reads lists: `--paginate --slurp`'s pages of items, as
@@ -2418,6 +2451,8 @@ def cmd_hook(a) -> int:
         event = {}  # the guard decides what a malformed event means
     try:
         return _hook_guard(event, raw) if a.name == "guard" else HOOKS[a.name](event)
+    except _OutputError:
+        raise  # standard output's, not the hook's: `main` says it
     except Exception as e:  # a bug in a hook must not stop the session; say so
         if a.name == "guard":
             firm = roles.env_role()
@@ -2776,11 +2811,25 @@ def main(argv: list[str] | None = None) -> int:
         p.error("state join needs --out, and --issues and --permissions (or --fetch)")
     if a.cmd == "state" and a.action == "join" and a.fetch and (a.issues or a.permissions):
         p.error("state join: give --fetch or --issues and --permissions, not both")
+    out = sys.stdout
+    if out is not None:  # None: descriptor 1 was closed at start, and `print` writes nothing
+        sys.stdout = _Stdout(out)
     try:
-        return a.fn(a)
+        code = a.fn(a)
+        if out is not None:
+            sys.stdout.flush()  # what the buffer holds meets a closed pipe here, not at exit
+        return code
+    except _OutputError as e:
+        _drop(out)  # so the rest isn't written again at exit
+        if isinstance(e.__cause__, BrokenPipeError):
+            return 141  # 128 + SIGPIPE, as a shell gives a command a closed pipe stopped
+        print(f"workflow: couldn't write the output: {e.__cause__.strerror or e.__cause__}", file=sys.stderr)
+        return 1
     except (InputUnreadable, InputNotText) as e:
         print(_read_refusal(e), file=sys.stderr)
         return 1
     except (ProfileError, state_mod.StateError, render_mod.RenderError, evidence_mod.EvidenceError, vendor_mod.VendorError) as e:
         print(f"workflow: {e}", file=sys.stderr)
         return 1
+    finally:
+        sys.stdout = out
