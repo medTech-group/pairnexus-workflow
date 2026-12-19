@@ -476,6 +476,23 @@ def test_guard_4(tmp_path, monkeypatch, capsys):
     assert "re.split" not in inspect.getsource(guard._powershell_ref_write)  # no statement splitter of its own
 
 
+def test_guard_9(tmp_path, monkeypatch, capsys):
+    root, proto, main = _prepared(tmp_path)
+    for command in (
+        "R='demo/merges?'; gh api -X POST \"repos/acme/$R/git/refs\" -f base=feature -f head=prototype/x",
+        "O='acme/demo/merges?'; gh api -X POST \"repos/$O/git/refs\" -f base=feature -f head=prototype/x",
+        "gh api -X POST \"repos/`cat o.txt`/demo/git/refs\" -f base=feature -f head=prototype/x",
+    ):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
+    git(root, "checkout", "-q", "-b", "merges#x", "origin/main")
+    _unsure_or_refused(monkeypatch, capsys, root, "gh api -X POST 'repos/{owner}/{repo}/{branch}' -f base=feature -f head=prototype/x")
+    git(root, "checkout", "-q", "feature")
+    for role in (None, "conductor"):
+        for command in ('gh api -X POST "repos/$R/issues" -f title=hi', "gh api -X POST 'repos/{owner}/{repo}/{branch}' -f base=feature -f head=prototype/x"):
+            d, why = _decide(monkeypatch, capsys, root, bash(command), role)
+            assert d == "allow", (command, role, why)
+
+
 # ---------- the same calls carrying no prototype code: as today ----------
 
 

@@ -10425,18 +10425,22 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
             current["b"] = (_head_branch(seg.cwd, []) or None) if seg.cwd and not moves() and not elsewhere else None
         return current["b"]
 
-    path = _api_path(_gh_placeholders(call.path)) if call.path else ""
-    if "{branch}" in path and branch() is not None:
-        path = path.replace("{branch}", branch() or "")
+    # As gh sends it: `{branch}` filled in first, then read as GitHub reads it (a `#` in a branch's name ends the path).
+    written = _gh_placeholders(call.path)
+    if "{branch}" in written and branch() is not None:
+        written = written.replace("{branch}", branch() or "")
+    path = _api_path(written) if call.path else ""
+    # Anywhere in the path as written, the repository's slots included: what the shell fills in may hold a `?` or `#`.
+    filled = bool(_EXPANDS.search(call.word)) or "{branch}" in written
     body, _ = _api_body(call, toks, seg, branch, lambda f: _written_before(segs, seg, f, seg.cwd, root))
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/(.+)", path)
-    route = m.group(2) if m and not _EXPANDS.search(m.group(2)) and "{branch}" not in m.group(2) else None
+    route = m.group(2) if m and not filled else None
     if route is None:
-        if path and not _EXPANDS.search(path) and "{branch}" not in path and not seg.fed:
+        if path and not filled and not seg.fed:
             return None, None  # outside a repository's routes
         # Under a plain resource too: what the shell fills in may hold `..`, which GitHub reads as a step back to another route.
         if seg.fed or body.unread or any(k in _REF_FIELDS for k, _ in body.fields):
-            why = "xargs gives it more words" if seg.fed else "gh fills in `{branch}` as the command runs" if "{branch}" in path else "its path is one the shell fills in"
+            why = "xargs gives it more words" if seg.fed else "gh fills in `{branch}` as the command runs" if "{branch}" in written else "its path is one the shell fills in"
             return None, f"`gh api {_brief(call.word) or '…'}` may put a `prototype/*` branch's code on another branch: {why}, so the guard can't tell which route it calls"
         return None, None
     if _another_repo(m.group(1), code.repo or ""):
