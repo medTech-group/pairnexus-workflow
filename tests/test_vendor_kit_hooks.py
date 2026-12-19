@@ -167,6 +167,9 @@ def _guard(settings: dict) -> dict:
         (lambda h: h.pop("onFailure"), 'has no onFailure (the kit writes "block")'),
         (lambda h: h.update(command=f"python3 {CLI_PATH} hook guard"), "command isn't the one this kit writes"),
         (lambda h: h.update(timeout="30"), 'timeout is "30" (the kit writes 30)'),
+        (lambda h: h.update({"async": True}), 'it has "async", which the kit doesn\'t write'),
+        (lambda h: h.pop("type"), 'it has no "type" (the kit writes "command")'),
+        (lambda h: h.update(type="prompt"), 'its "type" is "prompt" (the kit writes "command")'),
     ],
 )
 def test_verify_reports_a_guard_entry_that_differs(mattpocock, kit, proj, capsys, change, words):

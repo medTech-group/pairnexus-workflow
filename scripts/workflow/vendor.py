@@ -863,8 +863,14 @@ def _guard_differences(hooks: dict) -> list[str]:
             if h.get("command") != want["command"]:
                 out.append("its command isn't the one this kit writes")
             for key in sorted(set(h) | set(want)):
-                if key not in ("timeout", "onFailure", "command") and h.get(key) != want.get(key):
-                    out.append(f"its {_shown(key)} is {_shown(h.get(key))} (the kit writes {_shown(want.get(key))})")
+                if key in ("timeout", "onFailure", "command"):
+                    continue
+                if key not in want:
+                    out.append(f"it has {_shown(key)}, which the kit doesn't write")
+                elif key not in h:
+                    out.append(f"it has no {_shown(key)} (the kit writes {_shown(want[key])})")
+                elif h[key] != want[key]:
+                    out.append(f"its {_shown(key)} is {_shown(h[key])} (the kit writes {_shown(want[key])})")
     return out
 
 
