@@ -166,7 +166,7 @@ def test_a_mattpocock_that_is_not_a_folder_is_refused_as_a_missing_checkout(kit,
     err = capsys.readouterr().err
     assert "Traceback" not in err
     assert "can't be read" in err and "pass --mattpocock <a checkout of mattpocock/skills>" in err
-    assert "git" not in err.replace(".claude-plugin", "") and "unknown commit" not in err
+    assert "git" not in err.replace(str(mp), "").replace(".claude-plugin", "") and "unknown commit" not in err
     assert not (proj / vendor.LOCK).exists()
 
 
