@@ -7,9 +7,10 @@ import json
 
 import pytest
 from changelog_notes import entry
+from conftest import run_vendor
 from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
 
-from workflow import cli, vendor
+from workflow import vendor
 
 SETTINGS = ".claude/settings.json"
 CLI_PATH = f'"$CLAUDE_PROJECT_DIR/{vendor.HOOK_TAG}"'
@@ -17,12 +18,8 @@ DIFFERS = "the guard's hook entry in .claude/settings.json differs from the kit'
 MATCHER = json.dumps(vendor.GUARD_MATCHER)
 
 
-def _vendor(*args, project) -> int:
-    return cli.main(["vendor", *args, "--project", str(project)])
-
-
 def _installed(proj, kit, mattpocock) -> dict:
-    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    assert run_vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     return json.loads((proj / SETTINGS).read_text())
 
 
@@ -38,7 +35,7 @@ def _guard_entry(settings: dict) -> dict:
 def _verify(proj, capsys) -> tuple[list[str], str]:
     """verify fails, with `guard_ok` false and its differences, and its one line."""
     capsys.readouterr()
-    assert _vendor("verify", project=proj) == 1
+    assert run_vendor("verify", project=proj) == 1
     out = capsys.readouterr()
     r = json.loads(out.out)
     assert r["guard_ok"] is False
@@ -81,9 +78,9 @@ def test_verify_names_each_kind_of_difference(mattpocock, kit, proj, capsys, cha
     if "null" not in phrase:
         assert "null" not in line
     # `vendor update` writes it back, and verify then names nothing.
-    assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    assert run_vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     capsys.readouterr()
-    assert _vendor("verify", project=proj) == 0
+    assert run_vendor("verify", project=proj) == 0
     r = json.loads(capsys.readouterr().out)
     assert r["guard_ok"] is True and r["guard_differs"] == []
 
@@ -219,7 +216,7 @@ def test_a_guard_that_matches_has_no_differences(mattpocock, kit, proj, capsys):
     _guard_entry(s)["hooks"].append({"type": "command", "command": "mine.sh"})
     _write(proj, s)
     capsys.readouterr()
-    assert _vendor("verify", project=proj) == 0
+    assert run_vendor("verify", project=proj) == 0
     r = json.loads(capsys.readouterr().out)
     assert r["guard_ok"] is True and r["guard_differs"] == []
 

@@ -2,6 +2,7 @@ Covers: tests/changelog_notes.py
 Covers: tests/listings.py
 Covers: tests/kit_text.py
 Covers: tests/profile_patches.py
+Covers: tests/conftest.py
 
 # tests
 
@@ -57,3 +58,5 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `_entry_what`: in `kit_text.py`, a glossary entry's explanation, before its "**Why it matters to you:**" line, as written, asserting the line is there, as `test_decided_for_you.py` and `test_the_batch.py` read it (#964).
 - `WHY`: in `kit_text.py`, the glossary's "**Why it matters to you:**" line, as written, which `_entry_what` and `test_glossary.py` read an entry by (#964).
 - `_flow_step`: in `kit_text.py`, step `n` of the flow's numbered section `section` (`docs/flow.md`'s `## <section>. ` heading, up to the next `## ` line), flattened: from after its number up to the next step's number at a line's start (`<n+1>. `), or up to the first unindented paragraph after a blank line, so a section's last step ends at its own last paragraph, its indented ones kept. It asserts the section and the step are there: `flow has no §<section>`, `flow §<section> has no step <n>`. `test_decided_for_you.py` reads the flow's §1 step 5 and §2 step 1 with it (#992).
+- `stub_git`: in `conftest.py`, a PATH whose first folder holds only an executable `git` running a shell body given as text, for a test that needs `git` to hang, fail or print something; `shebang` sets its first line (`#!/bin/sh` by default), and `rest_of_path=False` leaves the stub's folder alone on the PATH. The vendor tests, `test_cant_decide_planning.py` and `test_doctor_architecture.py` use it rather than writing their own (#1101).
+- `run_vendor`: in `conftest.py`, `workflow vendor <args> --project <project>` run in the test's process (`cli.main`), returning its exit code; the vendor tests run `vendor` through it (#1101).

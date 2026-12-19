@@ -16,7 +16,7 @@ import sys
 import pytest
 
 from changelog_notes import since_0110
-from conftest import KIT
+from conftest import KIT, stub_git
 from workflow import _old_python, cli, doctor, profile
 
 IDS = ("kit.architecture.uncovered", "kit.architecture.unmatched", "kit.architecture.no_covers")
@@ -264,13 +264,9 @@ UNLISTED = doctor.Words("Run this check again once `git ls-files` works in the p
                         "Rerun doctor once `git ls-files` works in the project.")
 
 
-def _fake_git(tmp_path, script):
-    """A folder holding only an executable `git` with this text, for PATH."""
-    bin_ = tmp_path / "fake-bin"
-    bin_.mkdir()
-    (bin_ / "git").write_text(script)
-    (bin_ / "git").chmod(0o755)
-    return {**_env(), "PATH": str(bin_)}
+def _git_alone(tmp_path, body, **stub):
+    """`_env()` with a PATH holding only the shared stub `git` running `body`."""
+    return {**_env(), "PATH": stub_git(tmp_path, body, rest_of_path=False, **stub)}
 
 
 def test_the_fix_never_sends_the_user_to_what_git_said():
@@ -280,7 +276,7 @@ def test_the_fix_never_sends_the_user_to_what_git_said():
 
 def test_a_git_that_cant_be_started_is_said_plainly(tmp_path):
     root = _repo(tmp_path, {"src/a.py": "x\n", "docs/architecture/a.md": "Covers: src/**\n"})
-    got = _lines(root, environ=_fake_git(tmp_path, "#!/nonexistent/interp\n"))
+    got = _lines(root, environ=_git_alone(tmp_path, "", shebang="#!/nonexistent/interp"))
     for id_ in ("kit.architecture.uncovered", "kit.architecture.unmatched"):
         ln = got[id_]
         assert ln.status == "cant_check" and ln.fix == UNLISTED
@@ -290,7 +286,7 @@ def test_a_git_that_cant_be_started_is_said_plainly(tmp_path):
 
 def test_a_git_that_fails_saying_nothing_is_said_plainly(tmp_path):
     root = _repo(tmp_path, {"src/a.py": "x\n", "docs/architecture/a.md": "Covers: src/**\n"})
-    got = _lines(root, environ=_fake_git(tmp_path, "#!/bin/sh\nexit 3\n"))
+    got = _lines(root, environ=_git_alone(tmp_path, "exit 3\n"))
     for id_ in ("kit.architecture.uncovered", "kit.architecture.unmatched"):
         ln = got[id_]
         assert ln.status == "cant_check" and ln.fix == UNLISTED
@@ -301,7 +297,7 @@ def test_a_git_that_fails_saying_nothing_is_said_plainly(tmp_path):
 
 def test_doctor_output_when_git_fails_saying_little(tmp_path):
     root = _repo(tmp_path, {"src/a.py": "x\n", "docs/architecture/a.md": "Covers: src/**\n"})
-    got = _lines(root, environ=_fake_git(tmp_path, "#!/bin/sh\necho 'exit 3' >&2\nexit 3\n"))
+    got = _lines(root, environ=_git_alone(tmp_path, "echo 'exit 3' >&2\nexit 3\n"))
     for id_ in ("kit.architecture.uncovered", "kit.architecture.unmatched"):
         ln = got[id_]
         assert ln.status == "cant_check" and ln.fix == UNLISTED
@@ -312,10 +308,9 @@ def test_doctor_output_when_git_fails_saying_little(tmp_path):
 def test_doctor_output_when_git_fails(tmp_path):
     root = _repo(tmp_path, {"src/a.py": "x\n", "docs/architecture/a.md": "Covers: src/**\n"})
     home = tmp_path / "home" / "someone"
-    script = ("#!/bin/sh\n"
-              f"printf 'fatal: in %s\\nnext line:\\n\\n\\tsee %s and %s\\n' '{home}/proj' '{home}/proj' '{root}' >&2\n"
+    script = (f"printf 'fatal: in %s\\nnext line:\\n\\n\\tsee %s and %s\\n' '{home}/proj' '{home}/proj' '{root}' >&2\n"
               "exit 128\n")
-    got = _lines(root, environ={**_fake_git(tmp_path, script), "HOME": str(home)})
+    got = _lines(root, environ={**_git_alone(tmp_path, script), "HOME": str(home)})
     for id_ in ("kit.architecture.uncovered", "kit.architecture.unmatched"):
         ln = got[id_]
         assert ln.status == "cant_check" and ln.fix == UNLISTED
@@ -334,8 +329,8 @@ def test_doctor_output_when_git_fails(tmp_path):
 def test_doctor_output_when_git_fails_more(tmp_path, said):
     root = _repo(tmp_path, {"src/a.py": "x\n", "docs/architecture/a.md": "Covers: src/**\n"})
     home = tmp_path / "home" / "someone"
-    script = f"#!/bin/sh\nprintf '%s\\n' {shlex.quote(said.format(home=home))} >&2\nexit 128\n"
-    got = _lines(root, environ={**_fake_git(tmp_path, script), "HOME": str(home)})
+    script = f"printf '%s\\n' {shlex.quote(said.format(home=home))} >&2\nexit 128\n"
+    got = _lines(root, environ={**_git_alone(tmp_path, script), "HOME": str(home)})
     for id_ in ("kit.architecture.uncovered", "kit.architecture.unmatched"):
         ln = got[id_]
         assert ln.status == "cant_check" and ln.fix == UNLISTED
@@ -348,8 +343,8 @@ def test_doctor_output_when_git_fails_more(tmp_path, said):
 def test_doctor_output_with_a_home_name_that_isnt_utf8(tmp_path):
     root = _repo(tmp_path, {"src/a.py": "x\n", "docs/architecture/a.md": "Covers: src/**\n"})
     home = os.fsdecode(os.fsencode(tmp_path / "home") + b"/caf\xe9")
-    script = "#!/bin/sh\nprintf \"fatal: detected dubious ownership in repository at '%s/proj'\\n\" \"$HOME\" >&2\nexit 128\n"
-    got = _lines(root, environ={**_fake_git(tmp_path, script), "HOME": home})
+    script = "printf \"fatal: detected dubious ownership in repository at '%s/proj'\\n\" \"$HOME\" >&2\nexit 128\n"
+    got = _lines(root, environ={**_git_alone(tmp_path, script), "HOME": home})
     for id_ in ("kit.architecture.uncovered", "kit.architecture.unmatched"):
         ln = got[id_]
         assert ln.status == "cant_check" and ln.fix == UNLISTED
@@ -398,7 +393,7 @@ def test_doctor_output_unit_with_another_separator(tmp_path, monkeypatch):
 
 def test_a_git_stopped_by_a_signal_is_said_plainly(tmp_path):
     root = _repo(tmp_path, {"src/a.py": "x\n", "docs/architecture/a.md": "Covers: src/**\n"})
-    got = _lines(root, environ=_fake_git(tmp_path, "#!/bin/sh\nkill -9 $$\n"))
+    got = _lines(root, environ=_git_alone(tmp_path, "kill -9 $$\n"))
     for id_ in ("kit.architecture.uncovered", "kit.architecture.unmatched"):
         ln = got[id_]
         assert ln.status == "cant_check" and ln.fix == UNLISTED

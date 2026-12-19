@@ -7,27 +7,14 @@ import shutil
 
 import pytest
 from changelog_notes import entry
-from conftest import git
+from conftest import git, run_vendor, stub_git
 from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
 
-from workflow import cli, vendor
-
-
-def _vendor(*args, project) -> int:
-    return cli.main(["vendor", *args, "--project", str(project)])
+from workflow import vendor
 
 
 def _pin_lines(err: str) -> list[str]:
     return [l for l in err.splitlines() if "mattpocock checkout" in l]
-
-
-def _stub_git(tmp_path, monkeypatch, script: str) -> None:
-    """A `git` first on the PATH that runs `script` (a shell body)."""
-    stub = tmp_path / "stub-bin"
-    stub.mkdir()
-    (stub / "git").write_text("#!/bin/sh\n" + script + "\n")
-    (stub / "git").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{stub}{os.pathsep}{os.environ.get('PATH', '')}")
 
 
 def _install_and_strict(kit, proj, mattpocock, capsys, why: str) -> None:
@@ -35,14 +22,14 @@ def _install_and_strict(kit, proj, mattpocock, capsys, why: str) -> None:
     `--strict-pin` refuses with the same reason, writing nothing."""
     strict = proj.parent / "strict-proj"
     (strict / ".claude").mkdir(parents=True)
-    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), "--strict-pin", project=strict) == 1
+    assert run_vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), "--strict-pin", project=strict) == 1
     err = capsys.readouterr().err
     assert "Traceback" not in err
     assert f"the mattpocock checkout is at an unknown commit ({why}), but the kit pins" in err
     assert "check out the pinned SHA, or drop --strict-pin" in err
     assert not (strict / vendor.LOCK).exists()
 
-    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    assert run_vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     err = capsys.readouterr().err
     assert "Traceback" not in err
     lines = _pin_lines(err)
@@ -78,7 +65,7 @@ def test_a_git_on_the_path_that_cannot_run(mattpocock, kit, proj, capsys, tmp_pa
 
 
 def test_a_git_that_does_not_answer_in_time(mattpocock, kit, proj, capsys, tmp_path, monkeypatch):
-    _stub_git(tmp_path, monkeypatch, "exec sleep 30")
+    monkeypatch.setenv("PATH", stub_git(tmp_path, "exec sleep 30"))
     monkeypatch.setattr(vendor, "GIT_TIMEOUT", 0.2)
     _install_and_strict(kit, proj, mattpocock, capsys, "`git` didn't answer in 0.2 seconds")
 
@@ -105,7 +92,7 @@ def test_a_folder_inside_another_checkout_is_not_a_git_checkout(mattpocock, kit,
 
 def test_a_checkout_inside_another_checkout_reads_its_own_commit(mattpocock, kit, proj, capsys, tmp_path):
     _outer_repo(tmp_path)
-    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), "--strict-pin", project=proj) == 0
+    assert run_vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), "--strict-pin", project=proj) == 0
     assert not _pin_lines(capsys.readouterr().err)
     assert json.loads((proj / vendor.LOCK).read_text())["mattpocock_sha"] == vendor.pinned_mattpocock_sha(kit)
 
@@ -115,7 +102,7 @@ def test_git_variables_naming_another_repository_are_not_read(mattpocock, kit, p
     """As inside a git hook: the variable names the outer checkout, never read."""
     _outer_repo(tmp_path)
     monkeypatch.setenv(var, str(tmp_path / ".git"))
-    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), "--strict-pin", project=proj) == 0
+    assert run_vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), "--strict-pin", project=proj) == 0
     assert not _pin_lines(capsys.readouterr().err)
     assert json.loads((proj / vendor.LOCK).read_text())["mattpocock_sha"] == vendor.pinned_mattpocock_sha(kit)
     shutil.rmtree(mattpocock / ".git")
@@ -124,20 +111,20 @@ def test_git_variables_naming_another_repository_are_not_read(mattpocock, kit, p
 
 
 def test_a_git_that_prints_nothing(mattpocock, kit, proj, capsys, tmp_path, monkeypatch):
-    _stub_git(tmp_path, monkeypatch, "exit 0")
+    monkeypatch.setenv("PATH", stub_git(tmp_path, "exit 0"))
     _install_and_strict(kit, proj, mattpocock, capsys, "`git rev-parse HEAD` printed nothing")
     assert json.loads((proj / vendor.LOCK).read_text())["kit_sha"] is None
 
 
 def test_a_git_that_prints_no_commit_id(mattpocock, kit, proj, capsys, tmp_path, monkeypatch):
-    _stub_git(tmp_path, monkeypatch, "echo 'HEAD'")
+    monkeypatch.setenv("PATH", stub_git(tmp_path, "echo 'HEAD'"))
     _install_and_strict(kit, proj, mattpocock, capsys, '`git rev-parse HEAD` printed no commit id: "HEAD"')
     assert json.loads((proj / vendor.LOCK).read_text())["kit_sha"] is None
 
 
 def test_what_git_prints_is_shown_escaped_and_cut(mattpocock, kit, proj, capsys, tmp_path, monkeypatch):
-    _stub_git(tmp_path, monkeypatch, "printf '\\033[31mred%0200d\\n' 0")
-    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    monkeypatch.setenv("PATH", stub_git(tmp_path, "printf '\\033[31mred%0200d\\n' 0"))
+    assert run_vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     err = capsys.readouterr().err
     (line,) = _pin_lines(err)
     assert "\x1b" not in line and "\\u001b[31mred" in line
@@ -164,7 +151,7 @@ def test_the_changelog_note_gives_a_failure_git_still_gives():
 
 
 def test_a_git_that_fails_silently(mattpocock, kit, proj, capsys, tmp_path, monkeypatch):
-    _stub_git(tmp_path, monkeypatch, "exit 3")
+    monkeypatch.setenv("PATH", stub_git(tmp_path, "exit 3"))
     _install_and_strict(kit, proj, mattpocock, capsys, "`git rev-parse HEAD` failed (exit 3)")
 
 
@@ -175,7 +162,7 @@ def test_a_mattpocock_that_is_not_a_folder_is_refused_as_a_missing_checkout(kit,
     if make == "file":
         mp.write_text("not a folder")
     args = ["install", "--kit", str(kit), "--mattpocock", str(mp)] + (["--strict-pin"] if strict else [])
-    assert _vendor(*args, project=proj) == 1
+    assert run_vendor(*args, project=proj) == 1
     err = capsys.readouterr().err
     assert "Traceback" not in err
     assert "can't be read" in err and "pass --mattpocock <a checkout of mattpocock/skills>" in err
@@ -190,13 +177,13 @@ def test_strict_pin_names_the_pin_warning_beside_another(mattpocock, kit, proj, 
         json.dumps({"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "./mine.sh"}]}]}})
     )
     shutil.rmtree(mattpocock / ".git")
-    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), "--strict-pin", project=proj) == 1
+    assert run_vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), "--strict-pin", project=proj) == 1
     err = capsys.readouterr().err
     assert "workflow: the mattpocock checkout is at an unknown commit (not a git checkout)" in err
 
 
 def test_a_checkout_at_the_pinned_commit_gets_no_warning(mattpocock, kit, proj, capsys):
-    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), "--strict-pin", project=proj) == 0
+    assert run_vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), "--strict-pin", project=proj) == 0
     assert not _pin_lines(capsys.readouterr().err)
     assert json.loads((proj / vendor.LOCK).read_text())["mattpocock_sha"] == vendor.pinned_mattpocock_sha(kit)
 
@@ -205,14 +192,14 @@ def test_an_update_keeps_skills_vendored_at_an_unknown_commit(mattpocock, kit, p
     """Skills the lock records as vendored with no commit read are never
     removed by an update without `--mattpocock`: it refuses, as with a commit."""
     path = os.environ.get("PATH", "")
-    _stub_git(tmp_path, monkeypatch, "echo 'hello world'")
-    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    monkeypatch.setenv("PATH", stub_git(tmp_path, "echo 'hello world'"))
+    assert run_vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     lock = json.loads((proj / vendor.LOCK).read_text())
     assert lock["mattpocock_sha"] is None and lock["mattpocock_skills"] == "vendored"
     monkeypatch.setenv("PATH", path)
     capsys.readouterr()
 
-    assert _vendor("update", "--kit", str(kit), project=proj) == 1
+    assert run_vendor("update", "--kit", str(kit), project=proj) == 1
     err = capsys.readouterr().err
     assert "the lock records Matt Pocock's skills (at an unknown commit)" in err, err
     assert "pass --mattpocock <a checkout of mattpocock/skills> so the update keeps them" in err
@@ -223,14 +210,14 @@ def test_an_update_keeps_skills_vendored_at_an_unknown_commit(mattpocock, kit, p
     lock["mattpocock_skills"] = "not_vendored"
     (proj / vendor.LOCK).write_text(json.dumps(lock))
     assert _verified_mattpocock(proj, capsys) == "not_vendored"
-    assert _vendor("update", "--kit", str(kit), project=proj) == 0
+    assert run_vendor("update", "--kit", str(kit), project=proj) == 0
     assert "the lock records Matt Pocock's skills" not in capsys.readouterr().err
 
 
 def _verified_mattpocock(project, capsys) -> str:
     """`vendor verify`'s `mattpocock` value for the project."""
     capsys.readouterr()
-    assert _vendor("verify", project=project) == 0
+    assert run_vendor("verify", project=project) == 0
     return json.loads(capsys.readouterr().out)["mattpocock"]
 
 
@@ -244,10 +231,10 @@ def test_an_update_keeps_skills_an_older_lock_lists_at_an_unknown_commit(
     empty = tmp_path / "empty-bin"
     empty.mkdir()
     monkeypatch.setenv("PATH", str(empty))
-    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    assert run_vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     older = tmp_path / "older-proj"
     (older / ".claude").mkdir(parents=True)
-    assert _vendor("install", "--kit", str(kit), project=older) == 0
+    assert run_vendor("install", "--kit", str(kit), project=older) == 0
     monkeypatch.setenv("PATH", path)
     lock = json.loads((proj / vendor.LOCK).read_text())
     assert lock["mattpocock_sha"] is None and vendor.MP_NOTICE.as_posix() in lock["files"]
@@ -255,7 +242,7 @@ def test_an_update_keeps_skills_an_older_lock_lists_at_an_unknown_commit(
     (proj / vendor.LOCK).write_text(json.dumps(lock))
 
     assert _verified_mattpocock(proj, capsys) == "vendored"
-    assert _vendor("update", "--kit", str(kit), project=proj) == 1
+    assert run_vendor("update", "--kit", str(kit), project=proj) == 1
     err = capsys.readouterr().err
     assert "the lock records Matt Pocock's skills (at an unknown commit)" in err, err
     assert (proj / ".claude/skills/tdd/SKILL.md").exists()
@@ -267,7 +254,7 @@ def test_an_update_keeps_skills_an_older_lock_lists_at_an_unknown_commit(
     del old_lock["mattpocock_skills"]
     (older / vendor.LOCK).write_text(json.dumps(old_lock))
     assert _verified_mattpocock(older, capsys) == "not_vendored"
-    assert _vendor("update", "--kit", str(kit), project=older) == 0
+    assert run_vendor("update", "--kit", str(kit), project=older) == 0
     assert "the lock records Matt Pocock's skills" not in capsys.readouterr().err
 
 
@@ -283,10 +270,10 @@ def test_a_mattpocock_skills_value_that_is_no_state_is_read_as_no_key(
     empty = tmp_path / "empty-bin"
     empty.mkdir()
     monkeypatch.setenv("PATH", str(empty))
-    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    assert run_vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     older = tmp_path / "older-proj"
     (older / ".claude").mkdir(parents=True)
-    assert _vendor("install", "--kit", str(kit), project=older) == 0
+    assert run_vendor("install", "--kit", str(kit), project=older) == 0
     monkeypatch.setenv("PATH", path)
     lock = json.loads((proj / vendor.LOCK).read_text())
     assert lock["mattpocock_sha"] is None and vendor.MP_NOTICE.as_posix() in lock["files"]
@@ -294,7 +281,7 @@ def test_a_mattpocock_skills_value_that_is_no_state_is_read_as_no_key(
     (proj / vendor.LOCK).write_text(json.dumps(lock))
 
     assert _verified_mattpocock(proj, capsys) == "vendored"
-    assert _vendor("update", "--kit", str(kit), project=proj) == 1
+    assert run_vendor("update", "--kit", str(kit), project=proj) == 1
     assert "the lock records Matt Pocock's skills (at an unknown commit)" in capsys.readouterr().err
     assert (proj / vendor.MP_NOTICE).exists() and (proj / ".claude/skills/tdd/SKILL.md").exists()
     assert json.loads((proj / vendor.LOCK).read_text()) == lock
@@ -304,14 +291,14 @@ def test_a_mattpocock_skills_value_that_is_no_state_is_read_as_no_key(
     old_lock["mattpocock_skills"] = odd
     (older / vendor.LOCK).write_text(json.dumps(old_lock))
     assert _verified_mattpocock(older, capsys) == "not_vendored"
-    assert _vendor("update", "--kit", str(kit), project=older) == 0
+    assert run_vendor("update", "--kit", str(kit), project=older) == 0
     assert "the lock records Matt Pocock's skills" not in capsys.readouterr().err
 
 
 def test_a_commit_in_the_lock_is_vendored_skills_for_verify_and_update(mattpocock, kit, proj, capsys):
     """`vendor verify` and `vendor update` read the lock's Matt Pocock state
     alike: a commit recorded means vendored, whatever `mattpocock_skills` says."""
-    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    assert run_vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
     lock = json.loads((proj / vendor.LOCK).read_text())
     sha = lock["mattpocock_sha"]
     assert sha
@@ -319,6 +306,6 @@ def test_a_commit_in_the_lock_is_vendored_skills_for_verify_and_update(mattpococ
     (proj / vendor.LOCK).write_text(json.dumps(lock))
 
     assert _verified_mattpocock(proj, capsys) == "vendored"
-    assert _vendor("update", "--kit", str(kit), project=proj) == 1
+    assert run_vendor("update", "--kit", str(kit), project=proj) == 1
     assert f"the lock records Matt Pocock's skills (at {sha})" in capsys.readouterr().err
     assert json.loads((proj / vendor.LOCK).read_text()) == lock
