@@ -5,6 +5,7 @@ import json
 import os
 
 import pytest
+from changelog_notes import entry
 from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
 
 from workflow import cli, vendor
@@ -132,6 +133,63 @@ def test_verify_prints_no_value_from_the_settings(mattpocock, kit, proj, capsys)
     _write_settings(proj, s)
     err = _fails_plainly(proj, capsys)
     assert "\x1b" not in err and "2Jblock" not in err
+
+
+# ---------- an edited guard entry, as #333's changelog note says ----------
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda h: h.update(command="true; " + h["command"], onFailure="continue"),
+        lambda h: h.update(command=h["command"] + " 2>>guard.log"),
+    ],
+)
+def test_update_writes_an_edited_guard_entry_back(mattpocock, kit, proj, capsys, edit):
+    """An edited guard entry whose command still runs the kit's CLI: verify
+    fails, and update writes the kit's entry over it, never beside it."""
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    s = _settings(proj)
+    guard = _guard(s)
+    edit(guard)
+    edited = guard["command"]
+    _write_settings(proj, s)
+    _fails_plainly(proj, capsys)
+    assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    after = _settings(proj)
+    assert after["hooks"]["PreToolUse"] == vendor.KIT_HOOKS["PreToolUse"]
+    assert edited not in json.dumps(after)
+    capsys.readouterr()
+    assert _vendor("verify", project=proj) == 0
+
+
+def test_update_keeps_a_guard_command_edited_not_to_run_the_kits_cli(mattpocock, kit, proj, capsys):
+    """A guard command edited so it no longer runs the kit's CLI is the
+    project's own hook: verify fails with no guard, and update keeps it beside
+    the kit's guard."""
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    s = _settings(proj)
+    (entry,) = s["hooks"]["PreToolUse"]
+    entry["hooks"][0]["command"] = "./scripts/my-guard.sh"
+    _write_settings(proj, s)
+    capsys.readouterr()
+    assert _vendor("verify", project=proj) == 1
+    assert "the kit's hooks aren't all in .claude/settings.json" in capsys.readouterr().err
+    assert _vendor("update", "--kit", str(kit), "--mattpocock", str(mattpocock), project=proj) == 0
+    after = _settings(proj)
+    assert entry in after["hooks"]["PreToolUse"]
+    assert _kit_entries(after)["PreToolUse"] == vendor.KIT_HOOKS["PreToolUse"]
+    capsys.readouterr()
+    assert _vendor("verify", project=proj) == 0
+
+
+def test_the_changelog_note_says_what_update_does_to_an_edited_guard_entry():
+    note = entry("#333")
+    (updating,) = [l for l in note.splitlines() if l.startswith("- **For projects updating:**")]
+    assert "`vendor update` writes the kit's guard entry back over an edited one" in updating
+    assert "a command that still names the kit's CLI" in updating
+    assert "fails on such an edit until then" in updating
+    assert "no longer names the kit's CLI is a hook of the project's own: update keeps it" in updating
 
 
 # ---------- `vendor install` without `git` ----------
