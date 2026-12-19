@@ -736,35 +736,28 @@ def test_old_pythons_short_report_names_the_previews_line_only_with_a_wrangler_c
         assert "previews.setup" not in {ln["id"] for ln in _old_report(root)["lines"]}, root
 
 
-def test_old_pythons_short_report_finds_a_wrangler_config_below_the_root_as_the_full_doctor_does(tmp_path):
-    # #1114: the short report looks where the full doctor looks, through the one walk (#1117). A config only below
-    # the root gives the full doctor its Previews line when the profile isn't there or doesn't read, never beside a
-    # profile that reads with no section: so the short report gives it in the same cases.
-    apps = _with(tmp_path, "apps", None, {"apps/web/wrangler.toml": NO_BLOCK}, page=False)
-    deep_json = _with(tmp_path, "deep-json", None, {"apps/web/api/wrangler.jsonc": JSONC}, page=False)
-    dangling = _with(tmp_path, "dangling-below", None, {"apps/web/README.md": "notes"}, page=False)
-    (dangling / "apps/web/wrangler.toml").symlink_to(dangling / "apps/web/nowhere.toml")  # a broken link counts, as doctor's
-    unreadable = _with(tmp_path, "unreadable", None, {"apps/web/wrangler.toml": NO_BLOCK}, page=False)
-    (unreadable / ".claude/workflow/profile.toml").mkdir()  # there, but not a file that reads
-    given = (apps, deep_json, dangling, unreadable)
-    for root in given:
-        line = {ln["id"]: ln for ln in _old_report(root)["lines"]}["previews.setup"]
-        assert line["group"] == "Previews" and line["status"] == "cant_check", (root, line)
-    # A profile that reads, with no section, and a config only below the root: no Previews line, as the full doctor.
-    profiled = _with(tmp_path, "profiled", HEALTHY, {"apps/web/wrangler.toml": NO_BLOCK}, page=False)
-    # A config only in `node_modules` or a hidden folder, or behind a link to a folder, gives no Previews line.
-    modules = _with(tmp_path, "modules", None, {"node_modules/pkg/wrangler.toml": NO_BLOCK}, page=False)
-    hidden = _with(tmp_path, "hidden", None, {".cache/web/wrangler.toml": NO_BLOCK}, page=False)
-    outside = _with(tmp_path, "outside", HEALTHY, {"web/wrangler.toml": NO_BLOCK}, page=False)
-    linked = _with(tmp_path, "linked", None, {"apps/README.md": "notes"}, page=False)
-    (linked / "apps/web").symlink_to(outside / "web", target_is_directory=True)
-    left_out = (profiled, modules, hidden, linked)
-    for root in left_out:
-        assert "previews.setup" not in {ln["id"] for ln in _old_report(root)["lines"]}, root
-    # The full doctor on the same checkouts: the line in the same ones.
-    roots = given + left_out
-    for root, full in zip(roots, _reports(tmp_path, [(root, (), NEW) for root in roots])):
-        assert ("previews.setup" in _previews(full)) == (root in given), (root, _previews(full))
+def test_old_pythons_short_report_counts_only_a_wrangler_config_at_the_root_through_the_one_walk(tmp_path, monkeypatch):
+    # #1117: the short report's presence check reads through `wrangler_configs` and counts only a config at the root
+    # (a broken link there too, as the walk counts one), never one only below it, whatever the profile without a section.
+    from workflow import _old_python
+    profiles = {"none": None, "healthy": HEALTHY, "sensitive": HEALTHY + SENSITIVE, "unparsed": "[project\n", "folder": None}
+    for name, text in profiles.items():
+        at_root = _with(tmp_path, name + "-root", text, {"wrangler.toml": NO_BLOCK}, page=False)
+        dangling = _with(tmp_path, name + "-dangling", text, page=False)
+        (dangling / "wrangler.toml").symlink_to(dangling / "nowhere.toml")
+        below = _with(tmp_path, name + "-below", text, {"apps/web/wrangler.toml": NO_BLOCK}, page=False)
+        if name == "folder":  # there, but not a file that reads
+            for root in (at_root, dangling, below):
+                (root / ".claude/workflow/profile.toml").mkdir(parents=True)
+        for root in (at_root, dangling):
+            line = {ln["id"]: ln for ln in _old_report(root)["lines"]}["previews.setup"]
+            assert line["group"] == "Previews" and line["status"] == "cant_check", (root, line)
+        assert "previews.setup" not in {ln["id"] for ln in _old_report(below)["lines"]}, below
+    # The walk is what it reads: a config the walk gives at the root gives the line, one it gives below doesn't.
+    plain = _with(tmp_path, "plain", HEALTHY, page=False)
+    for configs, shown in ((["wrangler.toml"], True), (["apps/web/wrangler.toml"], False)):
+        monkeypatch.setattr(_old_python, "wrangler_configs", lambda root, c=configs: (c, []))
+        assert ("previews.setup" in {ln["id"] for ln in _old_report(plain)["lines"]}) == shown, configs
 
 
 def test_one_walk_in_old_python_gives_doctor_its_wrangler_configs_and_the_folders_it_couldnt_list(tmp_path):
@@ -792,10 +785,12 @@ def test_one_walk_in_old_python_gives_doctor_its_wrangler_configs_and_the_folder
     assert "the one walk" in line and "`_wrangler_configs`" in line and "#1117" in line, line
 
 
-def test_old_pythons_comment_says_the_previews_line_comes_with_a_config_at_the_root_or_below_it():
+def test_old_pythons_comment_says_the_previews_line_comes_with_a_config_at_the_root_found_through_the_walk():
     text = (KIT / "scripts/workflow/_old_python.py").read_text(encoding="utf-8")
-    assert "a Wrangler config at its root or a `[previews]` section" not in text
-    assert "a Wrangler config at its root or in a folder below it" in text
+    comment = text[:text.index("_DOCTOR_LINES = (")].rsplit("\n\n", 1)[-1]
+    words = " ".join(ln.lstrip("# ") for ln in comment.splitlines())
+    assert "a Wrangler config at its root, found through `wrangler_configs`" in words, words
+    assert "below it" not in words, words
 
 
 # ---------- docs ----------

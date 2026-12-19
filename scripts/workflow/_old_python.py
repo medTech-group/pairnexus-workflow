@@ -213,11 +213,9 @@ class _Words(collections.namedtuple("_Words", "new developer")):
 # Every line but `computer.python3`, in the full doctor's check order: its
 # group, its id, the install mode it is given in (None: both; in the other
 # mode the full doctor gives it only when something is wrong; "wrangler": only
-# in a project with a Wrangler config at its root or in a folder below it
-# (below it only with no profile, or one that can't be read, as the full
-# doctor), as `wrangler_configs` finds them for the full doctor too, or a
-# `[previews]` section in its profile, read as text, so roughly as the full
-# doctor gives it;
+# in a project with a Wrangler config at its root, found through
+# `wrangler_configs` as the full doctor finds them, or a `[previews]` section
+# in its profile, read as text, so roughly as the full doctor gives it;
 # "architecture": only with a `docs/architecture/` folder, #615; "overview":
 # only in plugin mode with a profile whose `project.rules`, read as text,
 # doesn't list the architecture overview, #639), and what it checks.
@@ -636,9 +634,7 @@ def _doctor_report(root, env, version):
     wording = level or "new"
     plugin = bool(root) and not os.path.exists(os.path.join(root, ".claude", "workflow", "lock.json"))
     mode = "plugin" if plugin else "vendored"
-    configs = wrangler_configs(root)[0] if root else []
-    wrangler = bool(root) and (any("/" not in c for c in configs) or (bool(configs) and not _profile_text(root))
-                               or _has_previews(root))
+    wrangler = bool(root) and (any("/" not in c for c in wrangler_configs(root)[0]) or _has_previews(root))
     architecture = bool(root) and os.path.isdir(os.path.join(root, _ARCH_DIR))
     overview = bool(root) and plugin and _overview_unlisted(root)
     until = "until `python3` is {} or newer".format(NEEDS)
