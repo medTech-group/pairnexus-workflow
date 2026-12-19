@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from changelog_notes import since_0110
-from test_doctor import _project, _report
+from test_doctor import _line, _project, _report
 from test_doctor_github import _files
 from test_doctor_require_checks import MARKER, PROTECTED, SHA, _combined, _pr, _requiring, _run, _status
 from workflow import doctor
@@ -377,7 +377,7 @@ def test_doctor_makes_the_unread_checks_line_cant_check_only_where_the_pre_fligh
     (tmp_path / "checks.json").write_text(json.dumps({"message": "Not Found"}))
     root = _project(tmp_path / "p", profile=PROTECTED)
     args = _files(tmp_path / "p", [_requiring("tests")]) + ["--checks", str(tmp_path / "checks.json")]
-    line = {ln["id"]: ln for ln in _report(tmp_path / "p", root, *args)["lines"]}["github.required_checks"]
+    line = _line(tmp_path / "p", root, "github.required_checks", *args)
     assert line["status"] == "cant_check" and "the --checks file (" in line["message"], line
 
 
