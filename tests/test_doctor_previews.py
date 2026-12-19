@@ -345,6 +345,17 @@ def test_a_config_that_cant_be_read_for_preview_urls_cant_be_checked(tmp_path):
     assert line["status"] == "gap" and "`wrangler.toml`" in line["message"] and "apps/api/wrangler.toml" in line["message"], line
 
 
+def test_the_cant_check_fix_says_it_or_them_by_count_and_names_the_page(tmp_path):
+    one = _with(tmp_path, "one", SENSITIVE_OFF, {"apps/a/wrangler.toml": "x=\n"})
+    two = _with(tmp_path, "two", SENSITIVE_OFF, {"apps/a/wrangler.toml": "x=\n", "apps/b/wrangler.json": "{"})
+    o_new, o_dev, t_new, t_dev = _reports(tmp_path, [(one, (), NEW), (one, (), DEV), (two, (), NEW), (two, (), DEV)])
+    for r in (o_new, o_dev, t_new, t_dev):
+        assert _urls(r)["status"] == "cant_check", _urls(r)
+        assert "docs/previews.md" in _urls(r)["fix"] and "step 7" in _urls(r)["fix"], _urls(r)
+    assert "`apps/a/wrangler.toml` so Cloudflare can read it," in _urls(o_new)["fix"], _urls(o_new)
+    assert "`apps/a/wrangler.toml`, `apps/b/wrangler.json` so Cloudflare can read them," in _urls(t_new)["fix"], _urls(t_new)
+
+
 def test_preview_urls_is_left_alone_without_sensitive_patterns_or_with_previews_on(tmp_path):
     plain = _with(tmp_path, "plain", HEALTHY + "[previews]\non = false\n", {"wrangler.toml": URLS_ON})
     on = _with(tmp_path, "on", HEALTHY + SENSITIVE + "[previews]\non = true\naccess = true\n", {"wrangler.toml": WITH_BLOCK})

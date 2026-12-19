@@ -3987,8 +3987,8 @@ def _preview_urls_line(i: Inputs, page: str, configs: list[str]) -> Line:
             f"`preview_urls` can't be read in {unread_new}.",
             f"preview_urls unchecked ([sensitive], previews off): {unread_dev}.",
         ), Words(
-            f"Ask Claude to correct {', '.join(f'`{n}`' for n, _ in unread)} so Cloudflare can read it, then run this again: "
-            "with sensitive data and try-it links off, each Wrangler config needs `preview_urls = false`.",
+            f"Ask Claude to correct {', '.join(f'`{n}`' for n, _ in unread)} so Cloudflare can read {'them' if len(unread) > 1 else 'it'}, "
+            f"then run this again: with sensitive data and try-it links off, each Wrangler config needs `preview_urls = false` ({page}, step 7).",
             f"Make {', '.join(f'`{n}`' for n, _ in unread)} readable; each config needs `preview_urls = false` ({page}, step 7).",
         ))
     return Line(g, id_, "fine", Words(
