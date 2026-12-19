@@ -10375,8 +10375,9 @@ def _ref_stdin(seg: Seg, read, others: bool) -> str | None:
     `_echoed` give it but read as the rule reads a body: a `<` file through
     `read`, and None for a heredoc or here-string the shell may change (a
     `$`, a backtick or a backslash in one it expands, its own or a piped
-    `cat`'s), a pipe beside `others` (another part that may write a file) or
-    a `cat`'s files holding more than `_REF_BODY_CAP`."""
+    `cat`'s), a pipe beside `others` (another part that may write a file),
+    an `echo` or `printf` with a backslash, or a `cat`'s files holding more
+    than `_REF_BODY_CAP`."""
     if seg.stdins > 1 or seg.stdin_unseen:
         return None
     if seg.heredoc is not None:
@@ -10386,7 +10387,12 @@ def _ref_stdin(seg: Seg, read, others: bool) -> str | None:
     if others or (seg.piped is not None and re.search(r"[$`\\]", seg.piped.expanded)):
         return None
     text, _, over = _piped_sized(seg, _REF_BODY_CAP)
-    return None if over else (text or _echoed(seg))
+    if over:
+        return None
+    p = seg.piped
+    if not text and p is not None and p.words and Path(p.words[0]).name in ("echo", "printf") and any("\\" in w for w in p.words[1:]):
+        return None
+    return text or _echoed(seg)
 
 
 # gh's other spelling of `{owner}`, `{repo}` and `{branch}`, which it fills in the same (`placeholderRE`).
