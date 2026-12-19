@@ -269,10 +269,41 @@ def _printable(text: str) -> str:
     return issues_mod.escape_unprintable(text)
 
 
+def _one_line(value: str) -> str:
+    """A value someone gave, safe on one line in a code span, whole."""
+    return _printable(" ".join(value.replace("`", "'").split()))
+
+
 def _shown(value: str, most: int = 40) -> str:
     """A value someone gave, safe on one line in a code span."""
-    v = _printable(" ".join(value.replace("`", "'").split()))
+    v = _one_line(value)
     return v if len(v) <= most else v[:most] + "…"
+
+
+def _middle(text: str, most: int) -> str:
+    """`text` in `most` characters: its start and its end, a third and two
+    thirds of what shows, with `…` between them; `…` alone with no room."""
+    keep = max(most - 1, 0)
+    head = keep // 3
+    return text[:head] + "…" + text[len(text) - (keep - head):]
+
+
+def _shown_middle(value: str, most: int = 120) -> str:
+    """A path as `_shown` gives it, cut in its middle rather than at its end
+    when it is longer than `most`, so its file name still shows (#1059): a
+    file name that fits beside `…/` within `most` is kept whole and the
+    folders before it cut (`_middle`, down to `…` alone); a longer one is cut
+    alone, in its middle, after `…/` (`/` alone with no folder before it).
+    Never longer than `most`. A value whose start matters, such as an error's
+    text, keeps `_shown`."""
+    v = _one_line(value)
+    if len(v) <= most:
+        return v
+    folders, sep, name = v.rpartition(os.sep)
+    if folders and len(name) + len(sep) + 1 <= most:
+        return _middle(folders, most - len(sep + name)) + sep + name
+    lead = ("…" if folders else "") + sep
+    return lead + _middle(name, most - len(lead))
 
 
 def _at(root: Path, rel: str | Path) -> Path:
@@ -1411,7 +1442,7 @@ def _given_fix(flag: str) -> Words:
 
 def _given_shown(i: Inputs, given: Path | str) -> str:
     """A file given on the command line, as its messages name it."""
-    return "standard input" if given == "-" else _shown(_home(i, Path(given)), 120)
+    return "standard input" if given == "-" else _shown_middle(_home(i, Path(given)), 120)
 
 
 def _given(i: Inputs, given: Path | str, flag: str, fix: Words | None = None, what: str = "GitHub's answer") -> _Answer:
