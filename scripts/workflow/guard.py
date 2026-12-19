@@ -9732,7 +9732,11 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
         # git also runs `git push <remote> <refspecs>` in each submodule with new commits (#420), which the guard
         # doesn't read: with recursion on in a repository with submodules, a push it can't tell about.
         if kind == "push" and _may_recurse(p, cfg, cs, segs, seg, changers):
-            subs, err = _submodules(d, pglob, srcs, pseudo, named if is_remote else None, bool(_push_env(segs, seg, _REPLACE_ENV)))
+            if reads_only is None:
+                reads_only = _busy_parts(segs, command)
+            sets = {id(s) for s, what, _l, _a in changers.parts if what == "recurse"}
+            busy = any(s is not seg and id(s) not in sets for s in reads_only[0])  # the guard (#420)
+            subs, err = _submodules(d, pglob, srcs, pseudo, named if is_remote else None, busy or bool(_push_env(segs, seg, _REPLACE_ENV)))
             if subs or err:
                 has = subs or f"it couldn't read whether the repository has any: {err}"
                 unsure = held(f"{cant}: {_RECURSES}, and {has}; push with `--no-recurse-submodules`")
