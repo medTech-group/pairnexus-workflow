@@ -1002,6 +1002,22 @@ def test_old_pythons_text_read_of_the_profile_reads_valid_toml_as_toml_and_never
     assert _old_python._loads(None) is False and _old_python._loads("") is False
 
 
+def test_old_pythons_text_reads_end_a_toml_string_and_a_comment_through_one_helper_each():
+    # #1144: the value read and the array read find where a TOML string ends, and skip a comment, through one helper
+    # each, so they never disagree: a multi-line string's escaped quote, and its last quotes before the three, as TOML.
+    from workflow import _old_python
+    for array in ('["""a\\"""", """c"""", \'\'\'d\'\'\'\'\', "e\\"" # f\n, \'g\']', '[\n  """\nh""", # i "\n  "j"]'):
+        assert _old_python._array_strings(array, 1) == tomllib.loads("x = " + array)["x"], array
+        assert _old_python._value_end(array, 0) == len(array), array
+    for f in (_old_python._value_end, _old_python._array_strings):
+        source = inspect.getsource(f)
+        assert "_string_end(" in source and "_comment_end(" in source and "startswith(quote" not in source, f.__name__
+    page = (KIT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8")
+    for helper in ("_string_end", "_comment_end"):
+        line = next(ln for ln in page.splitlines() if ln.startswith("- `%s`: in `_old_python.py`" % helper))
+        assert "`_value_end`" in line and "`_array_strings`" in line, line
+
+
 def test_old_pythons_previews_line_for_a_config_below_the_root_on_a_real_python_3_9(tmp_path):
     # #1144: the presence check runs on an old Python itself, in Python 3.7's syntax.
     import subprocess

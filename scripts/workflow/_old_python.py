@@ -655,28 +655,21 @@ def _reads_as_toml(text):
 
 def _value_end(text, at):
     """Where the line holding the TOML value that starts at `at` ends (after
-    its line break), its strings, arrays and inline tables followed across
-    lines; -1 when one of them doesn't end, or closes one never opened."""
+    its line break), its strings (`_string_end`), arrays and inline tables
+    followed across lines, a comment skipped (`_comment_end`); -1 when one of
+    them doesn't end, or closes one never opened."""
     depth, n = 0, len(text)
     while at < n:
         c = text[at]
         if c == "\n" and not depth:
             return at + 1
         if c in "\"'":
-            quote = c * 3 if text.startswith(c * 3, at) else c
-            j = at + len(quote)
-            while not text.startswith(quote, j):
-                if j >= n or (len(quote) == 1 and text[j] == "\n"):
-                    return -1
-                j += 2 if c == '"' and text[j] == "\\" else 1
-            at = j + len(quote)
-            extra = 0
-            while len(quote) == 3 and extra < 2 and text.startswith(c, at):  # a string's last quotes, before the three
-                at, extra = at + 1, extra + 1
+            at = _string_end(text, at)
+            if at < 0:
+                return -1
             continue
         if c == "#":
-            end = text.find("\n", at)
-            at = n if end < 0 else end
+            at = _comment_end(text, at)
             continue
         if c in "[{":
             depth += 1
@@ -688,11 +681,40 @@ def _value_end(text, at):
     return n if not depth else -1
 
 
+def _string_end(text, at):
+    """Where the TOML string whose quote is at `at` ends, after its closing
+    quotes, as TOML reads it: `\\` escaping the next character in a basic
+    string, and a multi-line string's last quotes (up to two) before the
+    three; -1 when it doesn't end, or a one-line string meets its line's end.
+    The one read of a string's end (#1144): `_value_end` and `_array_strings`
+    read through it."""
+    c, n = text[at], len(text)
+    quote = c * 3 if text.startswith(c * 3, at) else c
+    j = at + len(quote)
+    while not text.startswith(quote, j):
+        if j >= n or (len(quote) == 1 and text[j] == "\n"):
+            return -1
+        j += 2 if c == '"' and text[j] == "\\" else 1
+    j += len(quote)
+    extra = 0
+    while len(quote) == 3 and extra < 2 and text.startswith(c, j):  # a string's last quotes, before the three
+        j, extra = j + 1, extra + 1
+    return j
+
+
+def _comment_end(text, at):
+    """Where the comment whose `#` is at `at` ends: at its line break, or the
+    text's end. `_value_end` and `_array_strings` skip one through it."""
+    end = text.find("\n", at)
+    return len(text) if end < 0 else end
+
+
 def _array_strings(text, at):
     """The strings in the TOML array whose `[` ends at `at`, read as TOML
-    reads them: `#` comments outside strings skipped, and the array ending at
-    the first `]` outside a string. None when it doesn't end, or a string in
-    it doesn't, since the full doctor can't read such a profile either."""
+    reads them: `#` comments outside strings skipped (`_comment_end`), each
+    string ending where `_string_end` says, and the array ending at the first
+    `]` outside a string. None when it doesn't end, or a string in it doesn't,
+    since the full doctor can't read such a profile either."""
     out = []
     i, n = at, len(text)
     while i < n:
@@ -700,31 +722,16 @@ def _array_strings(text, at):
         if c == "]":
             return out
         if c == "#":
-            end = text.find("\n", i)
-            i = n if end < 0 else end + 1
-        elif text.startswith('"""', i) or text.startswith("'''", i):
-            quote = text[i:i + 3]
-            end = text.find(quote, i + 3)
+            i = _comment_end(text, i)
+        elif c in "\"'":
+            end = _string_end(text, i)
             if end < 0:
                 return None
-            raw = text[i + 3:end]
-            raw = raw[1:] if raw.startswith("\n") else raw
-            out.append(_basic(raw) if quote == '"""' else raw)
-            i = end + 3
-        elif c == '"':
-            j = i + 1
-            while j < n and text[j] not in '"\n':
-                j += 2 if text[j] == "\\" else 1
-            if j >= n or text[j] != '"':
-                return None
-            out.append(_basic(text[i + 1:j]))
-            i = j + 1
-        elif c == "'":
-            end = text.find("'", i + 1)
-            if end < 0 or "\n" in text[i + 1:end]:
-                return None
-            out.append(text[i + 1:end])
-            i = end + 1
+            three = text.startswith(c * 3, i)
+            raw = text[i + 3:end - 3] if three else text[i + 1:end - 1]
+            raw = raw[1:] if three and raw.startswith("\n") else raw
+            out.append(_basic(raw) if c == '"' else raw)
+            i = end
         else:
             i += 1
     return None
