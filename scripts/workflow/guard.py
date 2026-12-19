@@ -426,8 +426,14 @@ def global_git_config() -> list[tuple[str, bool]]:
 
 def global_config_hit(abspath: str, tree: bool = False) -> str | None:
     """`abspath` is (or, written as a tree, holds) the global git config."""
+    return _place_hit(abspath, global_git_config(), tree)
+
+
+def _place_hit(abspath: str, places: list[tuple[str, bool]], tree: bool = False) -> str | None:
+    """The first of `places` (real path, is a folder) that `abspath` is or
+    is inside, or, written as a tree, holds; else None."""
     a = abspath.rstrip("/") or "/"
-    for p, is_dir in global_git_config():
+    for p, is_dir in places:
         if a == p or (is_dir and a.startswith(p + "/")) or (tree and p.startswith(a.rstrip("/") + "/")):
             return p
     return None
@@ -8162,34 +8168,139 @@ def _push_recurses(p: _Push, cfg: dict[str, list[str]]) -> bool:
 # The settings that turn a push's submodule recursion on (#420), as `-c`, `--config-env` or a config variable sets them.
 _RECURSE_KEYS = re.compile(r"(?i)\s*(push\.recursesubmodules|submodule\.recurse)(=|$)", re.S)
 _RECURSE_SECTIONS = re.compile(r"(?i)submodule(\.|$)")
+_CORE_CONFIG_KEYS = re.compile(r"(?i)\s*(core|extensions)(\.|$)", re.S)  # the guard (#420)
 _RECURSES = (
     "with submodule recursion on (`--recurse-submodules`, `push.recurseSubmodules` or `submodule.recurse`), git also "
     "pushes the submodules' new commits, which the guard doesn't read"
 )
 
 
-def _may_recurse(p: _Push, cfg: dict[str, list[str]], cs: list[str], segs: list[Seg], seg: Seg, changers: "_Changers") -> bool:
-    """Whether a `git push` may push submodules too (#420): its
+def _may_recurse(p: _Push, cfg: dict[str, list[str]], cs: list[str], segs: list[Seg], seg: Seg, root: Path, d: str, glob: list[str]) -> tuple[bool, str, str]:
+    """(whether a `git push` may push submodules too (#420); what else in
+    the command makes it so, worded for its reason, else ""; how far the
+    guard can read the commits git reads to find them: "" (as they are),
+    "all" (every commit the push's refs reach), "none"). Its
     `--recurse-submodules` decides; without it, the repository's settings
-    (`_push_recurses`), or anything in the command that may set them as git
-    reads them: a `-c` or `--config-env` of either key, a config variable
-    that sets one or that the guard can't read, a variable that changes which
-    config files git reads (`HOME`, `GIT_CONFIG_GLOBAL`), or another part
-    that changes config."""
-    if p.recurse is not None or _push_recurses(p, cfg):
-        return _push_recurses(p, cfg)
-    if any(_RECURSE_KEYS.match(k) for k in cs):
-        return True
-    return bool(_push_env(segs, seg, _PUSH_ENV) or _push_env_config(segs, seg, _RECURSE_KEYS) or changers.first(seg, "config") or changers.first(seg, "recurse"))
+    (`_push_recurses`), a `-c` or `--config-env` of either key, a config
+    variable that sets one or that the guard can't read, or another part's
+    `git config` of either key. Whatever recursion was, a variable that
+    changes which config files git reads (`HOME`, `GIT_CONFIG_GLOBAL`), and
+    what `_reads_changed` finds, decide too (the guard)."""
+    if p.recurse is not None and not _push_recurses(p, cfg):
+        return False, "", ""  # its own option turns it off
+    env = _push_env(segs, seg, _PUSH_ENV)
+    changed, sets, tracked, moved = _reads_changed(segs, seg, root, d, glob, cfg)
+    if env:
+        return True, f"the command sets `{env}`, which may change what git reads", "none"
+    if changed:
+        return True, f"another part of the command, `{changed}`, may change what git reads", "none"
+    own = _push_recurses(p, cfg) or (p.recurse is None and (any(_RECURSE_KEYS.match(k) for k in cs) or bool(_push_env_config(segs, seg, _RECURSE_KEYS))))
+    if not (own or (p.recurse is None and sets)):
+        return False, "", ""
+    if moved:
+        return True, f"another part of the command, `{moved}`, may move the refs git reads to find them", "none"
+    cause = f"another part of the command, `{sets}`, may turn submodule recursion on" if sets and not own else ""
+    return True, cause, "all" if tracked else ""
 
 
-def _sets_config_only(s: Seg) -> bool:
-    """A plain `git config` part that sets nothing a push reads but
-    recursion, or reads (the guard, #420)."""
-    if s.fed or s.assigns or s.wrappers or any(r != "/dev/null" for r in s.redirects) or s.words[:2] != ["git", "config"] or _expands(s):
-        return False
-    opts, _ = _config_args(s.words[2:])
-    return opts is not None and not {"-f", "--file", "--blob"} & opts and _config_changes(s.words[2:]) in (None, "recurse")
+# A fetch's options that move no ref but remote-tracking refs (the guard, #420).
+_FETCH_PLAIN = {"-q", "--quiet", "-v", "--verbose", "-p", "--prune", "--all", "--multiple", "--no-tags", "-n", "--progress", "--no-progress", "--atomic", "--dry-run"}
+_INCLUDE_PATH = re.compile(r"(?i)include(if\..*)?\.path")
+
+
+def _part_label(s: Seg) -> str:
+    """A part of the command, by its command, for a reason: `git <sub> <word>` or its program's name."""
+    args = _part_git(s)
+    label = "git " + " ".join(_brief(a) for a in args[:2]) if args else posixpath.basename(s.words[0])
+    return f"xargs {label}" if s.fed else label
+
+
+def _reads_changed(segs: list[Seg], seg: Seg, root: Path, d: str, glob: list[str], cfg: dict[str, list[str]]) -> tuple[str, str, str, str]:
+    """What else in the command may change what git reads to push the
+    submodules of the repository at `d` (the guard, #420), each the first
+    such part, by `_part_label`, else "": (one that may change it), (a `git
+    config` of a recursion key), (a git command that moves only
+    remote-tracking refs: a fetch, `git remote update`, `prune` or
+    `set-head`, another push), (one that may move others). A program it
+    can't read into (`npm test`), a read and a write elsewhere count as
+    none."""
+    changed = sets = tracked = moved = ""
+    places: list[tuple[str, bool]] | None = None
+    tracking: bool | None = None
+    for s in segs:
+        if s is seg or not s.words:
+            continue
+        label = _part_label(s)
+        args = _part_git(s)
+        if s.fed:
+            changed = changed or label
+            continue
+        what = _config_changes(args[1:]) if args and args[0] == "config" else None
+        if what == "recurse":
+            sets = sets or label
+        elif what is not None:
+            changed = changed or label
+            continue
+        words = [a for a in args[1:] if not a.startswith("-")] if args else []
+        if args and (args[0] == "fetch" or args[0] in _PUSH_CMDS or (args[0] == "remote" and words[:1] in (["update"], ["prune"], ["set-head"]))):
+            if tracking is None:
+                common = _git_common(d, glob)
+                tracking = common is not None and not any(_holds_entries(os.path.join(common, sub)) for sub in ("remotes", "branches"))
+                tracking = tracking and all(
+                    not dst or dst.startswith("refs/remotes/")
+                    for k, values in cfg.items() if k.startswith("remote.") and k.endswith(".fetch")
+                    for v in values if ":" in v and not v.strip().startswith("^")
+                    for dst in [v.rpartition(":")[2].strip()]
+                )  # fmt: skip
+            plain = args[0] != "fetch" or all(a in _FETCH_PLAIN for a in args[1:] if a.startswith("-"))
+            if tracking and plain:
+                tracked = tracked or label
+            else:
+                moved = moved or label
+        try:
+            t = _write_targets(s, root)
+        except Exception:  # a write it can't read
+            changed = changed or label
+            continue
+        named = [(x, False) for x in t.files if x != "/dev/null"] + [(x, True) for x in t.trees + t.links]
+        named += [(r, True) for r, _c in t.searched] + [(start, True) for *_n, start in t.named_from_root]
+        if t.unknown:
+            changed = changed or label
+            continue
+        for tgt, tree in named:
+            if places is None:
+                places = _git_files(d, glob)
+            full = _expand_known(tgt)
+            cands = [] if _brace_overflow(full) or "$" in full or "`" in full else _candidates(full, s.cwd)
+            paths = [_abspath(c, s.cwd) for c in cands if c.strip()]
+            if places is None or not paths or any(a is None or _place_hit(a, places, tree) for a in paths):
+                changed = changed or label
+                break
+    return changed, sets, tracked, moved
+
+
+def _git_files(d: str, glob: list[str]) -> list[tuple[str, bool]] | None:
+    """The files and folders git reads for the repository at `d`, as (real
+    path, is a folder) (the guard, #420); None when it can't read them."""
+    gitdir, common = _git_dir_abs(d, glob), _git_common(d, glob)
+    got, _ = _memo_read(d, glob, "config", "-z", "--show-origin", "--list", ok=(0, 1))
+    if gitdir is None or common is None or got is None:
+        return None
+    top, _ = _memo_read(d, glob, "rev-parse", "--show-toplevel", sep="\n", ok=(0, 128))
+    out = [(gitdir, True), (common, True), *global_git_config(), ("/etc/gitconfig", False)]
+    if os.environ.get("GIT_CONFIG_SYSTEM"):
+        out.append((os.path.realpath(os.environ["GIT_CONFIG_SYSTEM"]), False))
+    bases = [b for b in ((top or [None])[0], d, gitdir) if b]
+    for k in range(0, len(got) - 1, 2):
+        origin, (key, _, value) = got[k], got[k + 1].partition("\n")
+        if not origin.startswith("file:"):
+            continue
+        files = [origin[5:]] if os.path.isabs(origin[5:]) else [os.path.join(b, origin[5:]) for b in bases]
+        out += [(os.path.realpath(f), False) for f in files]
+        if _INCLUDE_PATH.fullmatch(key) and value:
+            v = os.path.expanduser(value)
+            out += [(os.path.realpath(os.path.join(os.path.dirname(f), v)), False) for f in files]
+    return out
 
 
 _GITLINK = re.compile(r":[0-7]{6} 160000 \S+ \S+ \S+\t(.*)")  # a `--raw` change whose new side is a submodule
@@ -8204,7 +8315,8 @@ def _submodules(d: str, glob: list[str], srcs: list[str], pseudo: set[str], remo
     directory's `modules`, a submodule in its index, or a commit git reads to
     find which submodules to push (#420): one the push's refs reach, less
     those on the tracking refs of `remote` (git's `--remotes=<remote>`, its
-    name when pushed to by name; none for a URL), that changes a submodule."""
+    name when pushed to by name; none for a URL, or when another part of the
+    command may move them), that changes a submodule."""
     bare, err = _memo_read(d, glob, "rev-parse", "--is-bare-repository", sep="\n")
     if bare is None:
         return "", err
@@ -8245,7 +8357,7 @@ def _submodules(d: str, glob: list[str], srcs: list[str], pseudo: set[str], remo
             continue
         m = _GITLINK.match(line)
         if m:
-            return f"commit {sha} it sends changes the submodule `{_brief(m.group(1))}`", ""
+            return f"commit {sha}, one git reads to find which submodules to push, changes the submodule `{_brief(m.group(1))}`", ""
     return "", ""
 
 
@@ -8496,8 +8608,8 @@ def _ref_args(rest: list[str]) -> tuple[list[str], list[str]]:
 def _config_changes(rest: list[str]) -> str | None:
     """What a `git config` command may change that a push reads: "url" (a
     setting that may rewrite a URL a push is given, or one the guard can't
-    read), "config" (another push setting), "recurse" (the guard, #420),
-    else None."""
+    read), "config" (another push setting), "recurse" (a setting of
+    submodule recursion, #420), "core" (the guard, #420), else None."""
     opts, words = _config_args(rest)
     if opts is None:
         return "url"  # an option it can't read: anything
@@ -8514,10 +8626,13 @@ def _config_changes(rest: list[str]) -> str | None:
         hit = [k for k in names if _PUSH_CONFIG_SECTIONS.match(k) or _key_spelled(k)]
         recurse = [k for k in names if _RECURSE_SECTIONS.match(k)]
     else:
-        hit = [k for k in keys[:1] if _PUSH_CONFIG_KEYS.match(k) or _key_spelled(k)]
-        recurse = [k for k in keys[:1] if _RECURSE_KEYS.match(k)]
-    if not hit:
-        return "recurse" if recurse else None  # else another setting (`user.email`): no push reads it
+        names = keys[:1]
+        hit = [k for k in names if _PUSH_CONFIG_KEYS.match(k) or _key_spelled(k)]
+        recurse = [k for k in names if _RECURSE_KEYS.match(k)]
+    if not hit and recurse:
+        return "recurse"
+    if not hit:  # the guard (#420); else another setting (`user.email`): no push reads it
+        return "core" if {"-f", "--file"} & opts or any(_CORE_CONFIG_KEYS.match(k) for k in names) else None
     return "url" if any(_URL_CONFIG_KEYS.match(k) or _key_spelled(k) for k in hit) else "config"
 
 
@@ -9741,15 +9856,16 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
         # git also runs `git push <remote> <refspecs>` in each submodule with new commits (#420), which the guard
         # doesn't read: with recursion on in a repository with submodules, a push it can't tell about.
         if kind == "push" and (p.recurse is None or _push_recurses(p, cfg)):
-            if reads_only is None:
-                reads_only = _busy_parts(segs, command)
-            busy = any(s is not seg and not _sets_config_only(s) for s in reads_only[0])  # the guard (#420)
-            on = _may_recurse(p, cfg, cs, segs, seg, changers)
-            if on or busy:
-                subs, err = _submodules(d, pglob, srcs, pseudo, named if is_remote else None, on and busy or bool(_push_env(segs, seg, _REPLACE_ENV)))
+            on, cause, walk = _may_recurse(p, cfg, cs, segs, seg, root, d, pglob)
+            alone = ", or in a command of its own" if cause.startswith("another part") else ""
+            if on and walk == "none":
+                unsure = held(f"{cant}: {cause}, and {_RECURSES}; push with `--no-recurse-submodules`{alone}")
+            elif on:
+                remote = None if walk == "all" else named if is_remote else None
+                subs, err = _submodules(d, pglob, srcs, pseudo, remote, bool(_push_env(segs, seg, _REPLACE_ENV)))
                 if subs or err:
                     has = subs or f"it couldn't read whether the repository has any: {err}"
-                    unsure = held(f"{cant}: {_RECURSES}, and {has}; push with `--no-recurse-submodules`")
+                    unsure = held(f"{cant}: {cause + ', and ' if cause else ''}{_RECURSES}, and {has}; push with `--no-recurse-submodules`{alone}")
     for s in segs:  # a git command whose subcommand the shell spells, or `xargs git`, may itself be a push (#394)
         args = _part_git(s)
         # (A fed subcommand that isn't one of git's own may be one an alias or `xargs` makes.)

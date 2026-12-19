@@ -463,10 +463,6 @@ def test_the_guard_round_2_b_too(tmp_path, monkeypatch, capsys):
     for before in ("git status && ", "git config submodule.recurse true && "):
         for role in (None, "conductor"):
             assert hook(monkeypatch, capsys, root, before + on, role) == ("allow", ""), (before, role)
-    command = "cp docs/guide.md docs/copy.md && " + on
-    d, why = hook(monkeypatch, capsys, root, command)
-    assert d == "ask" and MINE in why, why
-    assert hook(monkeypatch, capsys, root, command, "conductor")[0] == "deny"
 
 
 @pytest.mark.parametrize("way", ["fetch", "link"])
@@ -559,6 +555,251 @@ def test_a_bare_repository_pushes_no_submodule(tmp_path, monkeypatch, capsys):
     git(mirror, "fetch", "-q", "up")
     command = f"git -C {mirror} push --recurse-submodules=on-demand up extra"
     assert hook(monkeypatch, capsys, root, command) == ("allow", "")
+
+
+# ---------- the other parts of the command ----------
+
+
+def _off(command):
+    """The command with recursion off for each of its pushes."""
+    return command.replace("--recurse-submodules=on-demand ", "").replace("git push ", "git push --no-recurse-submodules ")
+
+
+PUSH = "git push origin feature"
+# Beside these, nothing can turn recursion on: a program, a fetch, another push, a write outside git's own files, a read.
+BESIDE = [
+    "npm test && {push}",
+    "npm test 2>&1 | tail -n 5 && {push}",
+    "make lint && {push}",
+    "git fetch origin && {push}",
+    "git fetch && {push}",
+    "set -e; {push}",
+    "export FOO=1; {push}",
+    "sleep 1 && {push}",
+    "echo $(date) && {push}",
+    "touch x && {push}",
+    "cp docs/guide.md docs/copy.md && {push}",
+    "git add docs && {push}",
+    "{push} && npm test",
+    "{push} && gh pr create --fill",
+    "{push} && git push origin feature:refs/heads/other",
+    "git -C sub config --get remote.origin.url; {push}",
+    "git status; {push}",
+]
+
+
+@pytest.mark.parametrize("settings", [(), ("push.recurseSubmodules", "no"), ("push.recurseSubmodules", "check"), ("submodule.recurse", "false")])
+@pytest.mark.parametrize("before", BESIDE)
+def test_other_parts_with_recursion_off_decide_as_today(subs, monkeypatch, capsys, before, settings):
+    """With recursion off, a push beside parts that can't turn it on decides
+    as the same push with `--no-recurse-submodules`."""
+    _set(subs, settings)
+    command = before.format(push=PUSH)
+    for role in (None, "conductor"):
+        got = hook(monkeypatch, capsys, subs, command, role)
+        assert got == hook(monkeypatch, capsys, subs, _off(command), role) and MINE not in got[1], (command, settings, role, got)
+        if "gh pr" not in command:
+            assert got == ("allow", ""), (command, settings, role, got)
+
+
+@pytest.mark.parametrize("push", ["git push origin feature", "git push --recurse-submodules=on-demand origin feature"])
+@pytest.mark.parametrize(
+    "before",
+    [
+        "npm test && {push}",
+        "cp docs/guide.md docs/copy.md && {push}",
+        "touch x && {push}",
+        "git add docs && {push}",
+        "git fetch origin && {push}",
+        "git fetch --prune origin && {push}",
+        "git remote prune origin && {push}",
+        "git remote update && {push}",
+        "{push} && git push origin feature:refs/heads/other",
+        "{push} && npm test",
+        "git config submodule.recurse true && {push}",
+    ],
+)
+def test_other_parts_without_submodules_decide_as_today(tmp_path, monkeypatch, capsys, before, push):
+    """With recursion on and no submodule in any commit the push's refs
+    reach, a push beside parts that can't change what git reads decides as
+    today, a fetch or another push among them."""
+    root = _clone(tmp_path)
+    git(root, "config", "submodule.recurse", "true")
+    _commit(root, "docs/guide.md")
+    command = before.format(push=push)
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, root, command, role) == ("allow", ""), (command, role)
+
+
+def test_the_reason_names_the_other_part(subs, monkeypatch, capsys):
+    """The reason says what turns recursion on, and both ways out."""
+    d, why = hook(monkeypatch, capsys, subs, "git config submodule.recurse true && git push origin feature")
+    assert d == "ask" and "another part of the command, `git config submodule.recurse`," in why, why
+    assert "push with `--no-recurse-submodules`, or in a command of its own" in why, why
+    d, why = hook(monkeypatch, capsys, subs, "git push --recurse-submodules=on-demand origin feature")
+    assert d == "ask" and "another part" not in why and "in a command of its own" not in why, why
+
+
+def _round_3_c(tmp_path, replace):
+    """A gitlink commit already on the remote, and a docs commit on it."""
+    root = _clone(tmp_path)
+    nested = root / "nested"
+    git(tmp_path, "clone", "-q", str(_bare(tmp_path)), str(nested))
+    git(nested, "config", "user.email", "t@example.com")
+    git(nested, "config", "user.name", "t")
+    git(nested, "checkout", "-q", "-b", "feature")
+    _commit(nested, CODE)
+    git(root, "add", "nested")
+    _commit(root, "docs/guide.md")
+    if replace:
+        git(root, "push", "-q", "--no-recurse-submodules", "origin", "HEAD:refs/heads/base-p")
+    else:
+        git(root, "update-ref", "refs/remotes/origin/base-p", "HEAD")
+    _commit(root, "docs/guide.md", "again\n")
+    tip = git(root, "rev-parse", "HEAD").strip()
+    git(root, "rm", "-q", "--cached", "nested")
+    if replace:
+        first = git(root, "rev-list", "--max-parents=0", "HEAD").strip()
+        git(root, "replace", "--graft", tip, first)
+        (tmp_path / "rsha").write_text(git(root, "rev-parse", f"refs/replace/{tip}"))
+        git(root, "update-ref", "-d", f"refs/replace/{tip}")
+        (root / ".git" / "refs" / "replace").mkdir(exist_ok=True)
+        (root / "rr").symlink_to(".git/refs/replace")
+    (root / "cfg").symlink_to(".git/config")
+    inc = tmp_path / "inc"
+    inc.mkdir()
+    git(root, "config", "include.path", str(inc / "inc.cfg"))
+    return root, tip
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "printf '[submodule]\\n\\trecurse = true\\n' > {inc}/inc.cfg; git fetch --prune origin && ",
+        "git fetch --prune origin && ",
+    ],
+)
+def test_the_guard_round_3_a(tmp_path, monkeypatch, capsys, before):
+    """The guard (round 3)."""
+    root = _round_2_b(tmp_path)
+    inc = tmp_path / "inc"
+    inc.mkdir()
+    git(root, "config", "include.path", str(inc / "inc.cfg"))
+    before = before.format(inc=inc)
+    command = before + "git push origin feature"
+    if "printf" in before:
+        d, why = hook(monkeypatch, capsys, root, command)
+        assert d == "ask" and MINE in why, (command, d, why)
+        assert hook(monkeypatch, capsys, root, command, "conductor")[0] == "deny"
+    else:
+        for role in (None, "conductor"):
+            assert hook(monkeypatch, capsys, root, command, role) == ("allow", ""), role
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, root, _off(command), role) == ("allow", ""), role
+
+
+@pytest.mark.parametrize("command", ["git config core.bare false && {push}", "git config core.worktree {root} && {push}"])
+def test_the_guard_round_3_b(subs, monkeypatch, capsys, command):
+    """The guard (round 3)."""
+    git(subs, "config", "core.bare", "true")
+    command = command.format(root=subs, push="git push --recurse-submodules=on-demand origin feature")
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    assert hook(monkeypatch, capsys, subs, command, "conductor")[0] == "deny"
+    assert hook(monkeypatch, capsys, subs, "git push --recurse-submodules=on-demand origin feature") == ("allow", "")
+
+
+def test_the_guard_round_3_b_too(tmp_path, monkeypatch, capsys):
+    """The guard (round 3)."""
+    root = _with_submodule(tmp_path)
+    git(root, "push", "-q", "--no-recurse-submodules", "origin", "feature")
+    git(root, "checkout", "-q", "-b", "extra")
+    _commit(root / "sub", "docs/guide.md")
+    git(root, "add", "sub")
+    git(root, "commit", "-qm", "bump it again")
+    mirror = tmp_path / "proj" / "mirror.git"
+    git(tmp_path, "clone", "-q", "--bare", str(root), str(mirror))
+    git(mirror, "remote", "add", "up", str(_bare(tmp_path)))
+    git(mirror, "fetch", "-q", "up")
+    git(root / "sub", "remote", "add", "up", str(_bare(tmp_path)))
+    git(root / "sub", "branch", "extra")
+    push = f"git --git-dir={mirror} push --recurse-submodules=on-demand up extra"
+    command = f"git --git-dir={mirror} config core.bare false && {push}"
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    assert hook(monkeypatch, capsys, root, command, "conductor")[0] == "deny"
+    assert hook(monkeypatch, capsys, root, push) == ("allow", "")
+
+
+def test_the_guard_round_3_c(tmp_path, monkeypatch, capsys):
+    """The guard (round 3)."""
+    root, plain, other = _round_1_a(tmp_path, replace=False)
+    (root / ".git" / "refs" / "replace").mkdir(exist_ok=True)
+    (root / "rr").symlink_to(".git/refs/replace")
+    (root / "val").write_text(other + "\n")
+    git(root, "config", "include.path", "../rec.cfg")
+    (root / "rec.cfg.src").write_text("[submodule]\n\trecurse = true\n")
+    command = f"cp rec.cfg.src rec.cfg && cp val rr/{plain} && git push origin feature"
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    assert hook(monkeypatch, capsys, root, command, "conductor")[0] == "deny"
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, root, _off(command), role) == ("allow", ""), role
+
+
+@pytest.mark.parametrize("where", ["cfg", "{inc}/inc.cfg"])
+def test_the_guard_round_3_d(tmp_path, monkeypatch, capsys, where):
+    """The guard (round 3)."""
+    root, tip = _round_3_c(tmp_path, replace=True)
+    where = where.format(inc=tmp_path / "inc")
+    command = f'printf "[submodule]\\n\\trecurse = true\\n" >> {where}; cp {tmp_path}/rsha rr/{tip}; git push origin feature'
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    assert hook(monkeypatch, capsys, root, command, "conductor")[0] == "deny"
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, root, _off(command), role) == ("allow", ""), role
+
+
+def test_the_guard_round_3_e(tmp_path, monkeypatch, capsys):
+    """The guard (round 3)."""
+    root, _ = _round_3_c(tmp_path, replace=False)
+    command = 'printf "[submodule]\\n\\trecurse = true\\n" >> cfg; git fetch --prune origin; git push origin feature'
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    assert hook(monkeypatch, capsys, root, command, "conductor")[0] == "deny"
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, root, _off(command), role) == ("allow", ""), role
+
+
+def test_the_guard_round_3_f(tmp_path, monkeypatch, capsys):
+    """The guard (round 3)."""
+    root = _round_2_b(tmp_path, elsewhere=True)
+    command = "git push origin --delete old && git push --recurse-submodules=on-demand origin feature"
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    assert hook(monkeypatch, capsys, root, command, "conductor")[0] == "deny"
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "git fetch --depth=1 origin && ",
+        "make lint > $LOG && ",
+        "git config core.bare false && ",
+        "git config --remove-section core && ",
+        "find docs -name '*.md' | xargs wc -l && ",
+    ],
+)
+def test_the_guard_round_3_g(tmp_path, monkeypatch, capsys, before):
+    """The guard (round 3)."""
+    root = _clone(tmp_path)
+    _commit(root, "docs/guide.md")
+    command = before + "git push --recurse-submodules=on-demand origin feature"
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    assert hook(monkeypatch, capsys, root, command, "conductor")[0] == "deny"
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, root, _off(command), role) == ("allow", ""), role
 
 
 def test_a_push_to_another_repository_decides_as_today(subs, tmp_path, monkeypatch, capsys):
