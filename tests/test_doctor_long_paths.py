@@ -160,15 +160,16 @@ def test_the_architecture_page_lists_the_middle_cut():
     assert "`_given_shown`" in helper and "#1059" in helper, helper
 
 
-def test_the_docs_say_only_a_checkout_not_under_home_is_left_out_before_the_cut():
-    # Under HOME, `_home` runs first and `_relative` no longer matches, so the
-    # cut can go through the checkout's path: that case is #1060's.
+def test_the_docs_say_the_checkouts_path_is_left_out_before_the_cut_under_home_or_not():
+    # #1060 left the checkout's path out before the cut with the checkout
+    # under HOME too, where `_home` ran first and the cut could go through it.
     from workflow import doctor
 
     helper, = [ln for ln in _read("docs/architecture/scripts--workflow.md").splitlines() if ln.startswith("- `_shown_middle`")]
     docstring = " ".join(doctor._given_shown.__doc__.split())
     for text in (helper, docstring):
-        assert "a checkout not under HOME" in text and "#1060" in text, text
+        assert "whether or not the checkout is under HOME" in text and "#1060" in text, text
+        assert "a checkout not under HOME" not in text and "#1060's" not in text, text
 
 
 def test_the_changelog_has_a_note_under_unreleased():

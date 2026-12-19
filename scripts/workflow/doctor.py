@@ -376,19 +376,57 @@ def _hash_file(path: Path) -> str | None:
 
 
 def _relative(i: Inputs, text: str) -> str:
-    """A message with the checkout's own path left out."""
-    return text.replace(str(i.root) + os.sep, "").replace(str(i.root), ".")
+    """A message with the checkout's own path left out. The checkout's path
+    with no separator after it is `.` only where no name goes on after it,
+    so a folder beside it whose name goes on from the checkout's with a
+    letter, digit or `_` (`proj2` beside `proj`) keeps its path (#1060). One
+    going on otherwise (`proj-old`, `proj x`, `proj.`) is still cut: #1062's."""
+    root = str(i.root)
+    return re.sub(re.escape(root) + r"(?![\w…])", ".", text.replace(root + os.sep, ""))
+
+
+def _given_and_real(path: str) -> tuple[str, ...]:
+    """A folder's path as given, and through any symlink: each once, with no
+    separator at its end, and never the file system's root or an empty one."""
+    p = path.rstrip(os.sep)
+    try:
+        real = os.path.realpath(p) if p else ""
+    except (OSError, ValueError):
+        real = ""
+    return tuple(h for h in dict.fromkeys((p, real)) if h and h != os.sep)
+
+
+def _after(path: str, folder: str) -> str | None:
+    """What follows `folder` in `path`, from its separator on (`""` for the
+    folder itself), or None when `path` isn't the folder or inside it,
+    compared folder by folder: `proj2` is never inside `proj`."""
+    if path == folder:
+        return ""
+    return path[len(folder):] if path.startswith(folder + os.sep) else None
 
 
 def _home(i: Inputs, path: Path) -> str:
     """A path with the home directory as `~`, so a report posted on GitHub
     never carries a username."""
-    home = (i.environ.get("HOME") or "").rstrip(os.sep)
     p = str(path)
-    for h in dict.fromkeys((home, os.path.realpath(home) if home else "")):  # as given, and through any symlink
-        if h and h != os.sep and (p == h or p.startswith(h + os.sep)):
-            return "~" + p[len(h):]
+    for h in _given_and_real(i.environ.get("HOME") or ""):
+        rest = _after(p, h)
+        if rest is not None:
+            return "~" + rest
     return p
+
+
+def _in_checkout(i: Inputs, path: Path) -> str | None:
+    """An absolute path inside the checkout, relative to it (`.` for the
+    checkout itself), or None for one outside it: compared as paths, with the
+    checkout's path as given and through any symlink (#1060)."""
+    if not path.is_absolute():
+        return None
+    for r in _given_and_real(str(i.root)):
+        rest = _after(str(path), r)
+        if rest is not None:
+            return rest[1:] or "."
+    return None
 
 
 def _check(group: str, id_: str):
@@ -1441,10 +1479,14 @@ def _given_fix(flag: str) -> Words:
 
 
 def _given_shown(i: Inputs, given: Path | str) -> str:
-    """A file given on the command line, as its messages name it: for a
-    checkout not under HOME, the checkout's path left out before the cut, so
-    the cut never goes through it (a checkout under HOME is #1060's)."""
-    return "standard input" if given == "-" else _shown_middle(_relative(i, _home(i, Path(given))), 120)
+    """A file given on the command line, as its messages name it: a file in
+    the checkout relative to it (`_in_checkout`), whether or not the checkout
+    is under HOME (#1060), before the cut, so the cut never goes through the
+    checkout's path; any other with HOME as `~`."""
+    if given == "-":
+        return "standard input"
+    inside = _in_checkout(i, Path(given))
+    return _shown_middle(_home(i, Path(given)) if inside is None else inside, 120)
 
 
 def _given(i: Inputs, given: Path | str, flag: str, fix: Words | None = None, what: str = "GitHub's answer") -> _Answer:
