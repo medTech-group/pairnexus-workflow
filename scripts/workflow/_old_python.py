@@ -213,9 +213,17 @@ class _Words(collections.namedtuple("_Words", "new developer")):
 # Every line but `computer.python3`, in the full doctor's check order: its
 # group, its id, the install mode it is given in (None: both; in the other
 # mode the full doctor gives it only when something is wrong; "wrangler": only
-# in a project with a Wrangler config at its root, found through
-# `wrangler_configs` as the full doctor finds them, or a `[previews]` section
-# in its profile, read as text, so roughly as the full doctor gives it;
+# where the full doctor gives a Previews line, as `_previews_line` tells it
+# from the profile's text: in a project with a Wrangler config at its root or
+# below it, found through `wrangler_configs` as the full doctor finds them,
+# the one below it counting only with a profile that doesn't load or that
+# lists `[sensitive]` patterns, or with a `[previews]` section in its profile,
+# #1144. A known difference: a text read can't always tell whether the
+# profile loads, so for a config only below the root, a profile whose text
+# reads as loading but that TOML or the profile's check refuses (a key or a
+# table given twice, a value the check refuses) gives the full doctor's line
+# and not this one, and one that loads with `[project]` written as dotted
+# keys or an inline table gives this one and not the full doctor's;
 # "architecture": only with a `docs/architecture/` folder, #615; "overview":
 # only in plugin mode with a profile whose `project.rules`, read as text,
 # doesn't list the architecture overview, #639), and what it checks.
@@ -256,6 +264,23 @@ WRANGLER_SKIPPED = ("node_modules",)
 _PREVIEWS_TABLE = re.compile(r"^[ \t]*\[[ \t]*[\"']?previews[\"']?[ \t]*[\].]", re.M)
 _PREVIEWS_KEY = re.compile(r"^[ \t]*[\"']?previews[\"']?[ \t]*[.=]", re.M)
 _FIRST_TABLE = re.compile(r"^[ \t]*\[", re.M)
+# The profile's text read as TOML, roughly (`_reads_as_toml`, #1144): a key
+# (bare, or quoted), dotted; a table's header, `[t]` or `[[t]]`; `key =`; how
+# a value starts; and a line holding nothing, or only a comment.
+_KEY = r"""(?:[A-Za-z0-9_-]+|"(?:[^"\\\n]|\\.)*"|'[^'\n]*')"""
+_DOTTED = _KEY + r"(?:[ \t]*\.[ \t]*" + _KEY + r")*"
+_LINE_END = r"[ \t]*(?:#[^\n]*)?\r?(?=\n|$)"
+_HEADER = re.compile(r"[ \t]*(?:\[\[[ \t]*" + _DOTTED + r"[ \t]*\]\]|\[[ \t]*" + _DOTTED + r"[ \t]*\])" + _LINE_END)
+_ASSIGN = re.compile(r"[ \t]*" + _DOTTED + r"[ \t]*=[ \t]*")
+_VALUE_START = re.compile(r"""["'\[{0-9+-]|(?:true|false|inf|nan)\b""")
+_NOTHING = re.compile(_LINE_END)
+# What the profile's check needs (`profile.parse`), read in its [project]
+# table: a `name`, and a `repo` that is owner/repo; and `[sensitive]`'s
+# `patterns`.
+_PROJECT_NAME = re.compile(r"""^[ \t]*["']?name["']?[ \t]*=[ \t]*(?:"[^"\n]+"|'[^'\n]+')""" + _LINE_END, re.M)
+_PROJECT_REPO = re.compile(r"""^[ \t]*["']?repo["']?[ \t]*=[ \t]*(["'])[A-Za-z0-9-]+/[A-Za-z0-9._-]+\1""" + _LINE_END, re.M)
+_SENSITIVE_TABLE = re.compile(r"^[ \t]*\[[ \t]*[\"']?sensitive[\"']?[ \t]*\][ \t]*(?:#.*)?$", re.M)
+_PATTERNS = re.compile(r"^[ \t]*[\"']?patterns[\"']?[ \t]*=[ \t]*\[", re.M)
 # The architecture documents (architecture.DIR and OVERVIEW, which this module
 # can't import), and `rules = [...]` in the profile's [project] table.
 _ARCH_DIR = "docs/architecture"
@@ -470,11 +495,12 @@ def missing(path):
     return False
 
 
-def _profile_text(root):
+def _profile_text(root, strict=False):
     """The profile's text, its bytes that aren't UTF-8 read as U+FFFD and a
     byte-order mark left out; "" when it is there but isn't a regular file
     (a directory, or a pipe, never opened) or can't be read, and when `missing`
-    raises; None with no profile."""
+    raises; None with no profile. With `strict`, as the kit reads it: "" for
+    bytes that aren't UTF-8, and a byte-order mark kept (#1144)."""
     path = os.path.join(root, ".claude", "workflow", "profile.toml")
     try:
         if missing(path):
@@ -484,11 +510,12 @@ def _profile_text(root):
     if not os.path.isfile(path):
         return ""
     try:
-        f = _open_file(path, encoding="utf-8", errors="replace")
+        f = _open_file(path, encoding="utf-8", errors="strict" if strict else "replace")
         if f is None:
             return ""
         with f:
-            return f.read().lstrip("\ufeff")
+            text = f.read()
+        return text if strict else text.lstrip("\ufeff")
     except (OSError, ValueError, TypeError):
         return ""
 
@@ -545,13 +572,8 @@ def _overview_unlisted(root):
 def _lists_overview(text):
     """The profile's `project.rules`, read as text, lists the architecture
     overview (a `#heading` and a leading `./` left out), as doctor reads it."""
-    m = _PROJECT_TABLE.search(text)
-    if not m:
-        return False
-    start = m.end()
-    following = _FIRST_TABLE.search(text, start)
-    body = text[start:following.start() if following else len(text)]
-    rules = _RULES.search(body)
+    body = _table_body(text, _PROJECT_TABLE)
+    rules = _RULES.search(body) if body is not None else None
     if not rules:
         return False
     for rule in _array_strings(body, rules.end()) or ():
@@ -559,6 +581,111 @@ def _lists_overview(text):
         if part and posixpath.normpath(part) == _OVERVIEW:
             return True
     return False
+
+
+def _table_body(text, header):
+    """The text of the table whose header `header` finds first, up to the
+    next line starting a table, or None without one."""
+    m = header.search(text)
+    if not m:
+        return None
+    following = _FIRST_TABLE.search(text, m.end())
+    return text[m.end():following.start() if following else len(text)]
+
+
+def _previews_line(root):
+    """Whether the full doctor gives a Previews line in the checkout at
+    `root`, as far as the profile's text can tell (#1144), the configs found
+    through `wrangler_configs`: with a Wrangler config at the root, or a
+    `[previews]` section; and with a config only below the root, when the
+    profile doesn't load (`_loads`), where the full doctor's line waits on
+    it, or lists `[sensitive]` patterns, where its `preview_urls` line reads
+    each config. A folder it couldn't list, with no config found, counts for
+    nothing, as in the full doctor. Never raises."""
+    configs = wrangler_configs(root)[0]
+    if any("/" not in c for c in configs) or _has_previews(root):
+        return True
+    if not configs:
+        return False
+    text = _profile_text(root, strict=True)
+    return not _loads(text) or _lists_patterns(text)
+
+
+def _loads(text):
+    """Whether a profile with this text (`_profile_text`'s, read strictly)
+    loads, as far as a text read can tell (#1144): it is there, as UTF-8 with
+    no byte-order mark, reads as TOML (`_reads_as_toml`), and its [project]
+    table gives a `name` and an owner/repo `repo`, as the profile's check
+    needs. A key given twice or a value the check refuses it can't see, nor
+    [project] written as dotted keys or an inline table: the known difference
+    the `_DOCTOR_LINES` comment names. Never raises."""
+    if not text or text.startswith("\ufeff") or not _reads_as_toml(text):
+        return False
+    body = _table_body(text, _PROJECT_TABLE)
+    return body is not None and bool(_PROJECT_NAME.search(body) and _PROJECT_REPO.search(body))
+
+
+def _lists_patterns(text):
+    """The profile's [sensitive] table, read as text, lists a pattern."""
+    body = _table_body(text or "", _SENSITIVE_TABLE)
+    m = _PATTERNS.search(body) if body is not None else None
+    return bool(m and _array_strings(body, m.end()))
+
+
+def _reads_as_toml(text):
+    """Whether `text` reads as TOML, roughly, without tomllib (#1144): each
+    line outside a value holds nothing (or only a comment), a table's header
+    or `key = value`; each value starts as a TOML value does; and every
+    string, array and inline table in it ends. What only parsing sees (a key
+    given twice, a value of the wrong form) it misses. Never raises."""
+    at, n = 0, len(text)
+    while at < n:
+        m = _NOTHING.match(text, at) or _HEADER.match(text, at)
+        if m:
+            at = m.end() + 1
+            continue
+        m = _ASSIGN.match(text, at)
+        if not m or not _VALUE_START.match(text, m.end()):
+            return False
+        at = _value_end(text, m.end())
+        if at < 0:
+            return False
+    return True
+
+
+def _value_end(text, at):
+    """Where the line holding the TOML value that starts at `at` ends (after
+    its line break), its strings, arrays and inline tables followed across
+    lines; -1 when one of them doesn't end, or closes one never opened."""
+    depth, n = 0, len(text)
+    while at < n:
+        c = text[at]
+        if c == "\n" and not depth:
+            return at + 1
+        if c in "\"'":
+            quote = c * 3 if text.startswith(c * 3, at) else c
+            j = at + len(quote)
+            while not text.startswith(quote, j):
+                if j >= n or (len(quote) == 1 and text[j] == "\n"):
+                    return -1
+                j += 2 if c == '"' and text[j] == "\\" else 1
+            at = j + len(quote)
+            extra = 0
+            while len(quote) == 3 and extra < 2 and text.startswith(c, at):  # a string's last quotes, before the three
+                at, extra = at + 1, extra + 1
+            continue
+        if c == "#":
+            end = text.find("\n", at)
+            at = n if end < 0 else end
+            continue
+        if c in "[{":
+            depth += 1
+        elif c in "]}":
+            depth -= 1
+            if depth < 0:
+                return -1
+        at += 1
+    return n if not depth else -1
 
 
 def _array_strings(text, at):
@@ -637,7 +764,7 @@ def _doctor_report(root, env, version):
     wording = level or "new"
     plugin = bool(root) and not os.path.exists(os.path.join(root, ".claude", "workflow", "lock.json"))
     mode = "plugin" if plugin else "vendored"
-    wrangler = bool(root) and (any("/" not in c for c in wrangler_configs(root)[0]) or _has_previews(root))
+    wrangler = bool(root) and _previews_line(root)
     architecture = bool(root) and os.path.isdir(os.path.join(root, _ARCH_DIR))
     overview = bool(root) and plugin and _overview_unlisted(root)
     until = "until `python3` is {} or newer".format(NEEDS)

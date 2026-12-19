@@ -14,7 +14,7 @@ import types
 
 from changelog_notes import since_0110
 from conftest import KIT
-from test_doctor import HEALTHY, _doctor, _each_at_once, _entries, _lines, _project, _report, _unchanged_after_doctor
+from test_doctor import HEALTHY, RUN, _doctor, _each_at_once, _entries, _lines, _project, _report, _unchanged_after_doctor
 from test_doctor_old_python import _old_report
 from workflow import doctor, profile, vendor
 
@@ -874,28 +874,147 @@ def test_old_pythons_short_report_names_the_previews_line_only_with_a_wrangler_c
         assert "previews.setup" not in {ln["id"] for ln in _old_report(root)["lines"]}, root
 
 
-def test_old_pythons_short_report_counts_only_a_wrangler_config_at_the_root_through_the_one_walk(tmp_path, monkeypatch):
-    # #1117: the short report's presence check reads through `wrangler_configs` and counts only a config at the root
-    # (a broken link there too, as the walk counts one), never one only below it, whatever the profile without a section.
+def test_old_pythons_short_report_names_the_previews_line_for_apps_web_wrangler_toml_as_the_full_doctor_does(tmp_path):
+    # #1114, #1144: no `[previews]` section, and the only Wrangler config is `apps/web/wrangler.toml`. Without a
+    # profile, and with `[sensitive]` patterns, the full doctor gives a Previews line, and so does the short report.
+    roots = [_with(tmp_path, name, text, {"apps/web/wrangler.toml": NO_BLOCK}, page=False)
+             for name, text in (("unset", None), ("sensitive", HEALTHY + SENSITIVE))]
+    for root, full in zip(roots, _reports(tmp_path, [(root, (), NEW) for root in roots])):
+        assert _previews(full), (root, full["lines"])
+        line = {ln["id"]: ln for ln in _old_report(root)["lines"]}["previews.setup"]
+        assert line["group"] == "Previews" and line["status"] == "cant_check", (root, line)
+
+
+def test_old_pythons_short_report_finds_no_config_in_node_modules_or_a_hidden_folder_or_through_a_link(tmp_path):
+    # #1114: where the full doctor finds no config, neither does the short report, even with no profile, where it
+    # would give the line for one it found.
+    outside = _with(tmp_path, "outside", HEALTHY, {"web/wrangler.toml": NO_BLOCK}, page=False)
+    roots = [_with(tmp_path, "modules", None, {"node_modules/pkg/wrangler.toml": NO_BLOCK}, page=False),
+             _with(tmp_path, "hidden", None, {".hidden/wrangler.toml": NO_BLOCK, "apps/.cache/wrangler.json": "{}"}, page=False),
+             _with(tmp_path, "linked", None, {"apps/README.md": "the apps\n"}, page=False)]
+    (roots[2] / "apps/web").symlink_to(outside / "web", target_is_directory=True)
+    for root, full in zip(roots, _reports(tmp_path, [(root, (), NEW) for root in roots])):
+        assert _previews(full) == {}, (root, full["lines"])
+        assert "previews.setup" not in {ln["id"] for ln in _old_report(root)["lines"]}, root
+
+
+# The profiles the full doctor's Previews line depends on for a Wrangler config only below the root (#1144), each
+# with whether it gives one: the profile's text, its bytes as written, or "folder" for a folder where it goes.
+BELOW_THE_ROOT = {
+    "no profile": (None, True),
+    "a folder": ("folder", True),
+    "TOML that doesn't parse": ("[project\n", True),
+    "a key with no value": ("x = \n", True),
+    "an unquoted string": (HEALTHY.replace('name = "demo"', "name = demo"), True),
+    "an unclosed string": (HEALTHY + '[ui]\nexplorer = "none\n', True),
+    "an unclosed array": (HEALTHY + '[areas]\nweb = ["apps/**"\n', True),
+    "a byte that isn't UTF-8": (HEALTHY.encode() + b"# \xff\n", True),
+    "a byte-order mark": (b"\xef\xbb\xbf" + HEALTHY.encode(), True),
+    "only blank lines": ("\n\n", True),
+    "no project name": (HEALTHY.replace('name = "demo"\n', ""), True),
+    "a repo that isn't owner/repo": (HEALTHY.replace('repo = "acme/demo"', 'repo = "demo"'), True),
+    "loads with no section": (HEALTHY, False),
+    "loads with comments, quoted keys and multi-line values": (HEALTHY.replace('[ci]\n', '# the checks\n[ "ci" ] # CI\n"none" = false\n') + (
+        '[areas]\nweb = [\n  "apps/**", # the app\n  \'docs/**\',\n]\n[ui]\nnotes = """\nOne\n"two"\n"""\n'
+        "[[release.steps]]\nname = 'tag'\nrun = \"git tag\"\n"), False),
+    "a [previews] section": (OFF, True),
+    "previews on": (ON, True),
+    "[sensitive] patterns": (HEALTHY + SENSITIVE, True),
+    "[sensitive] with no patterns": (HEALTHY + '[sensitive]\ndescription = "none yet"\npatterns = []\n', False),
+}
+# The known differences (#1144), named in `_old_python`'s comment, the architecture page and the changelog: a profile
+# whose text reads as loading that TOML or the profile's check refuses, and one that loads in a form the text read
+# doesn't follow. Each with whether the full doctor gives a Previews line, and whether the short report does.
+KNOWN_DIFFERENCES = {
+    "a table given twice": (HEALTHY + "[ci]\nnone = false\n", True, False),
+    "a value the profile's check refuses": (HEALTHY + '[ui]\nexplorer = "nope"\n', True, False),
+    "[project] as an inline table": ('project = { name = "demo", repo = "acme/demo", owner = "someone", experience = "new", '
+                                     'ruleset = true }\n' + RUN + '[ci]\nrequired_checks = ["tests"]\n', False, True),
+}
+
+
+def _below(tmp_path, name, profile):
+    """A checkout whose only Wrangler config is `apps/web/wrangler.toml`, with `profile` (BELOW_THE_ROOT's)."""
+    root = _with(tmp_path, name, profile if isinstance(profile, str) and profile != "folder" else None,
+                 {"apps/web/wrangler.toml": NO_BLOCK}, page=False)
+    where = root / ".claude/workflow/profile.toml"
+    if profile == "folder":
+        where.mkdir()
+    elif isinstance(profile, bytes):
+        where.write_bytes(profile)
+    return root
+
+
+def test_old_pythons_short_report_gives_the_previews_line_for_a_config_below_the_root_exactly_when_the_full_doctor_does(tmp_path):
+    # #1144: both reports on each checkout. They agree, but where a text read can't tell whether the profile loads.
+    cases = {name: (text, line, line) for name, (text, line) in BELOW_THE_ROOT.items()}
+    cases.update(KNOWN_DIFFERENCES)
+    roots = {name: _below(tmp_path, "case%d" % k, text) for k, (name, (text, _, _)) in enumerate(cases.items())}
+    fulls = _reports(tmp_path, [(root, (), NEW) for root in roots.values()])
+    for (name, root), full in zip(roots.items(), fulls):
+        _, in_full, in_short = cases[name]
+        line = {ln["id"]: ln for ln in _old_report(root)["lines"]}.get("previews.setup")
+        assert bool(_previews(full)) == in_full, (name, full["lines"])
+        assert (line is not None) == in_short, (name, line)
+        assert line is None or (line["group"], line["status"]) == ("Previews", "cant_check"), (name, line)
+
+
+def test_old_pythons_presence_check_reads_the_configs_through_the_one_walk(tmp_path, monkeypatch):
+    # #1117, #1144: the configs the walk gives are what it counts. A config at the root gives the line whatever the
+    # profile; one only below it, as the full doctor does, with `[sensitive]` patterns but not with a plain profile
+    # that loads; a folder it couldn't list, with no config found, gives none, as the full doctor's page says.
     from workflow import _old_python
-    profiles = {"none": None, "healthy": HEALTHY, "sensitive": HEALTHY + SENSITIVE, "unparsed": "[project\n", "folder": None}
-    for name, text in profiles.items():
-        at_root = _with(tmp_path, name + "-root", text, {"wrangler.toml": NO_BLOCK}, page=False)
-        dangling = _with(tmp_path, name + "-dangling", text, page=False)
-        (dangling / "wrangler.toml").symlink_to(dangling / "nowhere.toml")
-        below = _with(tmp_path, name + "-below", text, {"apps/web/wrangler.toml": NO_BLOCK}, page=False)
-        if name == "folder":  # there, but not a file that reads
-            for root in (at_root, dangling, below):
-                (root / ".claude/workflow/profile.toml").mkdir(parents=True)
-        for root in (at_root, dangling):
-            line = {ln["id"]: ln for ln in _old_report(root)["lines"]}["previews.setup"]
-            assert line["group"] == "Previews" and line["status"] == "cant_check", (root, line)
-        assert "previews.setup" not in {ln["id"] for ln in _old_report(below)["lines"]}, below
-    # The walk is what it reads: a config the walk gives at the root gives the line, one it gives below doesn't.
     plain = _with(tmp_path, "plain", HEALTHY, page=False)
-    for configs, shown in ((["wrangler.toml"], True), (["apps/web/wrangler.toml"], False)):
-        monkeypatch.setattr(_old_python, "wrangler_configs", lambda root, c=configs: (c, []))
-        assert ("previews.setup" in {ln["id"] for ln in _old_report(plain)["lines"]}) == shown, configs
+    sensitive = _with(tmp_path, "sensitive", HEALTHY + SENSITIVE, page=False)
+    for walk, want in ((([], ["apps"]), (False, False)), ((["wrangler.toml"], []), (True, True)),
+                       ((["apps/web/wrangler.toml"], []), (False, True))):
+        monkeypatch.setattr(_old_python, "wrangler_configs", lambda root, w=walk: w)
+        got = tuple("previews.setup" in {ln["id"] for ln in _old_report(r)["lines"]} for r in (plain, sensitive))
+        assert got == want, walk
+
+
+def test_old_pythons_text_read_of_the_profile_reads_valid_toml_as_toml_and_never_raises():
+    # #1144: every profile the kit ships, and every TOML form below, reads as TOML, so a profile that loads is never
+    # taken for one that doesn't for its form alone; and no text makes the read raise.
+    from workflow import _old_python
+    valid = [(KIT / ".claude/workflow/profile.toml").read_text(encoding="utf-8"), HEALTHY, ON, OFF, HEALTHY + SENSITIVE,
+             KNOWN_DIFFERENCES["[project] as an inline table"][0], BELOW_THE_ROOT["loads with comments, quoted keys and multi-line values"][0],
+             "", "\n", "# only a comment", "a = 1", "a.b . c = 'x'", "'a b'.\"c\" = -1.5e3", "[[x.y]]\nz = true\n[[x.y]]\nz = false",
+             "a = [[1, 2], [\"x\", 'y'], {b = 1}]", "a = '''\nb'''\nc = \"\"\"d\\\"\"\"\"\"", 'a = """x""""', "a = +inf\nb = nan\nc = 0x1F",
+             "a = 1979-05-27\nb = 07:32:00\n", "a = \"\\\"#\" # c\n[t]  # c\n", "[ t . 'u' ]\n", "a = []\r\nb = {}\r\n[t]\r\nc = 1 # c\r\n"]
+    for text in valid:
+        tomllib.loads(text)  # each is TOML
+        assert _old_python._reads_as_toml(text), text
+    invalid = ["[", "]", "[[a]", "[a]]", "[a] b", "x", "x =", "x = ", "x = [", "x = ]", 'x = "', "x = '''", 'x = """', "x = {",
+               "x = }", "x = abc", "x = True", 'x = "a\nb"', "a.b. = 1", "= 1", "x = [1, [2]", "x = 1]"]
+    for text in invalid:
+        try:
+            tomllib.loads(text)
+        except tomllib.TOMLDecodeError:
+            pass
+        else:
+            raise AssertionError("valid TOML: " + text)
+        assert not _old_python._reads_as_toml(text), text
+    odd = invalid + ["\ufeff", "\x00", "\ufffd", "[project]\nname", '[project]\nname = "x"\nrepo = ', "x = [[[[[[[[]]]]]]]]",
+                     "x = " + "[" * 5000, "x = \"\\", "[sensitive]\npatterns = [", "[sensitive]\npatterns = ['", "\\" * 3]
+    for text in odd:
+        assert _old_python._loads(text) in (True, False) and _old_python._lists_patterns(text) in (True, False), text
+    assert _old_python._loads(None) is False and _old_python._loads("") is False
+
+
+def test_old_pythons_previews_line_for_a_config_below_the_root_on_a_real_python_3_9(tmp_path):
+    # #1144: the presence check runs on an old Python itself, in Python 3.7's syntax.
+    import subprocess
+    from test_doctor_old_python import _BOUNDED, CLI, _old_entry_point
+    py, _ = _old_entry_point()
+    for name, text, shown in (("plain", HEALTHY, False), ("sensitive", HEALTHY + SENSITIVE, True),
+                              ("unparsed", "[project\n", True), ("unset", None, True)):
+        root = _with(tmp_path, name, text, {"apps/web/wrangler.toml": NO_BLOCK}, page=False)
+        env = {"PATH": os.environ["PATH"], "CLAUDE_PROJECT_DIR": str(root), "WORKFLOW_EXPERIENCE": "new"}
+        p = subprocess.run([*py, str(CLI), "doctor", "--json"], capture_output=True, text=True, env=env, cwd=root, **_BOUNDED)
+        assert p.returncode == 0, p.stderr
+        ids = {ln["id"] for ln in json.loads(p.stdout)["lines"]}
+        assert ("previews.setup" in ids) == shown, (name, sorted(ids))
 
 
 def test_one_walk_in_old_python_gives_doctor_its_wrangler_configs_and_the_folders_it_couldnt_list(tmp_path):
@@ -923,12 +1042,33 @@ def test_one_walk_in_old_python_gives_doctor_its_wrangler_configs_and_the_folder
     assert "the one walk" in line and "`_wrangler_configs`" in line and "#1117" in line, line
 
 
-def test_old_pythons_comment_says_the_previews_line_comes_with_a_config_at_the_root_found_through_the_walk():
+def _known_difference(words):
+    """The known difference as each place names it (#1144)."""
+    return "known difference" in words and "given twice" in words and "inline table" in words
+
+
+def test_old_pythons_comment_says_where_it_looks_for_a_config_and_names_the_known_difference():
+    # #1114, #1144: the line comes with a config at the root or below it, found through the walk.
     text = (KIT / "scripts/workflow/_old_python.py").read_text(encoding="utf-8")
     comment = text[:text.index("_DOCTOR_LINES = (")].rsplit("\n\n", 1)[-1]
     words = " ".join(ln.lstrip("# ") for ln in comment.splitlines())
-    assert "a Wrangler config at its root, found through `wrangler_configs`" in words, words
-    assert "below it" not in words, words
+    assert "a Wrangler config at its root or below it, found through `wrangler_configs`" in words, words
+    assert "a Wrangler config at its root, found" not in words, words
+    assert _known_difference(words), words
+
+
+def test_the_architecture_pages_wrangler_configs_line_says_where_the_short_report_looks():
+    page = (KIT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8")
+    line = next(ln for ln in page.splitlines() if ln.startswith("- `wrangler_configs`: in `_old_python.py`"))
+    assert "counts only a config at the root" not in line and "#1144" in line and "below" in line, line
+    assert _known_difference(line), line
+
+
+def test_changelog_notes_1144_under_unreleased():
+    notes = since_0110()
+    entry = notes[re.search(r"^\*\*.*\(#1144[,)]", notes, re.M).start():]
+    entry = entry[:entry.index("\n**", 1)] if "\n**" in entry[1:] else entry
+    assert "below" in entry and _known_difference(entry) and "`VERSION` is unchanged" in entry, entry
 
 
 # ---------- docs ----------
