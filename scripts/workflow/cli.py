@@ -1074,10 +1074,11 @@ def cmd_state(a) -> int:
         s = state_mod.patch(cur, _json(a.patch))
     # The body and the state's own problems first, then the charter against the profile.
     new = state_mod.put(body, s)
-    # A body without its charter section is one the run can't resume from (#324).
+    # A body without its charter section is one the run can't resume from (#324), and a state
+    # block inside that section is one the next `charter splice` drops (#1046).
     section = charter_mod.section_problem(new) if a.action == "put" else None
     if section:
-        print(f"workflow state: refusing to write the state. The body has no charter section: {section}", file=sys.stderr)
+        print(f"workflow state: refusing to write the state. The body's charter section is wrong: {section}", file=sys.stderr)
         return 1
     problems = _charter_change_problems(cur, s)
     if problems:
