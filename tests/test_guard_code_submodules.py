@@ -836,8 +836,9 @@ def test_any_and_unanswered_decide_as_today(tmp_path, monkeypatch, capsys, code_
 
 def test_enforcement_doc_says_it():
     doc = (KIT / "docs/enforcement.md").read_text()
-    line = _sentence(doc[doc.index("**Who writes code**") :], "(#420)")
-    for phrase in ("`--recurse-submodules`", "`push.recurseSubmodules`", "`submodule.recurse`", "`--no-recurse-submodules`", "conductor"):
+    line = doc[doc.index("**Who writes code**") :]
+    line = line[line.index("**Submodules** (#420)") :].partition("\n")[0]
+    for phrase in ("`--recurse-submodules`", "`push.recurseSubmodules`", "`submodule.recurse`", "`--no-recurse-submodules`", "conductor", "in a command of its own", "`npm test`"):
         assert phrase in line, phrase
 
 
