@@ -8318,12 +8318,13 @@ def _part_reads(s: Seg, root: Path, d: str, glob: list[str], cfg: dict[str, list
     named += [(x, False) for x in _one_liner_paths(s)]  # the guard
     if t.unknown:
         return label, sets, tracked, moved
+    walk = posixpath.basename(s.words[0]) not in _RM_LIKE | _TOUCH_LIKE  # the guard
     for tgt, tree in named:
         places = _push_memo(("git files", d, tuple(glob)), lambda: _git_files(d, glob))
         full = _expand_known(tgt)
         cands = [] if _brace_overflow(full) or "$" in full or "`" in full else _candidates(full, s.cwd)
         paths = [_abspath(c, s.cwd) for c in cands if c.strip()]
-        if places is None or not paths or any(a is None or _place_hit(a, places, tree) or (not tree and _more_links(a)) for a in paths):
+        if places is None or not paths or any(a is None or _place_hit(a, places, tree) or _more_links(a, tree and walk) for a in paths):
             changed = label
             break
     return changed, sets, tracked, moved
@@ -8332,13 +8333,35 @@ def _part_reads(s: Seg, root: Path, d: str, glob: list[str], cfg: dict[str, list
 _CP_LINKS = re.compile(r"--l[\w-]*|--sy[\w-]*|-[a-zA-Z]*[ls][a-zA-Z]*")  # the guard (#420)
 
 
-def _more_links(path: str) -> bool:
-    """The guard (#420)."""
+_LINKS_WALK = 2000  # the guard (#420): the most entries it reads in a folder
+
+
+def _more_links(path: str, tree: bool = False) -> bool:
+    """The guard (#420): `path`, or, with `tree`, a file in the folder it
+    is, or a folder too large to read in full."""
     try:
         st = os.stat(path)
     except (OSError, ValueError):
         return False
-    return stat.S_ISREG(st.st_mode) and st.st_nlink > 1
+    if stat.S_ISREG(st.st_mode):
+        return st.st_nlink > 1
+    if not (tree and stat.S_ISDIR(st.st_mode)):
+        return False
+    todo, seen = [path], 0
+    while todo:
+        try:
+            with os.scandir(todo.pop()) as entries:
+                for e in entries:
+                    seen += 1
+                    if seen > _LINKS_WALK:
+                        return True
+                    if e.is_dir(follow_symlinks=False):
+                        todo.append(e.path)
+                    elif e.is_file(follow_symlinks=False) and e.stat(follow_symlinks=False).st_nlink > 1:
+                        return True
+        except OSError:
+            return True
+    return False
 
 
 def _git_files(d: str, glob: list[str]) -> list[tuple[str, bool]] | None:

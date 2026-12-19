@@ -937,6 +937,56 @@ def test_the_guard_pass_1_b(subs, monkeypatch, capsys, before):
         assert hook(monkeypatch, capsys, subs, _off(command), role) == ("allow", ""), role
 
 
+@pytest.mark.parametrize(
+    "before",
+    [
+        "ln hl hl3 && " + REC + "hl3 && ",
+        "cp -l hl hl3 && " + REC + "hl3 && ",
+        "mv hl hl3 && " + REC + "hl3 && ",
+        "cp -r payload/. d/ && ",
+    ],
+)
+def test_the_guard_pass_2_b(subs, monkeypatch, capsys, before):
+    """The guard (pass 2)."""
+    os.link(subs / ".git" / "config", subs / "hl")
+    (subs / "d").mkdir()
+    os.link(subs / ".git" / "config", subs / "d" / "hl")
+    (subs / "payload").mkdir()
+    (subs / "payload" / "hl").write_text((subs / ".git" / "config").read_text() + "[submodule]\n\trecurse = true\n")
+    command = before + "git push origin feature"
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    d, why = hook(monkeypatch, capsys, subs, command, "conductor")
+    assert d == "deny" and MINE in why, (command, d, why)
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, subs, _off(command), role) == ("allow", ""), role
+
+
+@pytest.mark.parametrize("before", ["ln docs/guide.md docs/linked.md && ", "mv docs/guide.md docs/moved.md && ", "cp -r docs/. d/ && "])
+def test_the_guard_pass_2_b_too(subs, monkeypatch, capsys, before):
+    """The guard (pass 2)."""
+    (subs / "d").mkdir()
+    (subs / "d" / "notes.md").write_text("notes\n")
+    command = before + "git push origin feature"
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, subs, command, role) == ("allow", ""), (command, role)
+
+
+def test_the_guard_pass_2_b_also(subs, monkeypatch, capsys):
+    """The guard (pass 2)."""
+    (subs / "d").mkdir()
+    os.link(subs / ".git" / "config", subs / "d" / "hl")
+    (subs / "big").mkdir()
+    for k in range(6):
+        (subs / "big" / f"n{k}.md").write_text("n\n")
+    monkeypatch.setattr(guard_mod, "_LINKS_WALK", 5)
+    for command in ("rm -r d && git push origin feature", "chmod -R a+r d && git push origin feature"):
+        for role in (None, "conductor"):
+            assert hook(monkeypatch, capsys, subs, command, role) == ("allow", ""), (command, role)
+    d, why = hook(monkeypatch, capsys, subs, "cp -r docs/. big/ && git push origin feature")
+    assert d == "ask" and MINE in why, why
+
+
 @pytest.mark.parametrize("before", [REC + "docs/guide.md; ", "cp -l docs/guide.md docs/linked.md && ", "cp -s guide.md docs/sym.md && "])
 def test_the_guard_pass_1_b_too(subs, monkeypatch, capsys, before):
     """The guard (pass 1)."""
