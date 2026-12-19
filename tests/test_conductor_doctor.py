@@ -268,23 +268,17 @@ def test_preflight_gathers_the_base_branchs_check_runs_and_statuses_into_one_fil
     assert "gh api --paginate --slurp 'repos/<repo>/commits/<sha>/check-runs?per_page=100' > .workflow/check-runs.json" in checks
     # Side by side in one JSON list, as doctor's --checks takes them.
     assert "one JSON list" in checks and "> .workflow/checks.json" in checks
-    # Doctor says when it can't read the checks file (#329), but not when its halves are of two commits.
-    assert "a wrong one is silent" not in checks and "no line says why" not in checks
-    assert "**Look at `checks.json` before you pass it.** Doctor says when it can't read it, but not when its check runs and statuses are of different commits." in checks
+    # A wrong checks file is silent, so the conductor looks at it first.
+    assert "a wrong one is silent" in checks
     assert "`app`" in checks and "`slug`" in checks and "`total_count`" in checks
     assert "error body" in checks and "`head_sha`" in checks
 
 
-def test_without_the_checks_the_offer_cant_be_made_and_doctors_line_says_so():
+def test_without_the_checks_the_offer_cant_be_made_and_the_kickoff_says_so():
     checks = _checks_bullet()
     assert "leave `--checks` out" in checks
-    # The kick-off reads doctor's own line on checks it couldn't read (#329), no note of its own.
-    assert "the kick-off says so" not in checks
     kick = _require_checks_bullet()
-    assert "couldn't be read from this session" not in kick and "a note, not a safety gap" not in kick
-    assert ("When the checks that ran couldn't be read (`checks.json` unusable, or left out and doctor's own `gh` read failed), "
-            "`github.required_checks` says so, with no `offer`: `cant_check` where it would be `fine`, a safety gap like any other; "
-            "else its gap or note, read as usual.") in kick
+    assert "couldn't be read from this session" in kick and "a note, not a safety gap" in kick
 
 
 def test_preflight_gathers_the_open_pull_requests_in_full():
@@ -309,8 +303,6 @@ def test_the_redo_rule_covers_the_two_new_files():
     assert "`checks.json`" in redo and "`prs.json`" in redo
     # The checks file has its own one redo: once left out, it isn't fetched a third time.
     assert "once you've left `--checks` out, don't fetch it again" in redo
-    # Doctor names a checks file it can't read (#329), so a `cant_check` line naming it is fetched again.
-    assert "doctor never names it" not in redo
 
 
 def test_the_kickoff_offers_require_these_checks_first_or_go_ahead_without_them():
@@ -363,9 +355,9 @@ def test_upgrade_setup_agrees_that_the_conductor_never_requires_the_checks():
     assert "A conductor session never gets here" in which
 
 
-def test_no_note_repeats_doctors_line_on_checks_it_couldnt_read():
+def test_the_note_when_the_checks_couldnt_be_read_is_given_in_words():
     kick = _require_checks_bullet()
-    assert "> Which checks have run on `<base>` couldn't be read from this session" not in kick
+    assert "> Which checks have run on `<base>` couldn't be read from this session, so if some aren't required yet" in kick
 
 
 def test_the_conductor_never_changes_the_ruleset_or_merges_the_profile_pull_request():
