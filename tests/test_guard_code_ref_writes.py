@@ -657,6 +657,41 @@ def test_guard_18(tmp_path, monkeypatch, capsys):
             assert d == "allow", (command, role, why)
 
 
+def test_guard_19(tmp_path, monkeypatch, capsys):
+    root, proto, main = _prepared(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    (root / "body.json").write_text(json.dumps({"ref": "refs/heads/feature-2", "sha": main}))
+    (out / "body.json").write_text(json.dumps({"ref": "refs/heads/feature-2", "sha": proto}))
+    (root / "s.txt").write_text(main + "\n")
+    (out / "s.txt").write_text(proto + "\n")
+    wt = tmp_path / "otherwt"
+    git(root, "worktree", "add", "-q", str(wt), "prototype/x")
+    refs = "gh api repos/acme/demo/git/refs"
+    rename = "gh api -X POST 'repos/{owner}/{repo}/branches/{branch}/rename' -f new_name=feature-2"
+    for command in (
+        f"env -vC{out} {refs} --input body.json",
+        f"env --ch={out} {refs} --input body.json",
+        f"env --ch {out} {refs} --input body.json",
+        f"env -vC{out} {refs} -f ref=refs/heads/feature-2 -F sha=@s.txt",
+        f"env --ch={out} {refs} --input - < body.json",
+        f"env -vC{wt} {rename}",
+        f"env --ch={wt} {rename}",
+        f"nice {refs} --input body.json",
+        f"run-in {out} {refs} --input body.json",
+    ):
+        _unsure_or_refused(monkeypatch, capsys, root, command)
+    # Its fields given in the call itself, and a variable set for gh alone: read as they are.
+    for role in (None, "conductor"):
+        for command in (
+            f"env GH_DEBUG=1 {refs} -f ref=refs/heads/feature-2 -f sha={main}",
+            f"GH_DEBUG=1 {refs} --input body.json",
+            f"GH_DEBUG=1 {rename}",
+        ):
+            d, why = _decide(monkeypatch, capsys, root, bash(command), role)
+            assert d == "allow", (command, role, why)
+
+
 # ---------- the same calls carrying no prototype code: as today ----------
 
 
