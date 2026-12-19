@@ -83,6 +83,9 @@ OWN = [
     ("Stop", f'F="{CLI}"; python3 -B "$F" hook gate; ./notify.sh'),
     ("SessionStart", f'F="{CLI}"; if [ -f "$F" ]; then python3 -B "$F" status; fi'),
     ("PostToolUse", f'python3 "{CLI}" hook gate && ./after.sh'),
+    # "hook guard" in the command, but never as the kit's CLI's own arguments.
+    ("Stop", f'python3 "{CLI}" status; echo "pre-commit hook guard passed"'),
+    ("PostToolUse", f'./bin/pre-hook guard-rails.sh && python3 "{CLI}" status'),
 ]
 
 
@@ -208,6 +211,13 @@ EDITS = [
     pytest.param(lambda c: c + " 2>/dev/null || true", id="fails-open"),
     pytest.param(lambda c: f'F="{CLI}"; ./pre.sh; python3 -B "$F" hook guard', id="project-steps"),
     pytest.param(lambda c: c.replace(" hook guard", " hook  guard", 1), id="spacing"),
+    # The guard's name spelled another way sh still runs as the guard.
+    pytest.param(lambda c: c.replace(" hook guard", " hook -- guard", 1), id="double-dash"),
+    pytest.param(lambda c: c.replace(" hook guard", ' hook gu""ard', 1), id="empty-quotes"),
+    pytest.param(lambda c: "G=guard; " + c.replace(" hook guard", ' hook "$G"', 1), id="quoted-variable"),
+    pytest.param(lambda c: f'F="{CLI}"; python3 -B "$F" hook gu""ard || exit 0', id="short-and-fails-open"),
+    pytest.param(lambda c: "timeout 5 " + c.replace(" hook guard", r" hook gu\ard", 1), id="timeout-and-backslash"),
+    pytest.param(lambda c: "S=guard; " + c.replace(" hook guard", " hook $S", 1), id="variable"),
 ]
 
 
@@ -247,6 +257,44 @@ def test_a_hand_edited_guard_beside_the_kits_is_reported_and_removed(mattpocock,
     assert _settings(proj)["hooks"]["PreToolUse"] == vendor.KIT_HOOKS["PreToolUse"]
     code, _, err = _verify(proj, capsys)
     assert code == 0, err
+
+
+# The rule itself, both sides: a call of the kit's CLI's `hook` with any
+# name but another kit hook's is the guard, however it is spelled; any other
+# hook that names the CLI is the project's.
+GUARD_CALLS = [
+    f'F="{CLI}"; sh -c \'python3 "$F" hook guard\'',
+    f'F="{CLI}"; O="$(python3 -B "$F" hook guard)"; printf "%s" "$O"',
+    f'python3 "{CLI}" hook 2>/dev/null guard',
+    f'for F in "{CLI}"; do python3 "$F" hook guard; done',
+    f'python3 "{CLI}" hook nosuch',
+    f'S=hook; python3 "{CLI}" $S guard',
+    f'./pre.sh; python3 "{CLI}" hook \'guard\' # checked',
+    f'python3 "{CLI}" hook "guard',
+]
+NOT_GUARD_CALLS = [
+    f'F="{CLI}"; python3 "$F" hook context',
+    f'python3 "{CLI}" hook -- gate',
+    f'F="{CLI}"; python3 -B "$F" hook repair; ./after.sh',
+    f'echo "$USER: pre-commit hook guard passed"; python3 "{CLI}" status',
+    f'cp "$A" "$B"; python3 "{CLI}" status',
+    f'python3 "{CLI}" status 2>&1 | ./bin/hook guard',
+    f'./tool.sh hook guard; python3 "{CLI}" ready',
+]
+
+
+def test_the_names_that_arent_the_guard_are_the_clis_other_hooks():
+    assert vendor.NOT_GUARD == set(cli.HOOKS) - {"guard"}
+
+
+@pytest.mark.parametrize("command", GUARD_CALLS)
+def test_a_guard_call_is_the_kits_however_it_is_spelled(command):
+    assert vendor._is_kit_hook(_hook(command))
+
+
+@pytest.mark.parametrize("command", NOT_GUARD_CALLS + [c for _, c in OWN])
+def test_a_hook_naming_the_cli_without_a_guard_call_is_the_projects(command):
+    assert not vendor._is_kit_hook(_hook(command))
 
 
 def test_a_guard_edited_to_stop_calling_the_kits_cli_is_the_projects(mattpocock, kit, proj, capsys):
