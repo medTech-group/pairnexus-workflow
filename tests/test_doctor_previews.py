@@ -308,13 +308,38 @@ def test_a_config_only_in_a_subdirectory_is_found_and_read(tmp_path):
     urls = _with(tmp_path, "urls", SENSITIVE_OFF, {"apps/web/wrangler.toml": URLS_ON})
     block = _with(tmp_path, "block", ON, {"apps/web/wrangler.toml": WITH_BLOCK})
     no_block = _with(tmp_path, "no-block", ON, {"apps/web/wrangler.toml": NO_BLOCK})
-    offer = _with(tmp_path, "offer", HEALTHY, {"apps/web/wrangler.jsonc": JSONC})
-    a, b, c, d = _reports(tmp_path, [(urls, (), NEW), (block, (), NEW), (no_block, (), DEV), (offer, (), NEW)])
+    a, b, c = _reports(tmp_path, [(urls, (), NEW), (block, (), NEW), (no_block, (), DEV)])
     assert _urls(a)["status"] == "gap" and "`apps/web/wrangler.toml`" in _urls(a)["message"], _urls(a)
     assert _previews(b)["previews.setup"]["status"] == "fine" and "apps/web/wrangler.toml" in _previews(b)["previews.setup"]["message"]
     assert _previews(c)["previews.setup"]["status"] == "gap" and "apps/web/wrangler.toml" in _previews(c)["previews.setup"]["message"]
-    line = _previews(d)["previews.setup"]
-    assert line["status"] == "note" and line["offer"] == "add_try_it_links" and "`apps/web/wrangler.jsonc`" in line["message"], line
+
+
+def test_the_add_try_it_links_upgrade_is_named_only_beside_a_config_at_the_root(tmp_path):
+    # upgrade-setup's "Add try-it links" needs a Wrangler config at the root, and stops without one.
+    below = _with(tmp_path, "below", HEALTHY, {"apps/web/wrangler.jsonc": JSONC})
+    at_root = _with(tmp_path, "at-root", HEALTHY, {"wrangler.toml": NO_BLOCK, "apps/web/wrangler.jsonc": JSONC})
+    off_below = _with(tmp_path, "off-below", OFF, {"apps/web/wrangler.toml": NO_BLOCK})
+    off_at_root = _with(tmp_path, "off-at-root", OFF, {"wrangler.toml": NO_BLOCK})
+    urls_below = _with(tmp_path, "urls-below", SENSITIVE_UNSET, {"apps/web/wrangler.toml": URLS_ON})
+    urls_at_root = _with(tmp_path, "urls-at-root", SENSITIVE_UNSET, {"wrangler.toml": URLS_ON})
+    roots = (below, at_root, off_below, off_at_root, urls_below, urls_at_root)
+    calls = [(root, (), env) for root in roots for env in (NEW, DEV)]
+    got = {}
+    for (root, _, env), r in zip(calls, _reports(tmp_path, calls)):
+        got[root, env["WORKFLOW_EXPERIENCE"]] = _previews(r)
+    for env in ("new", "developer"):
+        # No section, a config only below the root: no offer, and no line, as before #331.
+        assert "previews.setup" not in got[below, env], got[below, env]
+        line = got[at_root, env]["previews.setup"]
+        assert line["status"] == "note" and line["offer"] == "add_try_it_links" and "`wrangler.toml`" in line["message"], line
+        # Turned off: the fix names the upgrade only beside a root config.
+        assert "Add try-it links" not in got[off_below, env]["previews.setup"]["fix"], got[off_below, env]
+        assert "Add try-it links" in got[off_at_root, env]["previews.setup"]["fix"], got[off_at_root, env]
+        # The `preview_urls` gap: Access, for try-it links, only where the upgrade can run.
+        assert "previews.setup" not in got[urls_below, env] and got[urls_below, env]["previews.preview_urls"]["status"] == "gap"
+        assert "Access" not in got[urls_below, env]["previews.preview_urls"]["fix"], got[urls_below, env]
+        assert got[urls_at_root, env]["previews.setup"]["offer"] == "add_try_it_links"
+        assert "Access" in got[urls_at_root, env]["previews.preview_urls"]["fix"], got[urls_at_root, env]
 
 
 def test_a_config_inside_node_modules_or_a_hidden_folder_is_not_found(tmp_path):

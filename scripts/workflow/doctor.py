@@ -3755,9 +3755,10 @@ def check_previews(i: Inputs) -> list[Line]:
     """With `[previews] on = true`, the Wrangler config has a `[previews]`
     block: a gap without it, `cant_check` when only a JSON config could say.
     With `[sensitive]` patterns, `access` is true too: a gap otherwise, as
-    `profile check` says. A Wrangler config and no section is a note offering
-    "Add try-it links"; a section not turning them on is a note with no offer
-    (chosen states are notes). Neither a config nor a section: no line."""
+    `profile check` says. A Wrangler config at the root and no section is a
+    note offering "Add try-it links", which needs one there; a section not
+    turning them on is a note with no offer (chosen states are notes). Neither
+    a config at the root nor a section: no `previews.setup` line."""
     g, id_ = "Previews", "previews.setup"
     if not i.root.is_dir():
         return []  # kit.profile says the folder isn't there
@@ -3773,12 +3774,13 @@ def check_previews(i: Inputs) -> list[Line]:
     p = i.profile.previews
     if not p.on:
         urls = [_preview_urls_line(i, page, configs)] if i.profile.sensitive_patterns and configs else []
+        at_root = [c for c in configs if "/" not in c]
         if p.section:  # turned off on purpose: no offer, so never a nag
-            # The upgrade needs a Wrangler config, so it's named only beside one.
+            # The upgrade needs a Wrangler config at the root, so it's named only beside one.
             fix = Words(
                 f"To turn them on, ask Claude to \"{ADD_TRY_IT_LINKS}\": it follows {page} and turns them on in a pull request of its own.",
                 f"upgrade-setup's \"{ADD_TRY_IT_LINKS}\" turns them on ({page}).",
-            ) if configs else Words(
+            ) if at_root else Words(
                 f"To turn them on, follow {page}.",
                 f"Follow {page}, then set `on = true`.",
             )
@@ -3786,9 +3788,9 @@ def check_previews(i: Inputs) -> list[Line]:
                 "Try-it links aren't turned on in the kit's profile (its `[previews]` section doesn't say `on = true`).",
                 "`[previews]` doesn't say `on = true`: previews off.",
             ), fix)] + urls
-        if not configs:
-            return []
-        first = _one_line(configs[0])
+        if not at_root:  # the upgrade stops without a config at the root: no offer
+            return urls
+        first = _one_line(at_root[0])
         return [Line(g, id_, "note", Words(
             f"Your project has a Wrangler config (`{first}`) but no try-it links yet: a working copy of each pull request's change, "
             "to try before you merge it. That's fine until you want them.",
@@ -3944,6 +3946,8 @@ def _preview_urls_line(i: Inputs, page: str, configs: list[str]) -> Line:
     files = Words(*(", ".join(dict.fromkeys(f"`{n}`" for n, _ in found)) for found in (open_, open_)))
     unread_new = "; ".join(f"`{n}` ({w.new})" for n, w in unread)
     unread_dev = "; ".join(f"`{n}` ({w.developer})" for n, w in unread)
+    # Try-it links come through upgrade-setup's "Add try-it links", which needs a config at the root.
+    at_root = any("/" not in c for c in configs)
     if open_:
         also = Words(f" It couldn't read {unread_new} to check {'them' if len(unread) > 1 else 'it'} too.",
                      f" Unread: {unread_dev}.") if unread else NONE
@@ -3955,10 +3959,10 @@ def _preview_urls_line(i: Inputs, page: str, configs: list[str]) -> Line:
             + "; ".join(f"`{n}` ({w.developer})" for n, w in open_) + "." + also.developer,
         ), Words(
             f"Ask Claude to set `preview_urls = false` in {files.new} (in a JSON config, `\"preview_urls\": false`), for each "
-            f"environment too, in a pull request, and turn **Preview URLs** off in the Worker's dashboard ({page}, step 7). "
-            f"Or, to have try-it links, put Cloudflare Access on them first ({page}, step 7).",
+            f"environment too, in a pull request, and turn **Preview URLs** off in the Worker's dashboard ({page}, step 7)."
+            + (f" Or, to have try-it links, put Cloudflare Access on them first ({page}, step 7)." if at_root else ""),
             f"Set `preview_urls = false` (JSON: `\"preview_urls\": false`) in {files.developer}, `[env.*]` included, and Preview URLs "
-            f"off in the dashboard; or put Cloudflare Access on them ({page}, step 7).",
+            f"off in the dashboard" + ("; or put Cloudflare Access on them" if at_root else "") + f" ({page}, step 7).",
         ))
     names = ", ".join(f"`{_one_line(c)}`" for c in configs)
     if unread:
