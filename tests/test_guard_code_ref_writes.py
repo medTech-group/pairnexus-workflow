@@ -388,6 +388,19 @@ def test_a_branch_name_is_read_as_github_reads_one_through_the_shared_helper():
     assert "\n- `_github_branch_name`: in `guard.py`" in PAGE.read_text()
 
 
+def test_the_checkouts_branch_is_read_through_the_shared_helper():
+    """`_head_branch` reads which branch a checkout is on, for the remote a
+    bare push goes to and for the `{branch}` gh fills in alike."""
+    import inspect
+
+    from workflow import guard
+
+    for f in (guard._default_remote, guard._gh_ref_write):
+        src = inspect.getsource(f)
+        assert '"symbolic-ref"' not in src and "_head_branch(" in src, f.__name__
+    assert "\n- `_head_branch`: in `guard.py`" in PAGE.read_text()
+
+
 # ---------- the changelog ----------
 
 

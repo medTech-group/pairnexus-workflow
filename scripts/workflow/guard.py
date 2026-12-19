@@ -9241,14 +9241,23 @@ def _git_dir_abs(path: str, glob: list[str]) -> str | None:
     return os.path.realpath(got[0]) if got else None
 
 
+def _head_branch(d: str, glob: list[str]) -> str | None:
+    """The branch the checkout at `d` (git run there with `glob`) is on, as
+    gh and git name it (`refs/heads/` dropped); "" when HEAD is detached,
+    None when the guard can't read it."""
+    head, _ = _memo_read(d, glob, "symbolic-ref", "-q", "HEAD", sep="\n", ok=(0, 1))
+    if head is None:
+        return None
+    return head[0].removeprefix("refs/heads/") if head else ""
+
+
 def _default_remote(d: str, glob: list[str]) -> str | None:
     """The remote a push with none named goes to, as git picks it; None
     when the guard can't read it."""
     cfg, _ = _push_config(d, glob)
-    head, _ = _memo_read(d, glob, "symbolic-ref", "-q", "HEAD", sep="\n", ok=(0, 1))
-    if cfg is None or head is None:
+    branch = _head_branch(d, glob)
+    if cfg is None or branch is None:
         return None
-    branch = head[0].removeprefix("refs/heads/") if head else ""
 
     def last(key: str) -> str:
         return (cfg.get(key) or [""])[-1]
@@ -10288,8 +10297,7 @@ def _gh_ref_write(seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: 
     def branch() -> str | None:
         """The checkout's branch, as gh fills `{branch}` in."""
         if "b" not in current:
-            got = _git_out(seg.cwd, "symbolic-ref", "--quiet", "HEAD") if seg.cwd else None
-            current["b"] = got.removeprefix("refs/heads/") if got and got.startswith("refs/heads/") else None
+            current["b"] = (_head_branch(seg.cwd, []) or None) if seg.cwd else None
         return current["b"]
 
     path = _api_path(call.path) if call.path else ""
