@@ -17,7 +17,8 @@ import pytest
 from changelog_notes import since_0110
 from conftest import KIT, git
 from kit_text import _sentence
-from test_guard_code_commits import CODE, NOT_TICKET, _change, _clone, _on, hook
+from test_guard_code_commits import CODE, NOT_TICKET, _clone, _on, hook
+from test_guard_code_pushes import _commit, _other_remote
 from workflow import guard as guard_mod
 
 pytestmark = pytest.mark.usefixtures("_no_user_git_config")
@@ -28,12 +29,6 @@ MINE = "git also pushes the submodules' new commits"  # this rule's reason
 
 def _bare(tmp_path, name="proj"):
     return tmp_path / f"{name}-remote" / "acme" / "demo.git"
-
-
-def _commit(root, path, text="changed\n", msg="x"):
-    _change(root, path, text)
-    git(root, "add", path)
-    git(root, "commit", "-qm", msg)
 
 
 def _with_submodule(tmp_path, code_writers="ticket"):
@@ -254,10 +249,7 @@ def test_a_bare_repository_pushes_no_submodule(tmp_path, monkeypatch, capsys):
 
 
 def test_a_push_to_another_repository_decides_as_today(subs, tmp_path, monkeypatch, capsys):
-    other = tmp_path / "other-remote" / "acme" / "elsewhere.git"
-    other.parent.mkdir(parents=True)
-    git(tmp_path, "init", "-q", "--bare", str(other))
-    git(subs, "remote", "add", "other", str(other))
+    git(subs, "remote", "add", "other", str(_other_remote(tmp_path)))
     for role in (None, "conductor"):
         assert hook(monkeypatch, capsys, subs, "git push --recurse-submodules=on-demand other feature", role) == ("allow", "")
 
