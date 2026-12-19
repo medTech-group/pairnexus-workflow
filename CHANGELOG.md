@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Vendoring keeps a project's own hooks, checks the guard's entry in full, and needs no `git`** (#333).
+- **`vendor update`** told the kit's hooks from the project's by the kit's CLI path appearing anywhere in a hook's command, so it dropped a project's own hook that calls the CLI (one that runs `workflow status` after its own step). It now goes by the whole command the kit writes, this version's or an earlier one's, so the project's hook is kept and the kit's own entries are still replaced.
+- **`vendor verify`** only checked that a kit hook was there. It now compares the guard's entry with the one the kit writes, its matcher, `timeout` and `onFailure` included, and fails on one that differs, naming how, with `vendor update` as the fix: a guard that times out without blocking breaks "The guard never fails open". Its JSON adds `guard_differs`.
+- **`vendor install` with no `git` on the PATH** ended in a traceback. It now records the kit's commit as unknown, as it does for a kit that isn't a git checkout, and a mattpocock checkout's pin warning says `git` isn't on the PATH.
+- **For projects updating:** nothing to do. A project whose guard entry was edited sees `vendor verify` fail until `vendor update` writes it back. Tests: `tests/test_vendor_kit_hooks.py`.
+
 ## 0.1.26
 
 **ADR 0003's item 5: once a draft exists, your questions come in one batch.**

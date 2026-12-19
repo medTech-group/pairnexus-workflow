@@ -39,11 +39,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
-import subprocess
 from pathlib import Path
 
-from . import _old_python
+from . import _old_python, proc
 
 LOCK = Path(".claude/workflow/lock.json")
 SETTINGS = Path(".claude/settings.json")
@@ -303,8 +303,26 @@ def plugin_hooks() -> dict:
     return {"hooks": _kit_hooks(plugin=True)}
 
 
+KIT_HOOK_NAMES = ("guard", "gate", "context", "repair")
+# Every command a kit version has written to a vendored project's settings, by
+# its shape (#333): the first kit's `python3 "<cli>" hook <name>`, and each
+# later one's `F="<cli>"; …` that runs `"$F" hook <name>`. A project's own hook
+# that only calls the CLI (one that runs `workflow status` after its own step)
+# is neither, so `vendor update` keeps it.
+_KIT_CLI = re.escape(f'"$CLAUDE_PROJECT_DIR/{HOOK_TAG}"')
+_KIT_NAME = "(?:" + "|".join(KIT_HOOK_NAMES) + ")"
+_KIT_COMMAND = re.compile(
+    rf"python3 {_KIT_CLI} hook {_KIT_NAME}"
+    rf'|F={_KIT_CLI}; .*?"\$F" hook {_KIT_NAME}(?=[\s;&|)]|$).*',
+    re.S,
+)
+
+
 def _is_kit_hook(h: dict) -> bool:
-    return HOOK_TAG in str(h.get("command", ""))
+    """Whether a hook is one the kit wrote, this version or an earlier one: its
+    whole command has the kit's shape, not merely the CLI's path in it."""
+    c = h.get("command")
+    return isinstance(c, str) and _KIT_COMMAND.fullmatch(c.strip()) is not None
 
 
 def _check_hooks(settings: dict) -> None:
@@ -418,9 +436,15 @@ def plan(kit: Path, mattpocock: Path | None, symlinks: list[str] | None = None) 
     return files
 
 
+GIT_TIMEOUT = 30  # seconds, for `git rev-parse HEAD` in a checkout
+
+
 def _git_sha(path: Path) -> str | None:
-    out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, capture_output=True, text=True)
-    return out.stdout.strip() if out.returncode == 0 else None
+    """The checkout's commit, or None: not a git checkout, or no `git` to ask
+    (none on the PATH, or one that won't start or answer), so the lock records
+    it as unknown rather than the command ending in a traceback (#333)."""
+    out = proc.output(["git", "rev-parse", "HEAD"], cwd=path, timeout=GIT_TIMEOUT)
+    return out.strip() if out is not None else None
 
 
 def pinned_mattpocock_sha(kit: Path) -> str | None:
@@ -572,8 +596,9 @@ def install(
         mp_sha = _git_sha(mattpocock)
         pinned = pinned_mattpocock_sha(kit)
         if pinned and mp_sha != pinned:
+            unknown = "an unknown commit (" + ("not a git checkout" if shutil.which("git") else "git isn't on the PATH") + ")"
             warnings.append(
-                f"the mattpocock checkout is at {mp_sha or 'an unknown commit (not a git checkout)'}, "
+                f"the mattpocock checkout is at {mp_sha or unknown}, "
                 f"but the kit pins {pinned} (.claude-plugin/marketplace.json)"
             )
     if strict_pin and warnings:
@@ -779,6 +804,44 @@ def resolve(project: Path, path: str, keep: bool = False) -> dict:
     return {"resolved": dst}
 
 
+def _shown(v) -> str:
+    """A value read from the settings, as JSON in ASCII: a control character or
+    an escape sequence in it is printed escaped, never raw."""
+    return json.dumps(v)
+
+
+def _guard_differences(hooks: dict) -> list[str]:
+    """How each kit hook on PreToolUse (the guard) differs from the entry this
+    kit writes, one phrase each: its matcher and every field of the hook, its
+    `timeout` and `onFailure` among them (#333). The guard blocking on a timeout
+    is a safety rule ("The guard never fails open"), so a weaker entry is
+    reported, not only a missing one. The project's own hooks beside it in its
+    entry are left out."""
+    want_entry = KIT_HOOKS["PreToolUse"][0]
+    want = want_entry["hooks"][0]
+    out = []
+    for e in hooks.get("PreToolUse") or []:
+        if not isinstance(e, dict):
+            continue
+        for h in e.get("hooks") or []:
+            if not isinstance(h, dict) or not _is_kit_hook(h):
+                continue
+            if e.get("matcher") != want_entry["matcher"]:
+                out.append(f"its matcher is {_shown(e.get('matcher'))} (the kit writes {_shown(want_entry['matcher'])})")
+            for key in ("timeout", "onFailure"):
+                if key not in h:
+                    out.append(f"it has no {key} (the kit writes {_shown(want[key])})")
+                elif h[key] != want[key]:
+                    unit = " seconds" if key == "timeout" and type(h[key]) in (int, float) else ""
+                    out.append(f"its {key} is {_shown(h[key])}{unit} (the kit writes {_shown(want[key])})")
+            if h.get("command") != want["command"]:
+                out.append("its command isn't the one this kit writes")
+            for key in sorted(set(h) | set(want)):
+                if key not in ("timeout", "onFailure", "command") and h.get(key) != want.get(key):
+                    out.append(f"its {_shown(key)} is {_shown(h.get(key))} (the kit writes {_shown(want.get(key))})")
+    return out
+
+
 def verify(project: Path) -> dict:
     lock = read_lock(project)
     if not lock:
@@ -822,5 +885,6 @@ def verify(project: Path) -> dict:
         "conflicts": sorted(lock.get("conflicts") or {}),
         "orphaned": sorted(lock.get("orphaned") or {}),
         "hooks_ok": hooks_ok,
+        "guard_differs": _guard_differences(hooks),
         "plugin_also_enabled": bool(plugin_too),
     }
