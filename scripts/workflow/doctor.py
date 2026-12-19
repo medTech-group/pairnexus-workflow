@@ -3943,16 +3943,28 @@ def _preview_urls_line(i: Inputs, page: str, configs: list[str], unlisted: list[
     A gap naming each config that doesn't; fine when each says `false`. A
     folder the search couldn't list (`unlisted`) may hold one: with none
     open, `cant_check` naming the first (#1122). A config it can't read is
-    never counted as saying `false`: with none open, there's no line."""
+    never counted as saying `false`: with none open and every folder listed,
+    `cant_check` naming each and why; beside the gap or the folder's line, each
+    is named in its message (#1118)."""
     g, id_ = "Previews", "previews.preview_urls"
-    open_, unread = [], False
+    open_, unread = [], []
     for rel in configs:
         data, why = _wrangler_data(i, rel)
         if why:
-            unread = True
+            unread.append((f"`{_one_line(rel)}`", why))
         else:
             open_ += [_one_line(rel)] if _preview_urls_open(data) else []
     files = ", ".join(f"`{n}`" for n in open_)
+    names = ", ".join(n for n, _ in unread)
+    unread_new, unread_dev = ("; ".join(f"{n} ({getattr(w, k)})" for n, w in unread) for k in ("new", "developer"))
+    them = _s(len(unread), 'it', 'them')
+    # Beside the gap or the folder's line, the configs it couldn't read, named, and how to mend them (#1118).
+    also = Words(f" It couldn't read {unread_new} to check {them} too.", f" Unread: {unread_dev}.") if unread else NONE
+    mend = Words(
+        f"Ask Claude to correct {names} so Cloudflare can read {them} and say `preview_urls = false` "
+        f"(in a JSON config, `\"preview_urls\": false`), in a pull request, then run this again ({page}, step 7).",
+        f"Make {names} readable, with `preview_urls = false` (JSON: `\"preview_urls\": false`), and rerun ({page}, step 7).",
+    )
     # Try-it links come through upgrade-setup's "Add try-it links", which needs a config at the root.
     at_root = any("/" not in c for c in configs)
     if open_:
@@ -3960,8 +3972,8 @@ def _preview_urls_line(i: Inputs, page: str, configs: list[str], unlisted: list[
             "Your project has sensitive data and try-it links are off in the kit's profile, but Cloudflare can still give its "
             "pull requests public links, which anyone with the link can open: "
             + _s(len(open_), "this Wrangler config doesn't", "these Wrangler configs don't")
-            + f" say `preview_urls = false` throughout: {files}.",
-            f"[sensitive] patterns with previews off, but preview_urls isn't false throughout: {files}.",
+            + f" say `preview_urls = false` throughout: {files}." + also.new,
+            f"[sensitive] patterns with previews off, but preview_urls isn't false throughout: {files}." + also.developer,
         ), Words(
             f"Ask Claude to set `preview_urls = false` in {files} (in a JSON config, `\"preview_urls\": false`), for each "
             f"environment too, in a pull request, and turn **Preview URLs** off in the Worker's dashboard ({page}, step 7)."
@@ -3972,21 +3984,28 @@ def _preview_urls_line(i: Inputs, page: str, configs: list[str], unlisted: list[
     if unlisted:
         folder = f"`{_shown_middle(unlisted[0])}`"
         more = len(unlisted) - 1
-        also = Words(f" (and {more} more {_s(more, 'folder', 'folders')})", f" (+{more})") if more else Words("", "")
+        more_ = Words(f" (and {more} more {_s(more, 'folder', 'folders')})", f" (+{more})") if more else NONE
         return [Line(g, id_, "cant_check", Words(
             "Can't check that Cloudflare gives your pull requests no public links: your project has sensitive data and try-it links "
-            f"are off in the kit's profile, but the check couldn't search the folder {folder}{also.new}, where a Wrangler config "
-            "could still leave `preview_urls` on.",
-            f"[sensitive] with previews off, but {folder}{also.developer} couldn't be listed: a Wrangler config there is unchecked for preview_urls.",
+            f"are off in the kit's profile, but the check couldn't search the folder {folder}{more_.new}, where a Wrangler config "
+            "could still leave `preview_urls` on." + also.new,
+            f"[sensitive] with previews off, but {folder}{more_.developer} couldn't be listed: a Wrangler config there is unchecked for preview_urls."
+            + also.developer,
         ), Words(
             f"Look in {folder} for a Wrangler config (`{WRANGLER_TOML}`, {' or '.join(f'`{n}`' for n in WRANGLER_JSON)}) and, if there's one, "
             f"ask Claude to set `preview_urls = false` in it, in a pull request ({page}, step 7). Or make the folder readable, "
-            "or its path shorter, and run this again.",
+            "or its path shorter, and run this again." + (" " + mend.new if unread else ""),
             f"Make {folder} listable (permissions, path length) and rerun, or check any `{WRANGLER_TOML}` or "
-            f"{' or '.join(f'`{n}`' for n in WRANGLER_JSON)} in it says `preview_urls = false` ({page}, step 7).",
+            f"{' or '.join(f'`{n}`' for n in WRANGLER_JSON)} in it says `preview_urls = false` ({page}, step 7)."
+            + (" " + mend.developer if unread else ""),
         ))]
     if unread:
-        return []
+        return [Line(g, id_, "cant_check", Words(
+            "Can't check that Cloudflare gives your pull requests no public links: your project has sensitive data and try-it links "
+            f"are off in the kit's profile, but the check couldn't read {_s(len(unread), 'this Wrangler config', 'these Wrangler configs')}, "
+            f"which could still leave `preview_urls` on: {unread_new}.",
+            f"[sensitive] with previews off, but preview_urls is unchecked in {unread_dev}.",
+        ), mend)]
     names = ", ".join(f"`{_one_line(c)}`" for c in configs)
     return [Line(g, id_, "fine", Words(
         f"Your project has sensitive data and try-it links are off, and each Wrangler config says `preview_urls = false` ({names}), "
