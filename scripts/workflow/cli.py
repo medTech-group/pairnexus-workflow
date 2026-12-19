@@ -2834,35 +2834,38 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("name", choices=sorted(HOOKS))
     s.set_defaults(fn=cmd_hook)
 
-    a = p.parse_args(argv)
-    if a.cmd == "charter" and a.action in {"validate", "markdown", "diff", "reuse", "pin-plan", "estimate"} and not a.file:
-        p.error("give the charter file")
-    if a.cmd == "charter" and a.action == "diff" and not a.other:
-        p.error("charter diff needs OLD and NEW")
-    if a.cmd == "charter" and a.action == "splice" and not (a.body and a.charter):
-        p.error("charter splice needs --body and --charter")
-    if a.cmd == "state" and a.action == "init" and not (a.charter and a.run_id):
-        p.error("state init needs --charter and --run-id")
-    if a.cmd == "state" and a.action != "init" and not a.body:
-        p.error("give --body (the tracking issue's body, a file or -)")
-    if a.cmd == "state" and a.issue is not None and a.action not in ("init", "put"):
-        p.error("--issue is for state init and state put")
-    if a.cmd == "state" and a.action == "put" and not a.state:
-        p.error("state put needs --state")
-    if a.cmd == "state" and a.action == "patch" and not a.patch:
-        p.error("state patch needs --patch")
-    if a.cmd == "state" and a.action == "drop" and (None in (a.ticket, a.head, a.answer) or not a.out):
-        p.error("state drop needs --ticket, --head, --answer and --out")
-    if a.cmd == "state" and a.action == "queue" and not (a.queue and a.out):
-        p.error("state queue needs --queue and --out")
-    if a.cmd == "state" and a.action == "join" and not (a.out and (a.fetch or (a.issues and a.permissions))):
-        p.error("state join needs --out, and --issues and --permissions (or --fetch)")
-    if a.cmd == "state" and a.action == "join" and a.fetch and (a.issues or a.permissions):
-        p.error("state join: give --fetch or --issues and --permissions, not both")
     out = sys.stdout
-    # None: descriptor 1 was closed at start, and the command writes nowhere (#1066).
-    sys.stdout = _Stdout(_Nowhere() if out is None else out)
+    # argparse's help is written as a command's text is (#1067); with no standard
+    # output, argparse writes it as it always has.
+    sys.stdout = None if out is None else _Stdout(out)
     try:
+        a = p.parse_args(argv)
+        if a.cmd == "charter" and a.action in {"validate", "markdown", "diff", "reuse", "pin-plan", "estimate"} and not a.file:
+            p.error("give the charter file")
+        if a.cmd == "charter" and a.action == "diff" and not a.other:
+            p.error("charter diff needs OLD and NEW")
+        if a.cmd == "charter" and a.action == "splice" and not (a.body and a.charter):
+            p.error("charter splice needs --body and --charter")
+        if a.cmd == "state" and a.action == "init" and not (a.charter and a.run_id):
+            p.error("state init needs --charter and --run-id")
+        if a.cmd == "state" and a.action != "init" and not a.body:
+            p.error("give --body (the tracking issue's body, a file or -)")
+        if a.cmd == "state" and a.issue is not None and a.action not in ("init", "put"):
+            p.error("--issue is for state init and state put")
+        if a.cmd == "state" and a.action == "put" and not a.state:
+            p.error("state put needs --state")
+        if a.cmd == "state" and a.action == "patch" and not a.patch:
+            p.error("state patch needs --patch")
+        if a.cmd == "state" and a.action == "drop" and (None in (a.ticket, a.head, a.answer) or not a.out):
+            p.error("state drop needs --ticket, --head, --answer and --out")
+        if a.cmd == "state" and a.action == "queue" and not (a.queue and a.out):
+            p.error("state queue needs --queue and --out")
+        if a.cmd == "state" and a.action == "join" and not (a.out and (a.fetch or (a.issues and a.permissions))):
+            p.error("state join needs --out, and --issues and --permissions (or --fetch)")
+        if a.cmd == "state" and a.action == "join" and a.fetch and (a.issues or a.permissions):
+            p.error("state join: give --fetch or --issues and --permissions, not both")
+        # None: descriptor 1 was closed at start, and the command writes nowhere (#1066).
+        sys.stdout = _Stdout(_Nowhere() if out is None else out)
         code = a.fn(a)
         sys.stdout.flush()  # what the buffer holds meets a closed pipe here, not at exit
         return code

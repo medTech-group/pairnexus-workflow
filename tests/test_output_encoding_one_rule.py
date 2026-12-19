@@ -257,6 +257,71 @@ def test_status_under_pythonioencoding_ascii_replace_as_a_subprocess(tmp_path):
     assert "- #3 Ticket ? caf?" in p.stdout.decode("ascii").splitlines()
 
 
+# argparse's help, printed while `main` reads the arguments, follows the same rule.
+
+
+def _help(monkeypatch, capsys, argv, encoding, errors) -> tuple[int, bytes]:
+    """`cli.main(argv)` for a `--help`, which argparse ends with `SystemExit`; its code and the output's bytes."""
+    raw = io.BytesIO()
+    out = io.TextIOWrapper(raw, encoding=encoding, errors=errors, newline="\n")
+    monkeypatch.setattr(sys, "stdout", out)
+    try:
+        cli.main(argv)
+        code = None
+    except SystemExit as e:
+        code = e.code
+    assert sys.stdout is out  # left as it was found
+    out.flush()
+    err = capsys.readouterr().err
+    assert "Traceback" not in err and "UnicodeEncodeError" not in err, err
+    return code, raw.getvalue()
+
+
+def test_help_under_strict_ascii_is_written_with_escapes(monkeypatch, capsys, tmp_path):
+    """merge-check's help holds `§`, as `workflow --help`'s does: escaped, and argparse's exit 0 kept."""
+    _env(monkeypatch, tmp_path)
+    for argv in (["merge-check", "--help"], ["--help"]):
+        code, raw = _help(monkeypatch, capsys, argv, "ascii", "strict")
+        assert code == 0, argv
+        assert "\\xa7" in raw.decode("ascii"), argv
+
+
+def test_help_under_replace_keeps_its_question_marks(monkeypatch, capsys, tmp_path):
+    _env(monkeypatch, tmp_path)
+    code, raw = _help(monkeypatch, capsys, ["merge-check", "--help"], "ascii", "replace")
+    assert code == 0
+    assert "?" in raw.decode("ascii") and "\\xa7" not in raw.decode("ascii")
+
+
+def test_a_usage_error_still_exits_2_and_leaves_standard_output_as_it_was(monkeypatch, capsys, tmp_path):
+    _env(monkeypatch, tmp_path)
+    code, raw = _help(monkeypatch, capsys, ["merge-check", "--no-such-flag"], "ascii", "strict")
+    assert (code, raw) == (2, b"")
+
+
+def test_help_with_no_standard_output_ends_as_before(monkeypatch, capsys, tmp_path):
+    """`sys.stdout` None (#1066): argparse's exit 0, no traceback, and `sys.stdout` None again after."""
+    _env(monkeypatch, tmp_path)
+    monkeypatch.setattr(sys, "stdout", None)
+    try:
+        cli.main(["--help"])
+        code = None
+    except SystemExit as e:
+        code = e.code
+    assert code == 0
+    assert sys.stdout is None
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_help_under_pythonioencoding_ascii_as_a_subprocess(tmp_path):
+    for args in (["--help"], ["merge-check", "--help"]):
+        p = subprocess.run([sys.executable, "-B", str(CLI), *args], cwd=tmp_path, capture_output=True, timeout=120,
+                           env=_subenv(tmp_path, PYTHONIOENCODING="ascii"))
+        assert b"Traceback" not in p.stderr, p.stderr
+        assert p.returncode == 0, (args, p.stderr)
+        assert "\\xa7" in p.stdout.decode("ascii"), args
+
+
 # `_print_text` on a stream `main` doesn't wrap follows the same rule.
 
 
