@@ -8,6 +8,7 @@ rewording that keeps the rule passes. The kit's path is `tests/conftest.py`'s
 
 import re
 
+from changelog_notes import entry, since_0110
 from conftest import KIT
 
 PANEL = "skills/review-panel/SKILL.md"
@@ -18,6 +19,25 @@ CHECKER = "agents/planning-checker.md"
 
 def _read(rel: str) -> str:
     return (KIT / rel).read_text(encoding="utf-8")
+
+
+def _hooks_lines() -> dict[str, str]:
+    """The lines that say which hooks `vendor update` replaces and keeps and
+    what verify takes for the guard, each from the kit's own file through
+    `_read`, asserting each is there once: `docs/install.md`'s "- The hooks:"
+    line, #1056's changelog note's opening paragraph, and the architecture
+    page's `vendor.verify` and `vendor._is_kit_hook` lines (#1086)."""
+    install = _read("docs/install.md").splitlines()
+    page = _read("docs/architecture/scripts--workflow.md").splitlines()
+    found = {
+        "install.md": [l for l in install if l.startswith("- The hooks:")],
+        "#1056's note": entry("#1056", since_0110(_read("CHANGELOG.md"))).split("\n\n")[:1],
+        "vendor.verify": [l for l in page if l.startswith("- `vendor.verify`:")],
+        "vendor._is_kit_hook": [l for l in page if l.startswith("- `vendor._is_kit_hook`:")],
+    }
+    for where, lines in found.items():
+        assert len(lines) == 1, f"{where}: {len(lines)} lines, not one"
+    return {where: line for where, (line,) in found.items()}
 
 
 def _flatten(text: str) -> str:
