@@ -3918,31 +3918,16 @@ def _wrangler_data(i: Inputs, rel: str) -> tuple[dict | None, Words | None]:
     return data, None
 
 
-def _preview_urls_open(data: dict, json_config: bool) -> list[Words]:
-    """Where a Wrangler config leaves `preview_urls` other than `false`, in
-    both wordings: at its top, where leaving it out keeps what Cloudflare has
-    (Wrangler's docs: "If omitted, Wrangler does not change an existing
-    setting", and a new Worker's follows `workers_dev`), and in each
-    environment (`env`) that sets it, since an environment inherits the top's.
-    Only `true` is worded as turning it on; an environment is named as its
-    config writes it (`[env.x]`, or `"env": {"x": …}` in a JSON one)."""
-    top = data.get("preview_urls", None)
-    found = []
-    if "preview_urls" not in data:
-        found.append(Words("leaves `preview_urls` out, so Wrangler leaves the setting on Cloudflare as it is (on, for a new Worker with `workers_dev` on)",
-                           "no preview_urls (Wrangler keeps the existing setting; a new Worker's follows workers_dev)"))
-    elif top is True:
-        found.append(Words("says `preview_urls = true`", "preview_urls = true"))
-    elif top is not False:
-        found.append(Words("sets `preview_urls` to something other than `false`", "preview_urls not false"))
+def _preview_urls_open(data: dict) -> bool:
+    """Whether a Wrangler config leaves `preview_urls` other than `false`: at
+    its top, where leaving it out keeps what Cloudflare has (Wrangler's docs:
+    "If omitted, Wrangler does not change an existing setting", and a new
+    Worker's follows `workers_dev`), or in an environment (`env`) that sets
+    it, since an environment inherits the top's."""
     envs = data.get("env")
-    for name, env in (envs.items() if isinstance(envs, dict) else ()):
-        if isinstance(env, dict) and "preview_urls" in env and env["preview_urls"] is not False:
-            shown = _shown(str(name))
-            where = f'"env": {{{json.dumps(shown, ensure_ascii=False)}: …}}' if json_config else f"[env.{shown}]"
-            what = "turns `preview_urls` on" if env["preview_urls"] is True else "sets `preview_urls` to something other than `false`"
-            found.append(Words(f"{what} for its `{shown}` environment (`{where}`)", f"`{where}` preview_urls not false"))
-    return found
+    return data.get("preview_urls") is not False or any(
+        isinstance(env, dict) and env.get("preview_urls", False) is not False
+        for env in (envs.values() if isinstance(envs, dict) else ()))
 
 
 def _preview_urls_line(i: Inputs, page: str, configs: list[str]) -> Line:
@@ -3958,8 +3943,8 @@ def _preview_urls_line(i: Inputs, page: str, configs: list[str]) -> Line:
         if why:
             unread.append((_one_line(rel), why))
         else:
-            open_ += [(_one_line(rel), w) for w in _preview_urls_open(data, posixpath.basename(rel) in WRANGLER_JSON)]
-    files = Words(*(", ".join(dict.fromkeys(f"`{n}`" for n, _ in found)) for found in (open_, open_)))
+            open_ += [_one_line(rel)] if _preview_urls_open(data) else []
+    files = ", ".join(f"`{n}`" for n in open_)
     unread_new = "; ".join(f"`{n}` ({w.new})" for n, w in unread)
     unread_dev = "; ".join(f"`{n}` ({w.developer})" for n, w in unread)
     # Try-it links come through upgrade-setup's "Add try-it links", which needs a config at the root.
@@ -3970,14 +3955,14 @@ def _preview_urls_line(i: Inputs, page: str, configs: list[str]) -> Line:
         return Line(g, id_, "gap", Words(
             "Your project has sensitive data and try-it links are off in the kit's profile, but Cloudflare can still give its "
             "pull requests public links, which anyone with the link can open: "
-            + "; ".join(f"`{n}` {w.new}" for n, w in open_) + "." + also.new,
-            "[sensitive] patterns with previews off, but preview_urls isn't false in: "
-            + "; ".join(f"`{n}` ({w.developer})" for n, w in open_) + "." + also.developer,
+            + _s(len(open_), "this Wrangler config doesn't", "these Wrangler configs don't")
+            + f" say `preview_urls = false` throughout: {files}." + also.new,
+            f"[sensitive] patterns with previews off, but preview_urls isn't false throughout: {files}." + also.developer,
         ), Words(
-            f"Ask Claude to set `preview_urls = false` in {files.new} (in a JSON config, `\"preview_urls\": false`), for each "
+            f"Ask Claude to set `preview_urls = false` in {files} (in a JSON config, `\"preview_urls\": false`), for each "
             f"environment too, in a pull request, and turn **Preview URLs** off in the Worker's dashboard ({page}, step 7)."
             + (f" Or, to have try-it links, put Cloudflare Access on them first ({page}, step 7)." if at_root else ""),
-            f"Set `preview_urls = false` (JSON: `\"preview_urls\": false`) in {files.developer}, `[env.*]` included, and Preview URLs "
+            f"Set `preview_urls = false` (JSON: `\"preview_urls\": false`) in {files}, environments included, and Preview URLs "
             f"off in the dashboard" + ("; or put Cloudflare Access on them" if at_root else "") + f" ({page}, step 7).",
         ))
     names = ", ".join(f"`{_one_line(c)}`" for c in configs)
