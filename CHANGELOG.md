@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**The CLI never ends in a traceback because of where its output goes** (#328, with #838, #843 and #876). Every command's standard output now goes through one path in `workflow`'s `main`: into a closed pipe (`workflow doctor | head -1`), the command ends quietly with exit 141, as a shell reports a command a closed pipe stopped; a write that fails otherwise (a full disk) is one line on standard error, `workflow: couldn't write the output: <why>`, exit 1; and a character the output's encoding can't take (`PYTHONIOENCODING=ascii`) is written as Python's backslash escape (`\u2192`), the exit code unchanged. This covers `workflow doctor`, `workflow ready`'s line-by-line text (#838), `workflow merge-check`'s text (#843) and `workflow adopt`'s summary (#876), and every other command.
+**The CLI never ends in a traceback because of where its output goes** (#328, with #838). Every command's standard output now goes through one path in `workflow`'s `main`: into a closed pipe (`workflow doctor | head -1`), the command ends quietly with exit 141, as a shell reports a command a closed pipe stopped; and a write that fails otherwise (a full disk) is one line on standard error, `workflow: couldn't write the output: <why>`, exit 1. This covers `workflow doctor`, `workflow ready`'s line-by-line text (#838) and every other command. How a character the output's encoding can't take is written is unchanged (#1067).
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or doc a session reads changes. Tests: `tests/test_cli_output_errors.py`.
 

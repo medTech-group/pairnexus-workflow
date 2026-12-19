@@ -234,16 +234,13 @@ def _print_text(text: str, file=None) -> None:
     takes the text as it is; one whose encoding Python can't round-trip gets
     it in ASCII, escaped the same way."""
     stream = sys.stdout if file is None else file
-    print(_escaped(text, getattr(stream, "encoding", None)), file=stream)
-
-
-def _escaped(text, encoding):
+    encoding = getattr(stream, "encoding", None)
     if encoding:
         try:
             text = text.encode(encoding, "backslashreplace").decode(encoding)
         except (LookupError, UnicodeError):
             text = text.encode("ascii", "backslashreplace").decode("ascii")
-    return text
+    print(text, file=stream)
 
 
 class _OutputError(Exception):
@@ -251,12 +248,9 @@ class _OutputError(Exception):
 
 
 class _Stdout:
-    """Standard output while `main` runs a command (#328): text is written as
-    it is, and escaped as `_print_text` escapes it only where the output's
-    encoding refuses a character, so an output with its own error handler
-    (`replace`, `surrogateescape`) keeps it; a failed write raises
-    `_OutputError`, told apart from the command's own `OSError`s; its byte
-    `buffer` too."""
+    """Standard output while `main` runs a command (#328): a failed write
+    raises `_OutputError`, told apart from the command's own `OSError`s; its
+    byte `buffer` too."""
 
     def __init__(self, stream):
         self._stream = stream
@@ -269,10 +263,7 @@ class _Stdout:
         return _Stdout(self._stream.buffer)
 
     def write(self, s):
-        try:
-            return self._do("write", s)
-        except UnicodeEncodeError:
-            return self._do("write", _escaped(s, getattr(self._stream, "encoding", None)))
+        return self._do("write", s)
 
     def flush(self):
         return self._do("flush")

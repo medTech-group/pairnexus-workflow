@@ -1,16 +1,13 @@
 """The `workflow` CLI never ends in a traceback because of where its output
-goes (#328, with #838, #843 and #876 closed into it): `cli.main` writes every
-command's standard output through one path, so
+goes (#328, with #838 closed into it): `cli.main` writes every command's
+standard output through one path, so
 
 - a closed pipe ends the command quietly, exit 141 (128 + SIGPIPE, as a shell
   reports a command a closed pipe stopped);
-- any other write error (a full disk) is one line on standard error, exit 1;
-- a character the output's encoding can't take is written as Python's
-  backslash escape (`\\u2192`), the command's exit code unchanged.
+- any other write error (a full disk) is one line on standard error, exit 1.
 
 Run through `cli.main` with standard output replaced, and as subprocesses
-with the cases the audit reproduced (`workflow doctor` into a closed pipe and
-under `PYTHONIOENCODING=ascii:strict`).
+with the case the audit reproduced (`workflow doctor` into a closed pipe).
 """
 
 import errno
@@ -22,7 +19,6 @@ import sys
 
 from changelog_notes import entry, released
 from conftest import KIT
-from test_adopt import _starter
 from workflow import cli
 
 CLI = KIT / "scripts/workflow.py"
@@ -236,156 +232,27 @@ def test_a_hooks_own_failure_is_still_its_own_line(monkeypatch, capsys, tmp_path
     assert capsys.readouterr().err == "workflow repair hook failed (RuntimeError: boom); it did nothing this time\n"
 
 
-# An output that can't take a character.
-
-
-def _ascii(monkeypatch, tmp_path):
-    _env(monkeypatch, tmp_path)
-    raw = io.BytesIO()
-    out = io.TextIOWrapper(raw, encoding="ascii", errors="strict", newline="\n")
-    monkeypatch.setattr(sys, "stdout", out)
-    return out, raw
-
-
-def test_doctor_under_strict_ascii_escapes_and_keeps_its_exit_code(monkeypatch, capsys, tmp_path):
-    out, raw = _ascii(monkeypatch, tmp_path)
-    code = cli.main(["doctor"])
-    out.flush()
-    err = capsys.readouterr().err
-    assert "Traceback" not in err and "UnicodeEncodeError" not in err
-    assert code == 0
-    text = raw.getvalue().decode("ascii")
-    assert "\\xa7" in text  # doctor's `§`, the character the audit's traceback named
-
-
-def test_out_under_strict_ascii_escapes(monkeypatch, capsys, tmp_path):
-    """#843: merge-check's text, and every other command's, prints through `_out`."""
-    out, raw = _ascii(monkeypatch, tmp_path)
-    monkeypatch.setattr(cli, "cmd_version", lambda a: cli._out("a … b → .claude/é😀中.md") or 0)
-    assert cli.main(["version", "--repo"]) == 0
-    out.flush()
-    assert raw.getvalue().decode("ascii") == "a \\u2026 b \\u2192 .claude/\\xe9\\U0001f600\\u4e2d.md\n"
-
-
-def _own_handler(monkeypatch, tmp_path, encoding, errors, text):
-    """Run a command printing `text` through `cli.main` into an output with its own error handler; its bytes."""
-    _env(monkeypatch, tmp_path)
-    raw = io.BytesIO()
-    out = io.TextIOWrapper(raw, encoding=encoding, errors=errors, newline="\n")
-    monkeypatch.setattr(sys, "stdout", out)
-    monkeypatch.setattr(cli, "cmd_version", lambda a: cli._out(text) or 0)
-    assert cli.main(["version", "--repo"]) == 0
-    out.flush()
-    return raw.getvalue()
-
-
-def test_an_output_with_its_own_replace_handler_keeps_it(monkeypatch, capsys, tmp_path):
-    """`PYTHONIOENCODING=ascii:replace`: the output's own `?`, not a backslash escape."""
-    assert _own_handler(monkeypatch, tmp_path, "ascii", "replace", "a \u00a7 b") == b"a ? b\n"
-
-
-def test_an_output_with_its_own_surrogateescape_handler_keeps_it(monkeypatch, capsys, tmp_path):
-    """UTF-8 mode or a POSIX locale: a byte read from a file name is written back as that byte."""
-    assert _own_handler(monkeypatch, tmp_path, "utf-8", "surrogateescape", "a \udcff b") == b"a \xff b\n"
-
-
-MERGE_NAME = ".claude/\u00e9\U0001f600\u4e2d.md"
-MERGE_ESCAPED = ".claude/\\xe9\\U0001f600\\u4e2d.md"
-
-
-def _merge_check_args(root) -> list[str]:
-    """merge-check's files for a pull request that changes the kit file `MERGE_NAME`, every other rule holding."""
-    import test_merge_check as mc
-
-    (root / ".claude/workflow").mkdir(parents=True)
-    (root / ".claude/workflow/profile.toml").write_text(
-        mc.PROFILE.format(owner="owner", checks='["tests"]', none="false", ruleset=""), encoding="utf-8")
-    data = mc.inputs()
-    data["files"] = [{"filename": "src/app.py"}, {"filename": MERGE_NAME}]
-    args = ["merge-check"]
-    for name in mc.FLAGS:
-        (root / f"{name}.json").write_text(json.dumps(data[name]), encoding="utf-8")
-        args += [f"--{name}", str(root / f"{name}.json")]
-    return args
-
-
-def test_merge_check_under_strict_ascii_escapes(monkeypatch, capsys, tmp_path):
-    """#843: merge-check's text, naming a kit file ASCII can't take, through `cli.main`."""
-    out, raw = _ascii(monkeypatch, tmp_path)
-    monkeypatch.setenv("WORKFLOW_EXPERIENCE", "developer")
-    assert cli.main(_merge_check_args(tmp_path)) == 0
-    out.flush()
-    err = capsys.readouterr().err
-    assert "Traceback" not in err and "UnicodeEncodeError" not in err
-    assert MERGE_ESCAPED in raw.getvalue().decode("ascii")
-
-
-def test_merge_check_under_pythonioencoding_ascii_as_a_subprocess(tmp_path):
-    p = subprocess.run([sys.executable, "-B", str(CLI), *_merge_check_args(tmp_path)], cwd=tmp_path, capture_output=True,
-                       timeout=120, env=_subenv(tmp_path, PYTHONIOENCODING="ascii", WORKFLOW_EXPERIENCE="developer"))
-    assert b"Traceback" not in p.stderr, p.stderr
-    assert p.returncode == 0, p.stderr
-    assert MERGE_ESCAPED in p.stdout.decode("ascii")
-
-
-def test_utf8_output_is_unchanged(monkeypatch, capsys, tmp_path):
-    _env(monkeypatch, tmp_path)
-    raw = io.BytesIO()
-    out = io.TextIOWrapper(raw, encoding="utf-8", errors="strict", newline="\n")
-    monkeypatch.setattr(sys, "stdout", out)
-    monkeypatch.setattr(cli, "cmd_version", lambda a: cli._out("a … b → é😀") or 0)
-    assert cli.main(["version", "--repo"]) == 0
-    out.flush()
-    assert raw.getvalue().decode("utf-8") == "a … b → é😀\n"
-
-
 def test_main_leaves_standard_output_as_it_found_it(monkeypatch, capsys, tmp_path):
-    out, _ = _ascii(monkeypatch, tmp_path)
+    _env(monkeypatch, tmp_path)
+    out = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
     cli.main(["version", "--repo"])
     assert sys.stdout is out
 
 
-def test_doctor_under_pythonioencoding_ascii_strict_as_a_subprocess(tmp_path):
-    p = subprocess.run([sys.executable, str(CLI), "doctor"], cwd=tmp_path, capture_output=True, timeout=120,
-                       env=_subenv(tmp_path, PYTHONIOENCODING="ascii:strict"))
-    assert b"Traceback" not in p.stderr, p.stderr
-    assert p.returncode == 0, p.stderr
-    assert "\\xa7" in p.stdout.decode("ascii")
-
-
-def test_adopt_under_pythonioencoding_ascii_as_a_subprocess(tmp_path):
-    """#876: adopt's summary, whose CODEOWNERS line holds `→`."""
-    copy = _starter(tmp_path / "copy")
-    p = subprocess.run([sys.executable, "-B", str(CLI), "adopt", "--owner=ada", "--repo=ada/my-notes", "--name=My Notes!"],
-                       cwd=copy, capture_output=True, timeout=120, env=_subenv(copy, PYTHONIOENCODING="ascii"))
-    assert b"Traceback" not in p.stderr, p.stderr
-    assert p.returncode == 0, p.stderr
-    assert "Changed .github/CODEOWNERS: @old-owner \\u2192 @ada" in p.stdout.decode("ascii").splitlines()
-
-
-def test_adopts_refusal_under_pythonioencoding_ascii_as_a_subprocess(tmp_path):
-    """#876: the refusal goes to standard error, which Python always writes with backslash escapes."""
-    copy = _starter(tmp_path / "copy")
-    p = subprocess.run([sys.executable, "-B", str(CLI), "adopt", "--owner=ada", "--repo=ada/caf\u00e9", "--name=x"],
-                       cwd=copy, capture_output=True, timeout=120, env=_subenv(copy, PYTHONIOENCODING="ascii"))
-    assert b"Traceback" not in p.stderr, p.stderr
-    assert p.returncode == 1
-    assert p.stderr.decode("ascii").startswith("workflow adopt: ")
-
-
 def test_the_changelog_notes_it_and_version_is_not_bumped():
-    note = entry("#328, with #838, #843 and #876")
+    note = entry("#328, with #838")
     assert "closed pipe" in note
     assert "`VERSION` is unchanged" in note
     assert "tests/test_cli_output_errors.py" in note
     assert (KIT / "VERSION").read_text(encoding="utf-8").strip() == released()
 
 
-def test_the_architecture_page_gives_one_rule_for_printing():
-    """The `_print_text` line and the `_Stdout` line agree: inside `main` a command prints as it likes."""
+def test_the_architecture_page_leaves_escaping_to_print_text():
+    """`_Stdout` doesn't escape (#1067's): the `_print_text` line keeps its rule, and the `_Stdout` line claims none."""
     lines = (KIT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8").splitlines()
     text = next(l for l in lines if l.startswith("- `_print_text`: in `cli.py`"))
     stdout = next(l for l in lines if l.startswith("- `_Stdout`: in `cli.py`"))
-    assert "calls it rather than printing directly" not in text
-    assert "`_Stdout`" in text and "a stream `main` doesn't wrap" in text
-    assert "A command prints as it likes" in stdout
+    assert "calls it rather than printing directly" in text
+    assert "`_Stdout`" not in text
+    assert "escape" not in stdout and "prints as it likes" not in stdout
