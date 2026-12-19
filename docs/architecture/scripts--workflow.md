@@ -78,6 +78,7 @@ A small page: only the lines changes have written so far. The rest of the folder
 - `section_problem`: in `charter.py`, why a tracking issue's body has no one charter section (one `<!-- workflow-charter:begin -->`, then one `<!-- workflow-charter:end -->`), or None. `splice` and `workflow state put` refuse a body through it, in its words, rather than each counting the markers (#324).
 - `issue_number`: in `state.py`, a tracking issue's number written one way only (digits, no sign, space or leading zero, at most 18), or None. `workflow state`'s `--issue` and `recorded_issue` read a number through it.
 - `record_issue` and `recorded_issue`: in `state.py`, the one writer and reader of the run's tracking issue's number in `ISSUE_FILE` (`.workflow/run/issue`, git-ignored with the rest of `.workflow/`): its number and a newline. `workflow state init` and `state put` record it with `--issue`; writing the number already there writes nothing, and another replaces it whole. The reader gives None for no file or one it can't read as one number; the guard (#325) reads which issue is the run's through it (#324).
+- `_PATH_END`: in `doctor.py`, where a path written in a message ends: never where a name goes on, as `proj2` goes on from `proj`. `_relative` leaves the checkout's path out, and `_scrubbed` the home directory, only there (#329).
 
 ## Rules
 
