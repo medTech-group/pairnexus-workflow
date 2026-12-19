@@ -3777,7 +3777,7 @@ def check_previews(i: Inputs) -> list[Line]:
         return lines
     p = i.profile.previews
     if not p.on:
-        urls = [_preview_urls_line(i, page, configs)] if i.profile.sensitive_patterns and configs else []
+        urls = _preview_urls_line(i, page, configs) if i.profile.sensitive_patterns and configs else []
         at_root = [c for c in configs if "/" not in c]
         if p.section:  # turned off on purpose: no offer, so never a nag
             # The upgrade needs a Wrangler config at the root, so it's named only beside one.
@@ -3930,57 +3930,46 @@ def _preview_urls_open(data: dict) -> bool:
         for env in (envs.values() if isinstance(envs, dict) else ()))
 
 
-def _preview_urls_line(i: Inputs, page: str, configs: list[str]) -> Line:
+def _preview_urls_line(i: Inputs, page: str, configs: list[str]) -> list[Line]:
     """`previews.preview_urls`, on a project with `[sensitive]` patterns and
     try-it links off in the profile (#331): every Wrangler config must say
     `preview_urls = false`, or its pull requests can still get public links.
-    A gap naming each config that doesn't; `cant_check` when none is open but
-    one can't be read; fine when each says `false`."""
+    A gap naming each config that doesn't; fine when each says `false`. A
+    config it can't read is never counted as saying `false`: with none
+    open, there's no line."""
     g, id_ = "Previews", "previews.preview_urls"
-    open_, unread = [], []
+    open_, unread = [], False
     for rel in configs:
         data, why = _wrangler_data(i, rel)
         if why:
-            unread.append((_one_line(rel), why))
+            unread = True
         else:
             open_ += [_one_line(rel)] if _preview_urls_open(data) else []
     files = ", ".join(f"`{n}`" for n in open_)
-    unread_new = "; ".join(f"`{n}` ({w.new})" for n, w in unread)
-    unread_dev = "; ".join(f"`{n}` ({w.developer})" for n, w in unread)
     # Try-it links come through upgrade-setup's "Add try-it links", which needs a config at the root.
     at_root = any("/" not in c for c in configs)
     if open_:
-        also = Words(f" It couldn't read {unread_new} to check {'them' if len(unread) > 1 else 'it'} too.",
-                     f" Unread: {unread_dev}.") if unread else NONE
-        return Line(g, id_, "gap", Words(
+        return [Line(g, id_, "gap", Words(
             "Your project has sensitive data and try-it links are off in the kit's profile, but Cloudflare can still give its "
             "pull requests public links, which anyone with the link can open: "
             + _s(len(open_), "this Wrangler config doesn't", "these Wrangler configs don't")
-            + f" say `preview_urls = false` throughout: {files}." + also.new,
-            f"[sensitive] patterns with previews off, but preview_urls isn't false throughout: {files}." + also.developer,
+            + f" say `preview_urls = false` throughout: {files}.",
+            f"[sensitive] patterns with previews off, but preview_urls isn't false throughout: {files}.",
         ), Words(
             f"Ask Claude to set `preview_urls = false` in {files} (in a JSON config, `\"preview_urls\": false`), for each "
             f"environment too, in a pull request, and turn **Preview URLs** off in the Worker's dashboard ({page}, step 7)."
             + (f" Or, to have try-it links, put Cloudflare Access on them first ({page}, step 7)." if at_root else ""),
             f"Set `preview_urls = false` (JSON: `\"preview_urls\": false`) in {files}, environments included, and Preview URLs "
             f"off in the dashboard" + ("; or put Cloudflare Access on them" if at_root else "") + f" ({page}, step 7).",
-        ))
-    names = ", ".join(f"`{_one_line(c)}`" for c in configs)
+        ))]
     if unread:
-        return Line(g, id_, "cant_check", Words(
-            f"Can't check whether Cloudflare can give your pull requests public links on a project with sensitive data: "
-            f"`preview_urls` can't be read in {unread_new}.",
-            f"preview_urls unchecked ([sensitive], previews off): {unread_dev}.",
-        ), Words(
-            f"Ask Claude to correct {', '.join(f'`{n}`' for n, _ in unread)} so Cloudflare can read {'them' if len(unread) > 1 else 'it'}, "
-            f"then run this again: with sensitive data and try-it links off, each Wrangler config needs `preview_urls = false` ({page}, step 7).",
-            f"Make {', '.join(f'`{n}`' for n, _ in unread)} readable; each config needs `preview_urls = false` ({page}, step 7).",
-        ))
-    return Line(g, id_, "fine", Words(
+        return []
+    names = ", ".join(f"`{_one_line(c)}`" for c in configs)
+    return [Line(g, id_, "fine", Words(
         f"Your project has sensitive data and try-it links are off, and each Wrangler config says `preview_urls = false` ({names}), "
         "so Cloudflare gives its pull requests no public links.",
         f"[sensitive] with previews off: preview_urls = false in {names}.",
-    ))
+    ))]
 
 
 # Every check, in the order its lines show when they are equally serious: the
