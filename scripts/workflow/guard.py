@@ -6137,7 +6137,8 @@ def check_powershell(inp: dict, profile: Profile, role: str, root: Path, cwd: st
     conductor sessions are refused it; an attended session gets the can't-decide
     rule (#53) on its text: a push or a merge is asked (refused in solo mode),
     anything else is left alone. A session that doesn't write code (#340) is
-    refused any PowerShell whose text names a code path, even to read it."""
+    refused any PowerShell whose text names a code path, even to read it, and
+    asked one naming a `gh … api` ref write's route (#423)."""
     # The guard can't read PowerShell, so it can't tell the branch stays as it is: no prototype exception (#393).
     hit = _powershell_code(inp, replace(code, no_prototype="PowerShell"), root, cwd) if code is not None else None
     if hit:
@@ -6149,17 +6150,34 @@ def check_powershell(inp: dict, profile: Profile, role: str, root: Path, cwd: st
     if role != "attended":
         return Decision("deny", POWERSHELL_REFUSAL)
     what = fallback.push_or_merge({"tool_name": "PowerShell", "tool_input": inp})
-    if not what:
-        return ALLOW
     command = inp.get("command") if isinstance(inp.get("command"), str) else ""
-    if profile.ruleset is False:
+    ref = code is not None and _powershell_ref_write(command)  # GitHub's own ref writes (#423)
+    if not what and not ref:
+        return ALLOW
+    if what and profile.ruleset is False:
         refusal = SoloRefusal(f"a {what} in PowerShell, which the kit can't read", "unknown", "run it through Bash instead, where the kit can tell")
         return _solo_deny(refusal, profile, root, command, _text_holds_sensitive(command, profile))
-    return Decision(
-        "ask",
+    asks = [
         f"the guard can't read PowerShell, so it can't check this {what} (which branch, which pull request); "
-        "allow it only if you mean to, or run it through Bash, which the guard can check",
-    )
+        "allow it only if you mean to, or run it through Bash, which the guard can check"
+    ] if what else []
+    if ref:
+        asks.append(
+            "the guard can't read PowerShell, so it can't tell what this `gh api` call puts on a branch; "
+            f"{code.writes_none}: allow it only if it puts no `prototype/*` branch's code on a branch that isn't one, "
+            "or run it through Bash, which the guard can check"
+        )
+    return Decision("ask", "\n".join(asks))
+
+
+# A `gh … api` call naming a ref write's route, as PowerShell's text gives it (any case, a backtick continuation joined).
+_PS_REF_WRITE = re.compile(r"\bgh(?:\.exe)?\b.*?\bapi\b.*?(?:\bgit/refs\b|\bmerges\b|\bbranches/\S+/rename\b)", re.I | re.S)
+
+
+def _powershell_ref_write(text: str) -> bool:
+    """Whether a statement of PowerShell's text names a `gh … api` ref write's route (`git/refs`, `merges`, `branches/…/rename`)."""
+    joined = text.replace("\r\n", "\n").replace("`\n", " ")
+    return any(_PS_REF_WRITE.search(part) for part in re.split(r"[;&|\n]", joined))
 
 
 # ---------- who writes code (#340) ----------

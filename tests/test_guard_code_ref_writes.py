@@ -361,6 +361,31 @@ def test_guard_3(tmp_path, monkeypatch, capsys):
         assert d == "allow", (role, why)
 
 
+def test_guard_4(tmp_path, monkeypatch, capsys):
+    from test_guard_code_writers import powershell
+
+    root, proto, main = _prepared(tmp_path)
+    other, oproto, _ = _prepared(tmp_path / "any", "any")
+    asked = (
+        f"gh api repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -f sha={proto}",
+        "gh api -X POST repos/acme/demo/merges -f base=feature -f head=prototype/x",
+        "GH.exe API -X POST repos/acme/demo/branches/prototype/x/rename -f new_name=f2",
+    )
+    for command in asked:
+        d, why = _decide(monkeypatch, capsys, root, powershell(command), None)
+        assert d == "ask" and "allow it only if it puts no `prototype/*` branch's code" in why, (command, why)
+        d, why = _decide(monkeypatch, capsys, root, {**powershell(command), "permission_mode": "dontAsk"}, None)
+        assert d == "deny", (command, why)
+        assert _decide(monkeypatch, capsys, root, powershell(command), "conductor")[0] == "deny", command
+        assert _decide(monkeypatch, capsys, other, powershell(command.replace(proto, oproto)), None)[0] == "allow", command
+    # A push beside it: both asked.
+    d, why = _decide(monkeypatch, capsys, root, powershell(asked[1] + "; git push origin feature"), None)
+    assert d == "ask" and "push" in why and "allow it only if it puts no `prototype/*` branch's code" in why, why
+    for command in ("gh api repos/acme/demo/issues", "gh api -X POST repos/acme/demo/git/blobs -f content=x", "Get-Date"):
+        d, why = _decide(monkeypatch, capsys, root, powershell(command), None)
+        assert d == "allow", (command, why)
+
+
 # ---------- the same calls carrying no prototype code: as today ----------
 
 
