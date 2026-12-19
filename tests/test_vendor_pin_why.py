@@ -6,6 +6,7 @@ import os
 import shutil
 
 import pytest
+from changelog_notes import entry
 from conftest import git
 from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
 
@@ -143,11 +144,23 @@ def test_what_git_prints_is_shown_escaped_and_cut(mattpocock, kit, proj, capsys,
     assert "…), but the kit pins" in line
 
 
-def test_a_git_that_fails_otherwise_is_quoted(mattpocock, kit, proj, capsys, tmp_path, monkeypatch):
-    _stub_git(tmp_path, monkeypatch, "echo 'fatal: detected dubious ownership' >&2\nexit 128")
+def test_a_git_that_fails_otherwise_is_quoted(mattpocock, kit, proj, capsys):
+    """An empty checkout (no commit yet): git's own first line, cut."""
+    shutil.rmtree(mattpocock / ".git")
+    git(mattpocock, "init", "-q")
     _install_and_strict(
-        kit, proj, mattpocock, capsys, '`git rev-parse HEAD` failed (exit 128): "fatal: detected dubious ownership"'
+        kit, proj, mattpocock, capsys,
+        '`git rev-parse HEAD` failed (exit 128): "fatal: ambiguous argument \'HEAD\': unknown revision or path …',
     )
+
+
+def test_the_changelog_note_gives_a_failure_git_still_gives():
+    """git skips its owner check when given `--git-dir`, so the note never
+    offers that failure as an example, and says such a checkout is read."""
+    note = entry("#1058").split("\n\n")[0]
+    assert "dubious ownership" not in note
+    assert "fatal: ambiguous argument 'HEAD'" in note
+    assert "owned by another user" in note
 
 
 def test_a_git_that_fails_silently(mattpocock, kit, proj, capsys, tmp_path, monkeypatch):
