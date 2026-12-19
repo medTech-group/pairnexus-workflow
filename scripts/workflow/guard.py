@@ -8174,7 +8174,8 @@ def _push_recurses(p: _Push, cfg: dict[str, list[str]]) -> bool:
 # The settings that turn a push's submodule recursion on (#420), as `-c`, `--config-env` or a config variable sets them.
 _RECURSE_KEYS = re.compile(r"(?i)\s*(push\.recursesubmodules|submodule\.recurse)(=|$)", re.S)
 _RECURSE_SECTIONS = re.compile(r"(?i)submodule(\.|$)")
-_CORE_CONFIG_KEYS = re.compile(r"(?i)\s*(core|extensions)(\.|$)", re.S)  # the guard (#420)
+_CORE_CONFIG_KEYS = re.compile(r"(?i)\s*core(\.|$)", re.S)  # what may change where git finds a repository's work tree (#420)
+_EXTENSIONS_KEYS = re.compile(r"(?i)\s*extensions(\.|$)", re.S)  # what may change which config files git reads (#420)
 _RECURSES = (
     "with submodule recursion on (`--recurse-submodules`, `push.recurseSubmodules` or `submodule.recurse`), git also "
     "pushes the submodules' new commits, which the guard doesn't read"
@@ -8198,7 +8199,7 @@ def _may_recurse(
     if p.recurse is not None and not _push_recurses(p, cfg):
         return False, "", ""  # its own option turns it off
     env = _push_env(segs, seg, _PUSH_ENV)
-    changed, sets, tracked, moved, redirect = _reads_changed(segs, seg, root, d, glob, cfg)
+    changed, sets, tracked, moved, redirect, core = _reads_changed(segs, seg, root, d, glob, cfg)
     if env:
         return True, f"the command sets `{env}`, which may change what git reads", "none"
     if redirect:
@@ -8208,6 +8209,8 @@ def _may_recurse(
     own = _push_recurses(p, cfg) or (p.recurse is None and (any(_RECURSE_KEYS.match(k) for k in cs) or bool(_push_env_config(segs, seg, _RECURSE_KEYS))))
     if not (own or (p.recurse is None and sets)):
         return False, "", ""
+    if core:
+        return True, f"another part of the command, `{core}`, may change what git reads", "none"
     if moved or (tracked and (tags or not all(_fixed_source(d, glob, src) for src in srcs))):
         return True, f"another part of the command, `{moved or tracked}`, may move the refs git reads to find them", "none"
     cause = f"another part of the command, `{sets}`, may turn submodule recursion on" if sets and not own else ""
@@ -8243,7 +8246,7 @@ def _push_memo(key: tuple, read):
     return _PUSH_MEMO[key]
 
 
-def _reads_changed(segs: list[Seg], seg: Seg, root: Path, d: str, glob: list[str], cfg: dict[str, list[str]]) -> tuple[str, str, str, str, str]:
+def _reads_changed(segs: list[Seg], seg: Seg, root: Path, d: str, glob: list[str], cfg: dict[str, list[str]]) -> tuple[str, str, str, str, str, str]:
     """What else in the command may change what git reads to push the
     submodules of the repository at `d` (the guard, #420), each the first
     such part, by `_part_label`, else "": (one that may change it), (a `git
@@ -8252,19 +8255,21 @@ def _reads_changed(segs: list[Seg], seg: Seg, root: Path, d: str, glob: list[str
     `set-head`, another push), (one that may move others). A program it
     can't read into (`npm test`), a read and a write elsewhere count as
     none. Each part is read once for the command (`_parts_read`), however
-    many pushes it holds. Last, the guard's own reading of the push's
-    redirects, else ""."""
+    many pushes it holds. Then the guard's own reading of the push's
+    redirects, else ""; last, a `git config` that may move where git finds
+    the work tree (`core.*`, or another setting in a file git doesn't
+    read), which counts only with recursion on, else ""."""
     firsts = _push_memo(("parts read", id(segs), d, tuple(glob)), lambda: _parts_read(segs, root, d, glob, cfg))
     got = [next((label for s, label in kind if s is not seg), "") for kind in firsts]
     own = next((r for r in seg.redirects if r != "/dev/null" and _writes_git_file(seg, r, False, False, d, glob)), "")  # the guard
-    return got[0], got[1], got[2], got[3], own
+    return got[0], got[1], got[2], got[3], own, got[4]
 
 
 def _parts_read(segs: list[Seg], root: Path, d: str, glob: list[str], cfg: dict[str, list[str]]) -> list[list[tuple[Seg, str]]]:
     """For each of `_reads_changed`'s kinds, the first two parts of the
     command of that kind, with their labels: one push among them, the other
     is the first that isn't it."""
-    firsts: list[list[tuple[Seg, str]]] = [[], [], [], []]
+    firsts: list[list[tuple[Seg, str]]] = [[], [], [], [], []]
     for s in segs:
         if not s.words:
             continue
@@ -8289,19 +8294,29 @@ def _tracking_only(d: str, glob: list[str], cfg: dict[str, list[str]]) -> bool:
     )  # fmt: skip
 
 
-def _part_reads(s: Seg, root: Path, d: str, glob: list[str], cfg: dict[str, list[str]]) -> tuple[str, str, str, str]:
+def _part_reads(s: Seg, root: Path, d: str, glob: list[str], cfg: dict[str, list[str]]) -> tuple[str, str, str, str, str]:
     """One part of the command, as `_reads_changed` reads it: its label for
     each kind it is, else ""."""
-    changed = sets = tracked = moved = ""
+    changed = sets = tracked = moved = core = ""
     label = _part_label(s)
     args = _part_git(s)
     if s.fed:
-        return label, "", "", ""
+        return label, "", "", "", ""
     what = _config_changes(args[1:]) if args and args[0] == "config" else None
     if what == "recurse":
         sets = label
+    elif what == "file":  # a file git reads, or one it can't place, changes what git reads; another, `core`'s way
+        vals: dict[str, list[str]] = {}
+        _config_args(args[1:], vals)
+        files = vals.get("--file", []) + vals.get("-f", [])
+        g = _commit_git(s.words)
+        if not files or any((g is None or g[2] is not None) and not os.path.isabs(f) or _writes_git_file(s, f, False, False, d, glob) for f in files):
+            return label, "", "", "", ""
+        core = label
+    elif what == "core":
+        core = label
     elif what is not None:
-        return label, "", "", ""
+        return label, "", "", "", ""
     words = [a for a in args[1:] if not a.startswith("-")] if args else []
     if args and (args[0] == "fetch" or args[0] in _PUSH_CMDS or (args[0] == "remote" and words[:1] in (["update"], ["prune"], ["set-head"]))):
         plain = args[0] != "fetch" or all(a in _FETCH_PLAIN for a in args[1:] if a.startswith("-")) and ("--multiple" in args or len(words) <= 1)
@@ -8316,16 +8331,16 @@ def _part_reads(s: Seg, root: Path, d: str, glob: list[str], cfg: dict[str, list
         if posixpath.basename(s.words[0]) == "cp" and any(_CP_LINKS.fullmatch(a) for a in s.words[1:]):
             _copy_targets("ln", s.words, s, root, t)  # the guard
     except Exception:  # a write it can't read
-        return label, sets, tracked, moved
+        return label, sets, tracked, moved, core
     named = [(x, False) for x in t.files if x != "/dev/null"] + [(x, True) for x in t.trees + t.links]
     named += [(r, True) for r, _c in t.searched] + [(start, True) for *_n, start in t.named_from_root]
     named += [(x, False) for x in _one_liner_paths(s)]  # the guard
     if t.unknown:
-        return label, sets, tracked, moved
+        return label, sets, tracked, moved, core
     walk = posixpath.basename(s.words[0]) not in _RM_LIKE | _TOUCH_LIKE  # the guard
     if any(_writes_git_file(s, tgt, tree, walk, d, glob) for tgt, tree in named):
         changed = label
-    return changed, sets, tracked, moved
+    return changed, sets, tracked, moved, core
 
 
 def _writes_git_file(s: Seg, tgt: str, tree: bool, walk: bool, d: str, glob: list[str]) -> bool:
@@ -8739,7 +8754,9 @@ def _config_changes(rest: list[str]) -> str | None:
     """What a `git config` command may change that a push reads: "url" (a
     setting that may rewrite a URL a push is given, or one the guard can't
     read), "config" (another push setting), "recurse" (a setting of
-    submodule recursion, #420), "core" (the guard, #420), else None."""
+    submodule recursion, #420), "reads" (`extensions.*`, which changes the
+    config files git reads), "file" (another setting, in a file of its own:
+    `--file`), "core" (`core.*`), else None (#420)."""
     opts, words = _config_args(rest)
     if opts is None:
         return "url"  # an option it can't read: anything
@@ -8761,8 +8778,12 @@ def _config_changes(rest: list[str]) -> str | None:
         recurse = [k for k in names if _RECURSE_KEYS.match(k)]
     if not hit and recurse:
         return "recurse"
-    if not hit:  # the guard (#420); else another setting (`user.email`): no push reads it
-        return "core" if {"-f", "--file"} & opts or any(_CORE_CONFIG_KEYS.match(k) for k in names) else None
+    if not hit:  # else another setting (`user.email`): no push reads it
+        if {"-f", "--file"} & opts:
+            return "file"
+        if any(_EXTENSIONS_KEYS.match(k) for k in names):
+            return "reads"
+        return "core" if any(_CORE_CONFIG_KEYS.match(k) for k in names) else None
     return "url" if any(_URL_CONFIG_KEYS.match(k) or _key_spelled(k) for k in hit) else "config"
 
 
@@ -8776,10 +8797,11 @@ def _other_git(words: list[str]) -> list[str] | None:
     return [name[4:], *words[1:]] if name.startswith("git-") and len(name) > 4 else None
 
 
-def _config_args(rest: list[str]) -> tuple[set[str] | None, list[str]]:
+def _config_args(rest: list[str], values: dict[str, list[str]] | None = None) -> tuple[set[str] | None, list[str]]:
     """(`git config`'s options, each long one spelled out as git reads a
     unique prefix, or None when one is ambiguous or unknown; its other
-    words, options' values left out)."""
+    words, options' values left out). `values`, when given, gets each
+    option's values, by the option as spelled out."""
     opts: set[str] = set()
     words, i, ok = [], 0, True
     while i < len(rest):
@@ -8789,19 +8811,24 @@ def _config_args(rest: list[str]) -> tuple[set[str] | None, list[str]]:
             words += rest[i:]
             break
         if a.startswith("--"):
-            name, eq, _ = a[2:].partition("=")
+            name, eq, v = a[2:].partition("=")
             cands = [o for o in _CONFIG_LONGS if o == name] or [o for o in _CONFIG_LONGS if o.startswith(name)] if name else []
             if len(cands) != 1:
                 ok = False
                 continue
             o = "--" + cands[0]
             opts.add(o)
-            i += 1 if o in _CONFIG_VALUES and not eq else 0
+            if o in _CONFIG_VALUES:
+                if values is not None:
+                    values.setdefault(o, []).append(v if eq else rest[i] if i < len(rest) else "")
+                i += 0 if eq else 1
             continue
         if a.startswith("-") and len(a) > 1:
             for k, ch in enumerate(a[1:], 1):
                 opts.add("-" + ch)
                 if "-" + ch in _CONFIG_VALUES:
+                    if values is not None:
+                        values.setdefault("-" + ch, []).append(a[k + 1 :] if k < len(a) - 1 else rest[i] if i < len(rest) else "")
                     i += 1 if k == len(a) - 1 else 0
                     break
             continue

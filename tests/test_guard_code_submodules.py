@@ -804,6 +804,31 @@ def test_the_guard_round_3_g(tmp_path, monkeypatch, capsys, before):
         assert hook(monkeypatch, capsys, root, _off(command), role) == ("allow", ""), role
 
 
+@pytest.mark.parametrize("with_submodule", [False, True])
+@pytest.mark.parametrize("before", ["git config core.bare false && ", "git config --file notes.cfg user.name t && ", "git config -fnotes.cfg core.bare true && "])
+def test_a_config_write_that_cant_turn_recursion_on_decides_as_today(tmp_path, monkeypatch, capsys, before, with_submodule):
+    """With recursion off, a `git config` of `core.*`, or of a file git
+    doesn't read, can't turn it on: the push decides as today. (With
+    recursion on, `core.bare` and the like still count: test_the_guard_round_3_b
+    and _g.)"""
+    root = _with_submodule(tmp_path) if with_submodule else _clone(tmp_path)
+    if not with_submodule:
+        _commit(root, "docs/guide.md")
+    command = before + "git push origin feature"
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, root, command, role) == ("allow", ""), (command, role)
+
+
+@pytest.mark.parametrize("before", ["git config --file .git/config user.name t && ", "git -C sub config --file notes.cfg user.name t && "])
+def test_a_config_write_to_a_file_git_may_read_still_counts(subs, monkeypatch, capsys, before):
+    """A `--file` git reads, or one the guard can't place, may still turn
+    recursion on."""
+    command = before + "git push origin feature"
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    assert hook(monkeypatch, capsys, subs, command, "conductor")[0] == "deny"
+
+
 def _pass_1_a(tmp_path):
     """The guard (pass 1)."""
     root = _clone(tmp_path)
