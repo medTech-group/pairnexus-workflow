@@ -130,6 +130,17 @@ def test_a_long_checks_path_that_cant_be_read_is_named_by_its_file_name(tmp_path
         assert "…" in ln["message"] and str(tmp_path) not in ln["message"], ln
 
 
+def test_a_long_json_errors_text_keeps_its_reason_beside_the_file_name(tmp_path):
+    # Python's only long ValueError here: a number past its digit limit. Its
+    # reason is at its start, so the text is cut at its end, never its middle.
+    f = _long_dir(tmp_path) / "long-number-checks.json"
+    f.write_text("[" + "9" * 5000 + "]")
+    assert len(str(f)) >= 200
+    ln = _line(_report(tmp_path, _project(tmp_path, profile=PROTECTED), *_files(tmp_path, [RULESET]), "--checks", str(f)))
+    assert ln["status"] == "cant_check" and "long-number-checks.json" in ln["message"], ln
+    assert "it can't be read (ValueError: Exceeds the limit (4300 digits) for integer string" in ln["message"], ln
+
+
 def test_a_short_path_is_shown_whole(tmp_path):
     root = _project(tmp_path, profile=PROTECTED)
     f = tmp_path / "c.json"

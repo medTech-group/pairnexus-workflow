@@ -281,10 +281,10 @@ def _shown(value: str, most: int = 40) -> str:
 
 
 def _shown_middle(value: str, most: int = 120) -> str:
-    """A path or an error's text as `_shown` gives it, cut in the middle
-    rather than at its end when it is too long, so a path's file name (and
-    the end of an error's text) still shows (#329): a third of `most` from
-    its start, the rest from its end."""
+    """A path as `_shown` gives it, cut in the middle rather than at its end
+    when it is too long, so its file name still shows (#329): a third of
+    `most` from its start, the rest from its end. An error's text keeps
+    `_shown`, since its reason is at its start."""
     v = _one_line(value)
     if len(v) <= most:
         return v
@@ -327,7 +327,7 @@ def _parse_json(text: str, loads=json.loads):
     except RecursionError:
         return None, "it is nested too deeply to read"
     except ValueError as e:
-        return None, f"it can't be read ({type(e).__name__}: {_shown_middle(str(e), 60)})"
+        return None, f"it can't be read ({type(e).__name__}: {_shown(str(e), 60)})"
 
 
 def _read_value(root: Path, rel: str | Path, loads=json.loads):
