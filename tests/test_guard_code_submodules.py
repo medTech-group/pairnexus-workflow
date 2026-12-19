@@ -1167,6 +1167,15 @@ def test_enforcement_doc_says_it():
         assert phrase in line, phrase
 
 
+def test_the_architecture_line_says_what_a_push_reads():
+    """The `_submodules` line says what a push reads before it knows
+    whether recursion is on (`_reads_changed`, `_git_files`)."""
+    page = (KIT / "docs/architecture/scripts--workflow.md").read_text()
+    line = next(x for x in page.splitlines() if x.startswith("- `_submodules`:"))
+    assert "whose own `--recurse-submodules` turns recursion off reads nothing more" in line, line
+    assert "`_reads_changed`" in line and "once for the command" in line and "`_git_files`" in line, line
+
+
 def test_changelog_note():
     notes = since_0110()
     line = _sentence(notes, "(#420)")
