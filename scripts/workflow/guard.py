@@ -8373,6 +8373,11 @@ def _git_files(d: str, glob: list[str]) -> list[tuple[str, bool]] | None:
         return None
     top, _ = _memo_read(d, glob, "rev-parse", "--show-toplevel", sep="\n", ok=(0, 128))
     out = [(gitdir, True), (common, True), *global_git_config(), ("/etc/gitconfig", False)]
+    for g in dict.fromkeys((gitdir, common)):  # the guard
+        links = _git_dir_links(g)
+        if links is None:
+            return None
+        out += [(x, True) for x in links]
     if os.environ.get("GIT_CONFIG_SYSTEM"):
         out.append((os.path.realpath(os.environ["GIT_CONFIG_SYSTEM"]), False))
     bases = [b for b in ((top or [None])[0], d, gitdir) if b]
@@ -8388,6 +8393,37 @@ def _git_files(d: str, glob: list[str]) -> list[tuple[str, bool]] | None:
     return out
 
 
+def _git_dir_links(gitdir: str) -> list[str] | None:
+    """The guard (#420): the real paths of the links in `gitdir`, at its
+    top and under `refs`, `info` and `objects/info`; None when there are
+    more than `_GIT_DIR_WALK` entries to read."""
+    out, seen = [], 0
+    try:
+        with os.scandir(gitdir) as entries:
+            for e in entries:
+                seen += 1
+                if e.is_symlink():
+                    out.append(os.path.realpath(e.path))
+    except OSError:
+        return None
+    todo = [os.path.join(gitdir, sub) for sub in ("refs", "info", os.path.join("objects", "info")) if os.path.isdir(os.path.join(gitdir, sub))]
+    while todo:
+        try:
+            with os.scandir(todo.pop()) as entries:
+                for e in entries:
+                    seen += 1
+                    if seen > _GIT_DIR_WALK:
+                        return None
+                    if e.is_symlink():
+                        out.append(os.path.realpath(e.path))
+                    if e.is_dir():
+                        todo.append(e.path)
+        except OSError:
+            return None
+    return out
+
+
+_GIT_DIR_WALK = 10_000  # the guard (#420)
 _GITLINK = re.compile(r":[0-7]{6} 160000 \S+ \S+ \S+\t(.*)")  # a `--raw` change whose new side is a submodule
 _REPLACE_ENV = re.compile(r"GIT_REPLACE_REF_BASE|GIT_GRAFT_FILE")
 _UNSEEN = "git may find submodules the guard doesn't read"

@@ -987,6 +987,55 @@ def test_the_guard_pass_2_b_also(subs, monkeypatch, capsys):
     assert d == "ask" and MINE in why, why
 
 
+def _linked_out(root, tmp_path, sub, name):
+    """`.git/<sub>` moved to `<tmp>/<name>` and linked back."""
+    inside = root / ".git" / sub
+    out = tmp_path / name
+    if inside.exists():
+        inside.rename(out)
+    else:
+        out.mkdir()
+    inside.symlink_to(out)
+    return out
+
+
+@pytest.mark.parametrize("way", ["remotes", "replace", "info"])
+def test_the_guard_pass_2_c(tmp_path, monkeypatch, capsys, way):
+    """The guard (pass 2)."""
+    on = "git push --recurse-submodules=on-demand origin feature"
+    if way == "remotes":
+        root = _round_2_b(tmp_path)
+        out = _linked_out(root, tmp_path, "refs/remotes/origin", "ro")
+        before = f"rm {out}/old && "
+    elif way == "replace":
+        root, plain, other = _round_1_a(tmp_path, replace=False)
+        out = _linked_out(root, tmp_path, "refs/replace", "rr")
+        (root / "val").write_text(other + "\n")
+        before = f"cp val {out}/{plain} && "
+    else:
+        root, g = _round_2_a(tmp_path)
+        out = _linked_out(root, tmp_path, "info", "inf")
+        before = f"cp {g} {out}/grafts && "
+    command = before + on
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    d, why = hook(monkeypatch, capsys, root, command, "conductor")
+    assert d == "deny" and MINE in why, (command, d, why)
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, root, _off(command), role) == ("allow", ""), role
+        assert hook(monkeypatch, capsys, root, f"touch {tmp_path}/notes.md && {on}", role) == ("allow", ""), role
+
+
+def test_the_guard_pass_2_c_too(subs, monkeypatch, capsys):
+    """The guard (pass 2)."""
+    command = "touch notes.md && git push origin feature"
+    assert hook(monkeypatch, capsys, subs, command) == ("allow", "")
+    monkeypatch.setattr(guard_mod, "_GIT_DIR_WALK", 1)
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and MINE in why, why
+    assert hook(monkeypatch, capsys, subs, command, "conductor")[0] == "deny"
+
+
 @pytest.mark.parametrize("before", [REC + "docs/guide.md; ", "cp -l docs/guide.md docs/linked.md && ", "cp -s guide.md docs/sym.md && "])
 def test_the_guard_pass_1_b_too(subs, monkeypatch, capsys, before):
     """The guard (pass 1)."""
