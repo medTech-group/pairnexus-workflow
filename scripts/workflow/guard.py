@@ -6085,7 +6085,12 @@ def check_mcp(tool: str, inp: dict, profile: Profile, role: str, root: Path, cod
         if p:
             return Decision("deny", p)
         if unsure:
-            return _unsure_ref(unsure, role, code)
+            # The rest of the call first, as `check_bash` decides it: its refusal stands over this ask, and its ask joins it.
+            d = check_mcp(tool, inp, profile, role, root)
+            u = _unsure_ref(unsure, role, code)
+            if d.action == "deny" or u.action == "deny":
+                return d if d.action == "deny" else u
+            return Decision("ask", "\n".join(a.reason for a in ([d] if d.action == "ask" else []) + [u]), d.sensitive)
     if role == "ticket" and (name in _TICKET_MCP_DENY or any(w in name.lower() for w in _TICKET_MCP_DENY_WORDS)):
         return Decision("deny", f"`{name}` isn't something a ticket session uses (it runs workflows, makes repositories, deletes files or touches secrets)")
     if name in GITHUB_WRITE_FILES:

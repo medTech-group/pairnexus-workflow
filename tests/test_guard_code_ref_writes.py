@@ -352,6 +352,21 @@ def test_an_unsure_call_beside_another_ask_asks_both(tmp_path, monkeypatch, caps
     assert d == "deny" and "merges API" in why, why
 
 
+def test_an_unsure_create_branch_is_decided_with_the_rest_of_the_call(tmp_path, monkeypatch, capsys):
+    """The rest of the MCP call is decided too, as for a command: its ask
+    joins this one, its sensitive-data flag kept, and its refusal stands."""
+    root, _, _ = _prepared(tmp_path)
+    with (root / ".claude/workflow/profile.toml").open("a") as f:
+        f.write("[sensitive]\npatterns = ['ORDER-\\d+']\n")
+    event = mcp("create_branch", owner="acme", repo="demo", branch="ORDER-123", from_branch=["prototype/x"])
+    d, why = _decide(monkeypatch, capsys, root, event, None)
+    assert d == "ask" and "allow it only if it puts no `prototype/*` branch's code" in why and "sensitive-data pattern" in why, why
+    d, why = _decide(monkeypatch, capsys, root, {**event, "permission_mode": "dontAsk"}, None)
+    assert d == "deny" and "remove the text that matches the project's sensitive-data pattern" in why, why
+    d, why = _decide(monkeypatch, capsys, root, event, "conductor")
+    assert d == "deny" and "sensitive-data pattern" in why, why
+
+
 # ---------- under "any", with `code_writers` absent, and in a ticket session: as today ----------
 
 
