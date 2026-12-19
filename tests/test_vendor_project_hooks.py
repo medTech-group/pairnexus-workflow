@@ -291,6 +291,15 @@ def test_the_changelog_note_says_what_update_does():
     assert (ROOT / "VERSION").read_text().strip() == released()
 
 
+def test_the_changelog_note_says_what_a_project_with_a_hand_edited_kit_hook_does():
+    """A project that edited a kit hook by hand has something to do, so the
+    list says what, never "nothing to do"."""
+    (updating,) = [l for l in entry("#1056").splitlines() if l.startswith("- **For projects updating:**")]
+    assert "nothing to do" not in updating
+    assert "remove your edited one" in updating and "by hand" in updating
+    assert "if it isn't wanted" not in updating
+
+
 def test_the_fixture_folder_has_a_full_page():
     """`tests/fixtures/kit_hooks/` is a new module (the overview's "A new
     module adds its page"): a page covers the folder, says what it owns and
