@@ -522,6 +522,22 @@ def test_a_wrangler_config_in_a_project_not_set_up_waits_on_the_set_up(tmp_path)
     assert line["status"] == "cant_check" and line["offer"] is None, line
 
 
+def test_a_wrangler_config_only_below_the_root_waits_on_the_set_up_too(tmp_path):
+    # Which lines it gets (the `[previews]` block, `preview_urls`) depends on the profile, so it waits on it as a root config does.
+    unset = _with(tmp_path, "unset", None, {"apps/web/wrangler.toml": NO_BLOCK})
+    unread = _with(tmp_path, "unread", "x = \n", {"apps/web/wrangler.toml": NO_BLOCK})
+    none = _with(tmp_path, "none", None, {"node_modules/x/wrangler.toml": NO_BLOCK})
+    calls = [(root, (), env) for root in (unset, unread, none) for env in (NEW, DEV)]
+    for (root, _, env), r in zip(calls, _reports(tmp_path, calls)):
+        if root == none:  # no config found: no line, as before #331
+            assert _previews(r) == {}, r["lines"]
+            continue
+        line = _previews(r)["previews.setup"]
+        assert line["status"] == "cant_check" and line["offer"] is None and line["fix"], line
+        if env is NEW:
+            assert line["message"].endswith("can be read." if root == unread else "is set up."), line
+
+
 # ---------- the page the fixes link ----------
 
 

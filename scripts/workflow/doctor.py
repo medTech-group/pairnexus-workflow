@@ -3762,7 +3762,9 @@ def check_previews(i: Inputs) -> list[Line]:
     `profile check` says. A Wrangler config at the root and no section is a
     note offering "Add try-it links", which needs one there; a section not
     turning them on is a note with no offer (chosen states are notes). Neither
-    a config at the root nor a section: no `previews.setup` line."""
+    a config at the root nor a section: no `previews.setup` line. Without a
+    profile that reads, any config, at the root or below it, is `cant_check`
+    until it reads."""
     g, id_ = "Previews", "previews.setup"
     if not i.root.is_dir():
         return []  # kit.profile says the folder isn't there
