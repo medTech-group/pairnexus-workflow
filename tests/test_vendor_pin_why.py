@@ -6,6 +6,7 @@ import os
 import shutil
 
 import pytest
+from conftest import git
 from test_vendor_evidence import kit, mattpocock, proj  # noqa: F401  (fixtures)
 
 from workflow import cli, vendor
@@ -84,6 +85,41 @@ def test_a_git_that_does_not_answer_in_time(mattpocock, kit, proj, capsys, tmp_p
 def test_a_folder_that_is_not_a_git_checkout(mattpocock, kit, proj, capsys):
     shutil.rmtree(mattpocock / ".git")
     _install_and_strict(kit, proj, mattpocock, capsys, "not a git checkout")
+
+
+def _outer_repo(tmp_path):
+    """Make the folder holding the fixtures a git checkout with a commit of its own."""
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "-c", "user.email=t@e", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "outer")
+    return git(tmp_path, "rev-parse", "HEAD").strip()
+
+
+def test_a_folder_inside_another_checkout_is_not_a_git_checkout(mattpocock, kit, proj, capsys, tmp_path):
+    """A plain copy inside another git checkout never gets that checkout's commit."""
+    shutil.rmtree(mattpocock / ".git")
+    outer = _outer_repo(tmp_path)
+    _install_and_strict(kit, proj, mattpocock, capsys, "not a git checkout")
+    assert outer not in (proj / vendor.LOCK).read_text()
+
+
+def test_a_checkout_inside_another_checkout_reads_its_own_commit(mattpocock, kit, proj, capsys, tmp_path):
+    _outer_repo(tmp_path)
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), "--strict-pin", project=proj) == 0
+    assert not _pin_lines(capsys.readouterr().err)
+    assert json.loads((proj / vendor.LOCK).read_text())["mattpocock_sha"] == vendor.pinned_mattpocock_sha(kit)
+
+
+@pytest.mark.parametrize("var", ["GIT_DIR", "GIT_COMMON_DIR"])
+def test_git_variables_naming_another_repository_are_not_read(mattpocock, kit, proj, capsys, tmp_path, monkeypatch, var):
+    """As inside a git hook: the variable names the outer checkout, never read."""
+    _outer_repo(tmp_path)
+    monkeypatch.setenv(var, str(tmp_path / ".git"))
+    assert _vendor("install", "--kit", str(kit), "--mattpocock", str(mattpocock), "--strict-pin", project=proj) == 0
+    assert not _pin_lines(capsys.readouterr().err)
+    assert json.loads((proj / vendor.LOCK).read_text())["mattpocock_sha"] == vendor.pinned_mattpocock_sha(kit)
+    shutil.rmtree(mattpocock / ".git")
+    (tmp_path / "proj2/.claude").mkdir(parents=True)
+    _install_and_strict(kit, tmp_path / "proj2", mattpocock, capsys, "not a git checkout")
 
 
 def test_a_git_that_prints_nothing(mattpocock, kit, proj, capsys, tmp_path, monkeypatch):

@@ -634,6 +634,7 @@ GIT_TIMEOUT = 30  # seconds, for `git rev-parse HEAD` in a checkout
 
 
 _COMMIT_ID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")  # SHA-1, or SHA-256
+_GIT_REPO_ENV = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"}  # which repository git reads
 
 
 def _git_commit(path: Path) -> tuple[str | None, str | None]:
@@ -643,11 +644,16 @@ def _git_commit(path: Path) -> tuple[str | None, str | None]:
     answer in GIT_TIMEOUT, failed (not a git checkout, or git's own first
     line), or printed nothing or no commit id.
     The folder is given with `-C`, not as the working directory, so a folder
-    git can't enter is git's failure, never a `git` missing (#1058). The
-    lock records the commit as unknown rather than ending in a traceback (#333)."""
+    git can't enter is git's failure, never a `git` missing (#1058). Only the
+    folder's own `.git` is read (`--git-dir=.git`, and no `_GIT_REPO_ENV`
+    variable passed on), so a folder inside another checkout, or a run inside
+    a git hook, never gets another repository's commit. The lock records the
+    commit as unknown rather than ending in a traceback (#333)."""
     cmd = "`git rev-parse HEAD`"
-    env = {**os.environ, "LC_ALL": "C"}  # git's own words untranslated, so "not a git repository" reads in any locale
-    done = proc.run(["git", "-C", str(path), "rev-parse", "HEAD"], env=env, timeout=GIT_TIMEOUT, stderr=True)
+    env = {k: v for k, v in os.environ.items() if k not in _GIT_REPO_ENV}
+    env["LC_ALL"] = "C"  # git's own words untranslated, so "not a git repository" reads in any locale
+    argv = ["git", "-C", str(path), "--git-dir=.git", "rev-parse", "HEAD"]
+    done = proc.run(argv, env=env, timeout=GIT_TIMEOUT, stderr=True)
     if not done.started:
         return None, "`git` couldn't be started (none on the PATH, or not runnable)"
     if done.timed_out:
