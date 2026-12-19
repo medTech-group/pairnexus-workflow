@@ -212,8 +212,9 @@ class _Words(collections.namedtuple("_Words", "new developer")):
 # Every line but `computer.python3`, in the full doctor's check order: its
 # group, its id, the install mode it is given in (None: both; in the other
 # mode the full doctor gives it only when something is wrong; "wrangler": only
-# in a project with a Wrangler config at its root or a `[previews]` section in
-# its profile, read as text, so roughly as the full doctor gives it;
+# in a project with a Wrangler config, at its root or in a folder below it as
+# the full doctor finds them, or a `[previews]` section in its profile, read
+# as text, so roughly as the full doctor gives it;
 # "architecture": only with a `docs/architecture/` folder, #615; "overview":
 # only in plugin mode with a profile whose `project.rules`, read as text,
 # doesn't list the architecture overview, #639), and what it checks.
@@ -245,8 +246,11 @@ _DOCTOR_LINES = (
     ("Previews", "previews.setup", "wrangler", _Words("the project's try-it links", "Previews")),
 )
 # The Wrangler configs whose presence gives the Previews line ("wrangler"
-# above): doctor's WRANGLER_TOML and WRANGLER_JSON, which this module can't import.
+# above): doctor's WRANGLER_TOML and WRANGLER_JSON, and the folders its search
+# never goes into besides hidden ones (WRANGLER_SKIPPED), which this module
+# can't import.
 _WRANGLER_CONFIGS = ("wrangler.toml", "wrangler.json", "wrangler.jsonc")
+_WRANGLER_SKIPPED = ("node_modules",)
 # A `[previews]` table anywhere, or, above the first table, `previews = {…}` or
 # `previews.on = …` (below it, a `previews` key is another table's, an area's).
 _PREVIEWS_TABLE = re.compile(r"^[ \t]*\[[ \t]*[\"']?previews[\"']?[ \t]*[\].]", re.M)
@@ -430,6 +434,18 @@ def _experience(root, env):
     return (lvl, "local file") if lvl else (None, "unknown")
 
 
+def _has_wrangler(root):
+    """A Wrangler config at the root or in a folder below it, as doctor's
+    `_wrangler_configs` finds them: hidden folders and `node_modules` never
+    searched, a link to a folder never followed, and a config that isn't a
+    regular file (a folder, a broken link) counted."""
+    for _folder, folders, files in os.walk(root, onerror=lambda e: None):
+        if any(n in files or n in folders for n in _WRANGLER_CONFIGS):
+            return True
+        folders[:] = [d for d in folders if not d.startswith(".") and d not in _WRANGLER_SKIPPED]
+    return False
+
+
 def _has_previews(root):
     """The profile has a `[previews]` section, read as text: tomllib needs 3.11."""
     path = os.path.join(root, ".claude", "workflow", "profile.toml")
@@ -592,7 +608,7 @@ def _doctor_report(root, env, version):
     wording = level or "new"
     plugin = bool(root) and not os.path.exists(os.path.join(root, ".claude", "workflow", "lock.json"))
     mode = "plugin" if plugin else "vendored"
-    wrangler = bool(root) and (any(os.path.lexists(os.path.join(root, n)) for n in _WRANGLER_CONFIGS) or _has_previews(root))
+    wrangler = bool(root) and (_has_wrangler(root) or _has_previews(root))
     architecture = bool(root) and os.path.isdir(os.path.join(root, _ARCH_DIR))
     overview = bool(root) and plugin and _overview_unlisted(root)
     until = "until `python3` is {} or newer".format(NEEDS)
