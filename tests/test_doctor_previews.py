@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import time
+import tomllib
 import types
 
 from changelog_notes import since_0110
@@ -286,6 +287,143 @@ def test_an_environment_leaving_preview_urls_on_is_a_gap(tmp_path):
     # An environment that sets nothing inherits the top's `false`.
     quiet = _with(tmp_path, "quiet", SENSITIVE_OFF, {"wrangler.toml": URLS_OFF + '\n[env.live]\nname = "notes-live"\n'})
     assert _urls(_report(tmp_path, quiet))["status"] == "fine"
+
+
+# ---------- #1121: what each config named does with `preview_urls`, in its own notation ----------
+
+
+def test_the_gap_says_what_leaves_preview_urls_on_at_each_configs_top(tmp_path):
+    # `true`, left out (Wrangler then keeps Cloudflare's setting), or another value: a string `"false"` is never `false`.
+    files = {"wrangler.toml": URLS_ON, "apps/a/wrangler.toml": URLS_LEFT_OUT,
+             "apps/b/wrangler.toml": URLS_OFF.replace("= false", '= "false"'),
+             "apps/c/wrangler.json": json.dumps({"name": "c", "preview_urls": True}),
+             "apps/d/wrangler.jsonc": '{"name": "d", "preview_urls": "false",}',
+             "apps/e/wrangler.json": json.dumps({"name": "e"})}
+    root = _with(tmp_path, "tops", SENSITIVE_OFF, files)
+    new, dev = (_urls(r) for r in _both(tmp_path, root))
+    for line in (new, dev):
+        assert line["status"] == "gap", line
+    msg = new["message"]
+    assert "`wrangler.toml` says `preview_urls = true`" in msg, msg
+    assert ("`apps/a/wrangler.toml` leaves `preview_urls` out, so Wrangler leaves the setting on Cloudflare as it is"
+            in msg), msg
+    assert "`apps/b/wrangler.toml` sets `preview_urls` to something other than `false`" in msg, msg
+    # A JSON config's setting is worded as JSON writes it.
+    assert '`apps/c/wrangler.json` says `"preview_urls": true`' in msg, msg
+    assert '`apps/d/wrangler.jsonc` sets `"preview_urls"` to something other than `false`' in msg, msg
+    assert '`apps/e/wrangler.json` leaves `"preview_urls"` out' in msg, msg
+    assert "turns" not in msg, msg  # only `true` turns it on, and only an environment's is worded so
+    msg = dev["message"]
+    assert "`wrangler.toml` (`preview_urls = true`)" in msg, msg
+    assert "`apps/a/wrangler.toml` (no `preview_urls`: Wrangler keeps Cloudflare's setting" in msg, msg
+    assert "`apps/b/wrangler.toml` (`preview_urls` not false)" in msg, msg
+    assert '`apps/c/wrangler.json` (`"preview_urls": true`)' in msg, msg
+    assert '`apps/d/wrangler.jsonc` (`"preview_urls"` not false)' in msg, msg
+    assert '`apps/e/wrangler.json` (no `"preview_urls"`' in msg, msg
+
+
+def test_each_environment_is_worded_by_its_value_in_its_configs_notation(tmp_path):
+    # Round 1 of #1115: an environment's `"false"` (a string) was worded as turning it on, and a JSON
+    # config's environment was named in TOML's notation.
+    toml = _with(tmp_path, "toml", SENSITIVE_OFF, {"wrangler.toml": URLS_OFF + (
+        '\n[env.x]\npreview_urls = "false"\n\n[env.y]\npreview_urls = true\n\n[env.z]\npreview_urls = false\n\n[env.w]\nname = "w"\n')})
+    data = {"preview_urls": False, "env": {"live": {"preview_urls": True}, "beta": {"preview_urls": "false"},
+                                           "off": {"preview_urls": False}, "quiet": {"name": "q"}}}
+    json_ = _with(tmp_path, "json", SENSITIVE_OFF, {"wrangler.json": json.dumps(data)})
+    t_new, t_dev, j_new, j_dev = (_urls(r) for r in _reports(tmp_path, [(toml, (), NEW), (toml, (), DEV), (json_, (), NEW), (json_, (), DEV)]))
+    for line in (t_new, t_dev, j_new, j_dev):
+        assert line["status"] == "gap", line
+    msg = t_new["message"]
+    assert "turns `preview_urls` on in the environment `[env.y]`" in msg, msg
+    assert "sets `preview_urls` to something other than `false` in the environment `[env.x]`" in msg, msg
+    assert "on in the environment `[env.x]`" not in msg, msg
+    for line in (t_new, t_dev):  # the top says `false`: not named; an environment saying `false` or nothing isn't either
+        assert "says `preview_urls = true`" not in line["message"] and "(`preview_urls = true`" not in line["message"], line
+        assert "[env.z]" not in line["message"] and "[env.w]" not in line["message"], line
+    assert "`[env.y]`: `preview_urls = true`" in t_dev["message"] and "`[env.x]`: `preview_urls` not false" in t_dev["message"], t_dev
+    # A JSON config names its environments as JSON does, never as TOML's tables.
+    for line in (j_new, j_dev):
+        assert "[env." not in line["message"], line
+        for name in ("off", "quiet"):
+            assert f'"{name}"' not in line["message"], line
+    msg = j_new["message"]
+    assert 'turns `"preview_urls"` on in the environment `"env": {"live": …}`' in msg, msg
+    assert 'sets `"preview_urls"` to something other than `false` in the environment `"env": {"beta": …}`' in msg, msg
+    assert 'on in the environment `"env": {"beta": …}`' not in msg, msg
+    msg = j_dev["message"]
+    assert '`"env": {"live": …}`: `"preview_urls": true`' in msg and '`"env": {"beta": …}`: `"preview_urls"` not false' in msg, msg
+    assert t_new["message"] != t_dev["message"] and j_new["message"] != j_dev["message"]  # worded by experience
+
+
+def test_a_toml_environment_name_that_isnt_a_bare_key_is_quoted(tmp_path):
+    # Round 2 of #1115: `[env.a.b]` would be another table, and `[env.my env]` and `[env.]` aren't TOML.
+    text = URLS_OFF + "".join(f'\n[env.{key}]\npreview_urls = true\n' for key in ('"a.b"', '"my env"', '""', 'ok-1_A', '"q\\"t"', '"bq`x"'))
+    root = _with(tmp_path, "quoted", SENSITIVE_OFF, {"wrangler.toml": text})
+    for line in (_urls(r) for r in _both(tmp_path, root)):
+        msg = line["message"]
+        for shown in ('`[env."a.b"]`', '`[env."my env"]`', '`[env.""]`', "`[env.ok-1_A]`", '`[env."q\\"t"]`', '`[env."bq\\u0060x"]`'):
+            assert shown in msg, (shown, msg)
+        assert "[env.a.b]" not in msg and "[env.my env]" not in msg and "[env.]" not in msg, msg
+
+
+def test_a_backtick_in_a_json_environment_name_is_written_u0060(tmp_path):
+    # Round 1 of #1121: as in TOML, so the name stays in its code span.
+    root = _with(tmp_path, "tick", SENSITIVE_OFF,
+                 {"wrangler.json": json.dumps({"preview_urls": False, "env": {"bq`x": {"preview_urls": True}}})})
+    for line in (_urls(r) for r in _both(tmp_path, root)):
+        assert '`"env": {"bq\\u0060x": …}`' in line["message"], line
+
+
+def test_an_environment_name_holding_a_control_character_is_escaped_once(tmp_path):
+    # Round 2 of #1115: a JSON name holding a control character showed a literal backslash (escaped twice).
+    # Round 1 of #1121: one past U+FFFF that can't be printed (a tag, a private-use one) is TOML's `\UXXXXXXXX`,
+    # never JSON's surrogate pair, which TOML can't read back.
+    wide = ("a\\U000E0067b", "\\U000F0000", "tag\\U000E0067")
+    # One that can be printed (an emoji) shows as it is.
+    text = URLS_OFF + "".join(f'\n[env."{k}"]\npreview_urls = true\n' for k in ("a\\u001bb\\tc", "x\U0001F600") + wide)
+    toml = _with(tmp_path, "toml", SENSITIVE_OFF, {"wrangler.toml": text})
+    json_ = _with(tmp_path, "json", SENSITIVE_OFF,
+                  {"wrangler.json": json.dumps({"preview_urls": False, "env": {"a\x1bb\tc\\d\"e\u200bf": {"preview_urls": True},
+                                                            "tag\U000E0067": {"preview_urls": True}}})})
+    t_new, t_dev, j_new, j_dev = (_urls(r) for r in _reports(tmp_path, [(toml, (), NEW), (toml, (), DEV), (json_, (), NEW), (json_, (), DEV)]))
+    for line in (t_new, t_dev):
+        assert '`[env."a\\u001bb\\tc"]`' in line["message"], line
+        for k in wide:
+            assert f'`[env."{k}"]`' in line["message"], (k, line)
+        assert '`[env."x\U0001F600"]`' in line["message"], line
+        # Each table it names reads back as the config's own environment.
+        shown = re.findall(r"`(\[env\.[^`]*\])`", line["message"])
+        assert sorted(k for s in shown for k in tomllib.loads(s + "\nx = 1")["env"]) == sorted(tomllib.loads(text)["env"]), line
+    for line in (j_new, j_dev):
+        assert '`"env": {"a\\u001bb\\tc\\\\d\\"e\\u200bf": …}`' in line["message"], line
+        assert '`"env": {"tag\\udb40\\udc67": …}`' in line["message"], line  # JSON's own notation for it
+    for line in (t_new, t_dev, j_new, j_dev):
+        assert "\\\\u" not in line["message"] and "\x1b" not in line["message"] and "\\^" not in line["message"], line
+
+
+def test_the_fix_names_environments_in_the_notation_of_the_configs_it_names(tmp_path):
+    # Round 2 of #1115: the developer fix said "`[env.*]` included" for a JSON-only config.
+    toml = _with(tmp_path, "toml", SENSITIVE_OFF, {"wrangler.toml": URLS_ON})
+    json_ = _with(tmp_path, "json", SENSITIVE_OFF, {"wrangler.json": json.dumps({"preview_urls": True})})
+    both = _with(tmp_path, "both", SENSITIVE_OFF, {"apps/a/wrangler.toml": URLS_ON, "apps/b/wrangler.jsonc": '{"preview_urls": true}'})
+    # A JSON config that is off isn't named, so the fix keeps to TOML's notation.
+    toml_named = _with(tmp_path, "toml-named", SENSITIVE_OFF,
+                       {"wrangler.toml": URLS_ON, "apps/b/wrangler.json": json.dumps({"preview_urls": False})})
+    calls = [(root, (), env) for root in (toml, json_, both, toml_named) for env in (NEW, DEV)]
+    got = dict(zip([(root, env["WORKFLOW_EXPERIENCE"]) for root, _, env in calls], (_urls(r) for r in _reports(tmp_path, calls))))
+    for root in (toml, toml_named):
+        for env in ("new", "developer"):
+            fix = got[root, env]["fix"]
+            assert "[env.*]" in fix and "`preview_urls = false`" in fix, fix
+            assert '"env"' not in fix and '"preview_urls"' not in fix, fix
+    for env in ("new", "developer"):
+        fix = got[json_, env]["fix"]
+        assert "[env." not in fix and "`preview_urls = false`" not in fix, fix
+        assert '`"preview_urls": false`' in fix and '`"env"`' in fix, fix
+        fix = got[both, env]["fix"]
+        assert "[env.*]" in fix and '`"env"`' in fix and "`preview_urls = false`" in fix and '`"preview_urls": false`' in fix, fix
+    for root in (toml, json_, both):
+        assert got[root, "new"]["fix"] != got[root, "developer"]["fix"]
 
 
 def test_preview_urls_is_read_in_json_and_jsonc_configs(tmp_path):

@@ -71,7 +71,7 @@ from . import profile as profile_mod
 from . import protection as protection_mod
 from . import updates as updates_mod
 from . import vendor as vendor_mod
-from .adopt import CODEOWNERS_PATHS
+from .adopt import CODEOWNERS_PATHS, toml_string
 from .guard import matches as path_matches
 from .profile import EXPERIENCE_ENV, EXPERIENCE_FILE, Experience, Profile
 
@@ -3468,6 +3468,21 @@ def _read_runs(i: Inputs) -> _Answer:
     ) if i.runs_file is not None else _again(GIVE_RUNS))
 
 
+def _quoted(name: str, toml: bool = False) -> str:
+    """`name` as a string for a code span: a JSON string, or with `toml` a
+    TOML basic string (`adopt.toml_string`), a backtick written `\\u0060`,
+    as both read it. In TOML, a character past U+FFFF that can't be printed
+    is written `\\UXXXXXXXX`, since TOML can't read JSON's surrogate pair.
+    What else can't be printed is left to `_printable` (or `Words`), which
+    escapes it once. `_named` and `_env_named` quote names through it
+    (#1121)."""
+    if toml:
+        text = "".join(f"\\U{ord(c):08X}" if ord(c) > 0xFFFF and not c.isprintable() else c for c in toml_string(name))
+    else:
+        text = json.dumps(name, ensure_ascii=False)
+    return text.replace("`", "\\u0060")
+
+
 def _named(name: str) -> str:
     """An environment's name in a code span, exactly: one with a backtick,
     a space at either end, or a character that can't be shown plainly is
@@ -3475,7 +3490,7 @@ def _named(name: str) -> str:
     if name == name.strip() and "`" not in name and name.isprintable():
         shown = name
     else:
-        shown = _printable(json.dumps(name, ensure_ascii=False).replace("`", "\\u0060"))
+        shown = _printable(_quoted(name))
     return f"`{shown if len(shown) <= 80 else shown[:39] + '…' + shown[-40:]}`"
 
 
@@ -3911,23 +3926,58 @@ def _wrangler_data(i: Inputs, rel: str) -> tuple[dict | None, Words | None]:
     return data, None
 
 
-def _preview_urls_open(data: dict) -> bool:
-    """Whether a Wrangler config leaves `preview_urls` other than `false`: at
-    its top, where leaving it out keeps what Cloudflare has (Wrangler's docs:
-    "If omitted, Wrangler does not change an existing setting", and a new
-    Worker's follows `workers_dev`), or in an environment (`env`) that sets
-    it, since an environment inherits the top's."""
+BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")  # a TOML key that needs no quotes
+
+
+def _env_named(name: str, json_config: bool) -> str:
+    """A Wrangler environment as its config writes it (#1121): in a JSON
+    config `"env": {"<name>": …}`, the name as JSON writes it; else TOML's
+    table `[env.<name>]`, the name quoted when it isn't a bare key, so
+    `[env."a.b"]` never reads as another table; both through `_quoted`."""
+    if json_config:
+        return '"env": {' + _quoted(name) + ": …}"
+    return "[env." + (name if BARE_KEY.fullmatch(name) else _quoted(name, toml=True)) + "]"
+
+
+def _preview_urls_open(data: dict, json_config: bool) -> list[Words]:
+    """Where a Wrangler config leaves `preview_urls` other than `false`, each
+    in both wordings and in the config's notation (TOML's, or JSON's with
+    `json_config`), none when it says `false` throughout: at its top, where
+    leaving it out keeps what Cloudflare has (Wrangler's docs: "If omitted,
+    Wrangler does not change an existing setting", and a new Worker's follows
+    `workers_dev`), and in each environment (`env`) that sets it, since an
+    environment inherits the top's. Only `true` is worded as on: any other
+    value (a string `"false"` among them) is something other than `false`
+    (#1121)."""
+    key, true = ('"preview_urls"', '"preview_urls": true') if json_config else ("preview_urls", "preview_urls = true")
+    other = Words(f"sets `{key}` to something other than `false`", f"`{key}` not false")
+    found = []
+    if "preview_urls" not in data:
+        found.append(Words(
+            f"leaves `{key}` out, so Wrangler leaves the setting on Cloudflare as it is (on, for a new Worker with `workers_dev` on)",
+            f"no `{key}`: Wrangler keeps Cloudflare's setting, a new Worker's following workers_dev"))
+    elif data["preview_urls"] is True:
+        found.append(Words(f"says `{true}`", f"`{true}`"))
+    elif data["preview_urls"] is not False:
+        found.append(other)
     envs = data.get("env")
-    return data.get("preview_urls") is not False or any(
-        isinstance(env, dict) and env.get("preview_urls", False) is not False
-        for env in (envs.values() if isinstance(envs, dict) else ()))
+    for name, env in (envs.items() if isinstance(envs, dict) else ()):
+        if isinstance(env, dict) and "preview_urls" in env and env["preview_urls"] is not False:
+            where = f"`{_env_named(str(name), json_config)}`"
+            on = env["preview_urls"] is True
+            found.append(Words(
+                (f"turns `{key}` on" if on else other.new) + f" in the environment {where}",
+                f"{where}: " + (f"`{true}`" if on else other.developer)))
+    return found
 
 
 def _preview_urls_line(i: Inputs, page: str, configs: list[str], unlisted: list[str]) -> list[Line]:
     """`previews.preview_urls`, on a project with `[sensitive]` patterns and
     try-it links off in the profile (#331): every Wrangler config must say
     `preview_urls = false`, or its pull requests can still get public links.
-    A gap naming each config that doesn't; fine when each says `false`. A
+    A gap naming each config that doesn't, and what leaves it on there, at
+    its top and in each environment, in the config's notation, with a fix in
+    the notation of the configs it names (#1121); fine when each says `false`. A
     folder the search couldn't list (`unlisted`) may hold one: with none
     open, `cant_check` naming the first (#1122). A config it can't read is
     never counted as saying `false`: with none open and every folder listed,
@@ -3940,8 +3990,10 @@ def _preview_urls_line(i: Inputs, page: str, configs: list[str], unlisted: list[
         if why:
             unread.append((f"`{_one_line(rel)}`", why))
         else:
-            open_ += [_one_line(rel)] if _preview_urls_open(data) else []
-    files = ", ".join(f"`{n}`" for n in open_)
+            json_config = posixpath.basename(rel) in WRANGLER_JSON
+            if found := _preview_urls_open(data, json_config):
+                open_.append((f"`{_one_line(rel)}`", json_config, found))
+    files = ", ".join(n for n, _, _ in open_)
     names = ", ".join(n for n, _ in unread)
     unread_new, unread_dev = ("; ".join(f"{n} ({getattr(w, k)})" for n, w in unread) for k in ("new", "developer"))
     them = _s(len(unread), 'it', 'them')
@@ -3955,17 +4007,30 @@ def _preview_urls_line(i: Inputs, page: str, configs: list[str], unlisted: list[
     # Try-it links come through upgrade-setup's "Add try-it links", which needs a config at the root.
     at_root = any("/" not in c for c in configs)
     if open_:
+        # The fix in the notation of the configs it names: TOML's, JSON's, or both (#1121).
+        kinds = {j for _, j, _ in open_}
+        if len(kinds) > 1:
+            to = Words("`preview_urls = false` (in a JSON config, `\"preview_urls\": false`)",
+                       "`preview_urls = false` (JSON: `\"preview_urls\": false`)")
+            envs = Words("in each environment too (`[env.*]`, or under `\"env\"` in a JSON config)",
+                         "`[env.*]` and `\"env\"` entries included")
+        elif True in kinds:
+            to = Words("`\"preview_urls\": false`", "`\"preview_urls\": false`")
+            envs = Words("in each environment under `\"env\"` too", "`\"env\"` entries included")
+        else:
+            to = Words("`preview_urls = false`", "`preview_urls = false`")
+            envs = Words("in each `[env.*]` environment too", "`[env.*]` included")
         return [Line(g, id_, "gap", Words(
             "Your project has sensitive data and try-it links are off in the kit's profile, but Cloudflare can still give its "
             "pull requests public links, which anyone with the link can open: "
-            + _s(len(open_), "this Wrangler config doesn't", "these Wrangler configs don't")
-            + f" say `preview_urls = false` throughout: {files}." + also.new,
-            f"[sensitive] patterns with previews off, but preview_urls isn't false throughout: {files}." + also.developer,
+            + "; ".join(f"{n} " + " and ".join(w.new for w in found) for n, _, found in open_) + "." + also.new,
+            "[sensitive] patterns with previews off, but preview_urls isn't false in: "
+            + "; ".join(f"{n} (" + "; ".join(w.developer for w in found) + ")" for n, _, found in open_) + "." + also.developer,
         ), Words(
-            f"Ask Claude to set `preview_urls = false` in {files} (in a JSON config, `\"preview_urls\": false`), for each "
-            f"environment too, in a pull request, and turn **Preview URLs** off in the Worker's dashboard ({page}, step 7)."
+            f"Ask Claude to set {to.new} in {files}, {envs.new}, in a pull request, and turn **Preview URLs** off in the "
+            f"Worker's dashboard ({page}, step 7)."
             + (f" Or, to have try-it links, put Cloudflare Access on them first ({page}, step 7)." if at_root else ""),
-            f"Set `preview_urls = false` (JSON: `\"preview_urls\": false`) in {files}, environments included, and Preview URLs "
+            f"Set {to.developer} in {files}, {envs.developer}, and Preview URLs "
             f"off in the dashboard" + ("; or put Cloudflare Access on them" if at_root else "") + f" ({page}, step 7).",
         ))]
     if unlisted:
