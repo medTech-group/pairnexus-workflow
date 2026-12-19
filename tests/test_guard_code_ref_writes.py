@@ -336,6 +336,31 @@ def test_guard_2(tmp_path, monkeypatch, capsys):
         assert d == "allow", (role, why)
 
 
+def test_guard_3(tmp_path, monkeypatch, capsys):
+    root, proto, main = _prepared(tmp_path)
+    for command in (
+        f"gh api -X POST repos/:owner/:repo/git/refs -f ref=refs/heads/feature-2 -f sha={proto}",
+        f"gh api -X PATCH repos/:owner/:repo/git/refs/heads/feature -f sha={proto}",
+        "gh api -X POST repos/:owner/:repo/merges -f base=feature -f head=prototype/x",
+        "gh api -X POST repos/:owner/:repo/branches/prototype/x/rename -f new_name=feature-2",
+    ):
+        for role in (None, "conductor"):
+            d, why = _decide(monkeypatch, capsys, root, bash(command), role)
+            assert d == "deny" and "`prototype/x`" in why, (command, role, why)
+    git(root, "checkout", "-q", "prototype/x")
+    for command in (
+        "gh api -X POST repos/acme/demo/branches/:branch/rename -f new_name=feature-2",
+        "gh api -X POST repos/acme/demo/merges -f base=feature -F head=:branch",
+    ):
+        for role in (None, "conductor"):
+            d, why = _decide(monkeypatch, capsys, root, bash(command), role)
+            assert d == "deny" and "`prototype/x`" in why, (command, role, why)
+    # A raw field is sent as written.
+    for role in (None, "conductor"):
+        d, why = _decide(monkeypatch, capsys, root, bash("gh api -X POST repos/acme/demo/merges -f base=feature -f head=:branch"), role)
+        assert d == "allow", (role, why)
+
+
 # ---------- the same calls carrying no prototype code: as today ----------
 
 

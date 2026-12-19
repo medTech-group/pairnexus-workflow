@@ -5572,8 +5572,8 @@ def _api_body(call: _ApiCall, toks: list[str], seg: Seg, branch=None) -> tuple[_
     """What a `gh api` call sends, as far as the guard can read it, and its
     GraphQL queries: each `-f`/`-F` field (an `@file` one's text, trimmed
     unless it is a query) and each `--input` body, stdin's as the command
-    gives it. `branch`, when given, fills in a `-F` value's `{branch}` as gh
-    does, from the checkout (None: one it can't read)."""
+    gives it. `branch`, when given, fills in a `-F` value's `{branch}` (or
+    `:branch`) as gh does, from the checkout (None: one it can't read)."""
     body = _Body([])
     queries: list[str | None] = []
     typed = _raw_fields(toks)
@@ -5585,9 +5585,9 @@ def _api_body(call: _ApiCall, toks: list[str], seg: Seg, branch=None) -> tuple[_
         if v.startswith("@") and f in typed:
             val = None if _STDIN_FILE.fullmatch(v[1:]) else _read_text(v[1:], seg.cwd)
             val = val.strip() if val is not None and k != "query" else val
-        elif branch is not None and f in typed and "{branch}" in v:
+        elif branch is not None and f in typed and "{branch}" in _gh_placeholders(v):
             b = branch()
-            val = v.replace("{branch}", b) if b is not None else None
+            val = _gh_placeholders(v).replace("{branch}", b) if b is not None else None
         body.fields.append((k, val))
         if k == "query":
             queries.append(val)
@@ -10323,6 +10323,15 @@ def _branch_names(values: list[str | None]) -> list[tuple[str | None, str]]:
     return [(f"refs/heads/{v}", f"`{v}`") if _ref_value(v) is not None else (None, "") for v in values]
 
 
+# gh's other spelling of `{owner}`, `{repo}` and `{branch}`, which it fills in the same (`placeholderRE`).
+_GH_COLON_PLACEHOLDER = re.compile(r":(owner|repo|branch)\b", re.ASCII)
+
+
+def _gh_placeholders(text: str) -> str:
+    """A `gh api` path or `-F` value with `:owner`, `:repo` and `:branch` written as their brace forms, as gh reads them."""
+    return _GH_COLON_PLACEHOLDER.sub(r"{\1}", text)
+
+
 # A ref write's routes under a repository: `git/refs`, `git/refs/<ref>`, `merges`, `branches/<branch>/rename`.
 _REF_ROUTE = re.compile(r"(?i)repos/([^/]+/[^/]+)/(?:git/refs(?:/.*)?|merges|branches/.+/rename)")
 
@@ -10332,7 +10341,7 @@ def _outside_ref_routes(call: _ApiCall, code: _Code) -> bool:
     fills in, is plainly none of a ref write's routes in `project.repo`."""
     if not call.path or _ref_value(call.word) is None or re.search(r"[*?\[]", call.word):
         return False
-    m = _REF_ROUTE.fullmatch(_api_path(call.path))
+    m = _REF_ROUTE.fullmatch(_api_path(_gh_placeholders(call.path)))
     return m is None or _another_repo(m.group(1), code.repo or "")
 
 
@@ -10356,7 +10365,7 @@ def _gh_ref_write(seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: 
             current["b"] = (_head_branch(seg.cwd, []) or None) if seg.cwd and not moves() else None
         return current["b"]
 
-    path = _api_path(call.path) if call.path else ""
+    path = _api_path(_gh_placeholders(call.path)) if call.path else ""
     if "{branch}" in path and branch() is not None:
         path = path.replace("{branch}", branch() or "")
     body, _ = _api_body(call, toks, seg, branch)
