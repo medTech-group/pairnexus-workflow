@@ -391,5 +391,11 @@ def test_changelog_note():
     # As the line has them: a git command that moves no ref, and the earlier push rules deciding first.
     assert "a git command that moves no ref and writes no push setting, such as `git add`" in note and "another git command" not in note, note
     assert "decided first by the push rules that already read it, `--no-recurse-submodules` or not" in note, note
+    # Not for a push given `project.repo`'s URL and what it sends: there a push setting those rules pass over is this
+    # rule's, asked for its own reason unless the push turns recursion off; one that may send it elsewhere is theirs.
+    assert "Which parts those are is those rules' own list" in note, note
+    assert "A push given `project.repo`'s URL and what it sends is the exception" in note, note
+    assert "so a part that writes one, such as `git config push.default` or `git remote add`, is this rule's" in note, note
+    assert "makes it asked unless it has `--no-recurse-submodules`" in note and "a `url.*` setting, is still theirs" in note, note
     # The same name as the line's: a redirect to `/dev/null` counts as nothing.
     assert "a redirect but to `/dev/null`" in note and "a wrapper or a redirect." not in note, note
