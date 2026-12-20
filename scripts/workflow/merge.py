@@ -56,7 +56,7 @@ from typing import Callable, NamedTuple
 
 from . import charter as charter_mod
 from . import issues as issues_mod
-from . import handoff, own_changes, presets as presets_mod, protection, research_pr, reviews, small, state
+from . import gitnames, handoff, own_changes, presets as presets_mod, protection, research_pr, reviews, small, state
 from .evidence import is_full, read_headline
 from .guard import matches
 from .posts import CommentsError, _login, _number, comments_from, decode_values
@@ -94,7 +94,6 @@ RANK = {"admin": 5, "maintain": 4, "write": 3, "triage": 2, "read": 1, "none": 0
 MAX_FILES = 3000
 MAX_COMMITS = 250
 PARTIAL = "it holds only part of the list: fetch every page (gh api --paginate --slurp; with GraphQL, until pageInfo.hasNextPage is false)"
-_SHA = re.compile(r"[0-9a-f]{40}")
 _STATUS_URL_SHA = re.compile(r"/statuses/([0-9a-fA-F]{40})\b")
 # How a refused charter's note starts (`waivers`, and the merge queue's refusal).
 CHARTER_REFUSED = "The charter wasn't used, so no check is waived: "
@@ -347,7 +346,7 @@ def _plural(n: int, one: str, many: str | None = None) -> str:
 
 def _sha(v) -> str | None:
     """A full SHA, lowercased; None when `v` isn't one."""
-    return v.lower() if isinstance(v, str) and _SHA.fullmatch(v.lower()) else None
+    return v.lower() if isinstance(v, str) and gitnames.is_commit_id(v.lower()) else None
 
 
 def _parents(v) -> tuple[str, ...] | None:
