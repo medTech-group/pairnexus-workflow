@@ -9,24 +9,20 @@ exits 1, and with that line fine it exits 0. Seam 1 of #34, as
 
 import json
 
+import test_doctor_previews
 from changelog_notes import entry as entry_of, since_0110
 from kit_text import _read
-from test_doctor import HEALTHY, _doctor, _each_at_once
-from test_doctor_previews import SENSITIVE, URLS_LEFT_OUT, URLS_OFF, URLS_ON, _too_long_to_open, _with
+from test_doctor import _doctor, _each_at_once
+from test_doctor_previews import (
+    DEV, NEW, SENSITIVE_UNSET, URLS_LEFT_OUT, URLS_OFF, URLS_ON, _previews, _section, _too_long_to_open, _with,
+)
 
-NEW = {"WORKFLOW_EXPERIENCE": "new"}
-DEV = {"WORKFLOW_EXPERIENCE": "developer"}
-# A sensitive project with no `[previews]` section: the note offering "Add try-it links" beside a root config,
-# and the `preview_urls` line (#331) beside it.
-SENSITIVE_UNSET = HEALTHY + SENSITIVE
 NOT_TOML = 'name = "notes\n'
 
 
 def _previews_paragraph() -> str:
     """§5's Previews paragraph, from the kit's own `docs/enforcement.md`."""
-    text = _read("docs/enforcement.md")
-    sec = text[text.index("\n## 5. Checking the set-up"):]
-    sec = sec[:sec.find("\n## ", 1)]
+    sec = _section(_read("docs/enforcement.md"), "5. Checking the set-up")
     (par,) = [p for p in sec.split("\n\n") if p.startswith("The Previews group")]
     return par
 
@@ -46,10 +42,6 @@ def _strict(tmp_path, roots):
     calls = [(root, env) for root in roots for env in (NEW, DEV)]
     done = _each_at_once(tmp_path, _doctor, [(root, ("--json", "--strict"), {"env": env}) for root, env in calls])
     return [(root, env, p.returncode, json.loads(p.stdout)) for (root, env), p in zip(calls, done)]
-
-
-def _previews(report):
-    return {ln["id"]: ln for ln in report["lines"] if ln["group"] == "Previews"}
 
 
 def test_each_previews_line_beside_the_note_that_is_a_gap_or_cant_check_fails_strict(tmp_path):
@@ -77,6 +69,12 @@ def test_each_previews_line_beside_the_note_that_is_a_gap_or_cant_check_fails_st
         want = cases.get(root, "fine")
         assert lines["previews.preview_urls"]["status"] == want, (root, env, lines)
         assert (code, r["strict_ok"]) == ((0, True) if root == fine else (1, False)), (root, env, code, lines)
+
+
+def test_the_previews_helpers_are_test_doctor_previews_own():
+    # Reuse, not copies (`docs/architecture/README.md`).
+    for name in ("NEW", "DEV", "SENSITIVE_UNSET", "_previews", "_section"):
+        assert globals().get(name) is getattr(test_doctor_previews, name), name
 
 
 def test_changelog_notes_1119_under_unreleased():
