@@ -9,11 +9,16 @@ what it did: the shared check takes `sha256` (64 hex digits as well as 40) and
 check to another's. Seams: `gitnames.is_commit_id` and `GIT_REPO_ENV`, and each
 module's own reader of a commit id (`vendor._git_commit`, the guard's decision
 on a pinned merge or `merge-async` call, doctor's `_base_ref`,
-`handoff.checked`, `merge._sha` and `reviews.record`).
+`handoff.checked`, `merge._sha` and `reviews.record`). #1161 moved the three
+copies left the same way: `state.is_head`, `review-record --measure`'s check in
+`cli`, and the guard's reader of a merge or revert in progress
+(`_heads_in_progress`, once `_OBJECT_NAME`).
 """
 
 import inspect
+import os
 import re
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -22,14 +27,15 @@ import pytest
 from changelog_notes import entry
 from conftest import stub_git
 from test_guard_own_merge import BRANCH, bash, head, mcp, ticket  # noqa: F401  (the fixture)
-from workflow import doctor, gitnames, guard, handoff, merge, reviews, vendor
+from test_small_review import checkout, git  # noqa: F401  (checkout is a fixture)
+from workflow import cli, doctor, gitnames, guard, handoff, merge, reviews, state, vendor
 from workflow.guard import decide
 from workflow.profile import load
 
 KIT = Path(__file__).resolve().parents[1]
 PAGE = KIT / "docs/architecture/scripts--workflow.md"
 SHA1, SHA256 = "0123456789abcdef" * 2 + "01234567", "0123456789abcdef" * 4
-MODULES = (vendor, guard, doctor, handoff, merge, reviews)
+MODULES = (vendor, guard, doctor, handoff, merge, reviews, state, cli)
 
 
 # ---------- the shared check ----------
@@ -92,17 +98,14 @@ def test_the_git_variables_naming_a_repository():
 
 @pytest.mark.parametrize("module", MODULES, ids=lambda m: m.__name__)
 def test_no_module_keeps_a_copy(module):
-    for name in ("_SHA", "_COMMIT_ID", "_GIT_REPO_ENV"):
+    for name in ("_SHA", "_COMMIT_ID", "_GIT_REPO_ENV", "_HEAD", "_OBJECT_NAME"):
         assert not hasattr(module, name), f"{module.__name__}.{name}"
     src = inspect.getsource(module)
     # Patterns that find an id inside a longer text (a status's URL, a compare
     # URL) are searches, not the check; `reviews._SHA256` is a spec body's
-    # SHA-256 digest, not a commit id; the guard's `_OBJECT_NAME`, which reads
-    # what git wrote in a merge or revert in progress, is left to the
-    # architecture pass (only `_SHA` and `_GIT_REPO_ENV` moved out of the guard).
+    # SHA-256 digest, not a commit id.
     kept = {
         merge: [r'r"/statuses/([0-9a-fA-F]{40})\b"', r'r"\.\.\.(?:[^/.:]+:)?([0-9a-fA-F]{40})(?=$|[?#])"'],
-        guard: [r'r"[0-9a-f]{40}|[0-9a-f]{64}"'],
         reviews: [r'_SHA256 = re.compile(r"[0-9a-f]{64}")'],
     }.get(module, [])
     for pattern in kept:
@@ -206,6 +209,55 @@ def test_a_review_record_takes_a_sha1_of_either_case(sha, ok):
             reviews.record(kind="round", round=1, commit=sha, reviewers="correctness", clean=True)
 
 
+@pytest.mark.parametrize(
+    ("v", "ok"),
+    [(SHA1, True), (SHA1.upper(), False), ("aB" * 20, False), (SHA256, False), (SHA1[:-1], False), (SHA1 + "\n", False), (None, False), (1, False)],
+)
+def test_state_reads_a_head_as_a_lower_case_sha1(v, ok):
+    """`state.is_head`: SHA-1 only, lower case only, as before (#1161)."""
+    assert state.is_head(v) is ok
+
+
+@pytest.mark.parametrize("sha", [SHA256, SHA1[:-1], SHA1 + "0", SHA1[:-1] + "g", ""])
+def test_measure_refuses_a_commit_that_is_no_sha1(sha, capsys):
+    """`review-record --measure`: SHA-1 only, read lower-cased, as before (#1161)."""
+    assert cli.main(["review-record", "--measure", "--commit", sha]) == 2
+    assert "--measure needs --commit, the full 40-character SHA" in capsys.readouterr().err
+
+
+def test_measure_takes_a_sha1_of_either_case(checkout, capsys):
+    os.environ["CLAUDE_PROJECT_DIR"] = str(checkout)  # restored by the fixture's monkeypatch
+    sha = git(checkout, "rev-parse", "HEAD")
+    for given in (sha, sha.upper(), f" {sha}\n"):
+        code = cli.main(["review-record", "--measure", "--commit", given])
+        out, err = capsys.readouterr()
+        assert code == 0, err
+        assert "within the small threshold" in out
+
+
+@pytest.mark.parametrize(
+    ("written", "got"),
+    [
+        (SHA1 + "\n", [SHA1]),
+        (SHA256 + "\n", [SHA256]),
+        (f"{SHA1}\n{SHA256}\n", [SHA1, SHA256]),
+        (SHA1.upper() + "\n", []),
+        (SHA256.upper() + "\n", []),
+        (SHA1[:-1] + "\n", []),
+        ("0" * 50 + "\n", []),
+        (f"{SHA1}\n{SHA1[:-1]}\n", []),
+        ("", []),
+    ],
+)
+@pytest.mark.parametrize("name", ["MERGE_HEAD", "REVERT_HEAD"])
+def test_the_guard_reads_a_merge_or_revert_in_progress_as_lower_case_sha1_or_sha256(tmp_path, written, got, name):
+    """The guard's `_heads_in_progress`: lower-case SHA-1 or SHA-256, as git
+    writes one, as before (#1161)."""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, capture_output=True)
+    (tmp_path / ".git" / name).write_text(written)
+    assert guard._heads_in_progress(str(tmp_path), [], name) == got
+
+
 # ---------- the page and the changelog ----------
 
 
@@ -217,10 +269,10 @@ def test_the_page_lists_both_helpers():
         for reader in ("`vendor`", "`guard`"):
             assert reader in line, (name, reader)
     line = next(l for l in text.splitlines() if l.startswith("- `is_commit_id`: in `gitnames.py`"))
-    for reader in ("`doctor`", "`handoff`", "`merge`", "`reviews`", "`sha256`", "`any_case`", "#1093"):
+    for reader in ("`doctor`", "`handoff`", "`merge`", "`reviews`", "`state`", "`cli`", "`is_head`", "`--measure`", "_heads_in_progress", "`sha256`", "`any_case`", "#1093", "#1161"):
         assert reader in line, reader
-    # Other modules still keep a pattern of their own (#1161), so the line
-    # never says it is the only check.
+    # The release gate's script keeps a pattern of its own (#1162), so the
+    # line never says it is the only check.
     assert "one check" not in line.lower() and "the kit's one" not in line.lower(), line
     assert "#1100" in next(l for l in text.splitlines() if l.startswith("- `GIT_REPO_ENV`: in `gitnames.py`"))
 
@@ -228,3 +280,19 @@ def test_the_page_lists_both_helpers():
 def test_the_changelog_note_names_both_tickets():
     note = entry("#1093, #1100")
     assert "`VERSION` is unchanged" in note and "tests/test_gitnames.py" in note
+
+
+def test_the_changelog_note_for_the_copies_left():
+    note = entry("#1161")
+    for name in ("`state.is_head`", "`--measure`", "`_OBJECT_NAME`", "`is_commit_id`", "tests/test_gitnames.py"):
+        assert name in note, name
+    assert "`VERSION` is unchanged" in note
+
+
+def test_the_module_says_which_check_is_not_its_own():
+    """`gitnames`' docstring no longer calls it the one check: the release
+    gate's script keeps its own (#1162)."""
+    doc = gitnames.__doc__
+    assert "the one check" not in doc
+    for name in ("`state`", "`cli`", "`guard`", "#1162", "`previews.is_sha`"):
+        assert name in doc, name

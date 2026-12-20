@@ -76,7 +76,7 @@ from . import estimate as estimate_mod
 from . import evidence as evidence_mod
 from . import fetch as fetch_mod
 from . import findings as findings_mod
-from . import _old_python, fallback
+from . import _old_python, fallback, gitnames
 from . import gate as gate_mod
 from . import graph as graph_mod
 from . import guard as guard_mod
@@ -2099,7 +2099,7 @@ def _measure(a) -> int:
         print(f"workflow review-record: --measure writes no record: leave out {', '.join(given)}", file=sys.stderr)
         return 2
     commit = (a.commit or [""])[0].strip().lower()
-    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+    if not gitnames.is_commit_id(commit):
         print("workflow review-record: --measure needs --commit, the full 40-character SHA to measure (`git rev-parse HEAD`)", file=sys.stderr)
         return 2
     try:
