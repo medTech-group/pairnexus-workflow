@@ -485,6 +485,13 @@ class Word(str):
     plain: bool = False
 
 
+class EnvWord(str):
+    """A word `_strip_prefix` split from an `env -S` line. env splits it
+    again as it runs: on whitespace and a `\\_`, reading quotes and
+    backslash escapes and expanding `${NAME}`, but it never globs or
+    brace-expands (`_may_split`)."""
+
+
 _UNQUOTED_SPLITS = re.compile(r"[$*?\[]|^~|[=:]~")
 
 
@@ -988,7 +995,7 @@ def _strip_prefix(toks: list[str], wrappers: list[str] | None = None) -> tuple[l
                 if val is not None and ((name == "env" and key in ("-C", "--chdir")) or (name == "sudo" and key in ("-D", "--chdir"))):
                     chdir = val if chdir is None or os.path.isabs(val) else posixpath.join(chdir, val)
                 if val is not None and name == "env" and key in ("-S", "--split-string"):
-                    toks = val.split() + toks
+                    toks = [EnvWord(w) for w in val.split()] + toks
             for _ in range(_WRAPPER_POSITIONALS.get(name, 0)):
                 if toks and not toks[0].startswith("-"):
                     toks = toks[1:]
@@ -9540,13 +9547,18 @@ def _may_split(word: str) -> bool:
     """A word the shell may split into more words. For a word the lexer
     read, one that isn't `_plain` and that it reads so (`Word.splits`:
     outside quotes, a variable, a substitution, a glob or a brace list; a
-    tilde, which makes no more words, is plain). For a word built elsewhere
-    (an `env -S` line's or a nested shell's), one `_shell_spelled` reads so
-    with globs, or holding a backslash, or a quote before its first `=`: a
-    quote or a lone brace in a value makes no more words."""
+    tilde, which makes no more words, is plain). For an `env -S` line's
+    word (`EnvWord`), one holding a `$` or a backslash, or a quote before
+    its first `=`: env never globs or brace-expands. For any other word
+    built elsewhere, one `_shell_spelled` reads so with globs, or holding a
+    backslash, or a quote before its first `=`. A quote or a lone brace in
+    a value makes no more words."""
     if isinstance(word, Word):
         return not word.plain and word.splits
-    return _shell_spelled(word, globs=True) or "\\" in word or bool(re.search(r"['\"]", word.partition("=")[0]))
+    quoted_key = bool(re.search(r"['\"]", word.partition("=")[0]))
+    if isinstance(word, EnvWord):
+        return "$" in word or "\\" in word or quoted_key
+    return _shell_spelled(word, globs=True) or "\\" in word or quoted_key
 
 
 def _assignments(segs: list[Seg], seg: Seg) -> list[tuple[str, str, str]]:

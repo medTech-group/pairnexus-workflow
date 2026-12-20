@@ -56,6 +56,9 @@ OFF = [
     # Pass 1: an `env -S` word's quote or lone brace in a value of another key makes no more words.
     ("env -S 'git -c user.name=\"x\" push origin feature'", ()),
     ("env -S 'git -c user.name={x} push origin feature'", ()),
+    # Pass 2: env never globs or brace-expands, so a glob character or a brace list in an `env -S` word makes no more words.
+    ("env -S 'git -c user.name=github-actions[bot] push origin feature'", ()),
+    ("env -S 'git -c user.name=a{b,c} push origin feature'", ()),
 ]
 
 
@@ -261,6 +264,9 @@ PUSH_RULE_3 = [
     # Pass 1: with no `-c` turning recursion off, an `env -S` word's backslash, or a quote in its key.
     ("env -S 'git -c user.name=x\\_-c\\_submodule.recurse=true push origin feature'", ()),
     ("env -S \"git -c 'submodule.recurse=true' push origin feature\"", ()),
+    # Pass 2: an `env -S` word's `$`, which env expands, and a spelled value of either key still count as on.
+    ("env -S 'git -c user.name=${X} push origin feature'", ()),
+    ("env -S 'git -c submodule.recurse={false,true} push origin feature'", ()),
 ]
 
 
@@ -282,3 +288,19 @@ def test_push_rule_3_plain():
         p = guard_mod._push_args(["push", w, "origin", "feature"])
         assert guard_mod._push_recurses(p, {}, off), w
         assert guard_mod._push_recurses(p, {"submodule.recurse": [""]}), w
+
+
+def test_an_env_split_word_is_read_as_env_splits_it():
+    """`_strip_prefix` marks the words it splits from an `env -S` line, and
+    `_may_split` reads them as env does, which never globs or brace-expands:
+    only a `$`, a backslash or a quote in the key makes more words there. A
+    word built elsewhere, which a shell may glob, keeps the wider reading."""
+    words = guard_mod._strip_prefix(["env", "-S", "git -c user.name=a{b,c} -c user.name=x[y] push origin feature"])[0]
+    assert words[:5] == ["git", "-c", "user.name=a{b,c}", "-c", "user.name=x[y]"], words
+    assert not guard_mod._may_split(words[2]) and not guard_mod._may_split(words[4]), words
+    assert guard_mod._may_split("user.name=a{b,c}") and guard_mod._may_split("user.name=x[y]")
+    for line in ("git -c user.name=${X} push", "git -c user.name=x\\_y push", "git -c 'user.name=x' push", 'git -c "a.b"=x push'):
+        word = guard_mod._strip_prefix(["env", "-S", line])[0][2]
+        assert guard_mod._may_split(word), (line, word)
+    word = guard_mod._strip_prefix(["env", "-S", "git -c user.name='x' push"])[0][2]
+    assert not guard_mod._may_split(word), word  # a quote in a value makes no more words, as before
