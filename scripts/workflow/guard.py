@@ -973,7 +973,7 @@ def _strip_prefix(toks: list[str], wrappers: list[str] | None = None) -> tuple[l
             takes = _WRAPPERS[name]
             toks = toks[1:]
             while toks and (toks[0].startswith("-") or re.match(r"^\d+(\.\d+)?[smhd]?$", toks[0]) or _ASSIGN.match(toks[0])):
-                t = toks[0]
+                t = src = toks[0]
                 toks = toks[1:]
                 if _ASSIGN.match(t):
                     assigns.append(t)
@@ -983,6 +983,7 @@ def _strip_prefix(toks: list[str], wrappers: list[str] | None = None) -> tuple[l
                 val = None
                 if t in takes and toks:
                     val, toks = toks[0], toks[1:]
+                    src = val
                 elif "=" in t and t.split("=", 1)[0] in takes:
                     val = t.split("=", 1)[1]
                 elif name == "env" and re.fullmatch(r"-C.+", t):
@@ -995,7 +996,8 @@ def _strip_prefix(toks: list[str], wrappers: list[str] | None = None) -> tuple[l
                 if val is not None and ((name == "env" and key in ("-C", "--chdir")) or (name == "sudo" and key in ("-D", "--chdir"))):
                     chdir = val if chdir is None or os.path.isabs(val) else posixpath.join(chdir, val)
                 if val is not None and name == "env" and key in ("-S", "--split-string"):
-                    toks = [EnvWord(w) for w in val.split()] + toks
+                    exact = isinstance(src, Word) and not src.splits and not re.search(r"[$`\\]", src)
+                    toks = [EnvWord(w) if exact else w for w in val.split()] + toks
             for _ in range(_WRAPPER_POSITIONALS.get(name, 0)):
                 if toks and not toks[0].startswith("-"):
                     toks = toks[1:]

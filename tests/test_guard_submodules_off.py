@@ -267,6 +267,9 @@ PUSH_RULE_3 = [
     # Pass 2: an `env -S` word's `$`, which env expands, and a spelled value of either key still count as on.
     ("env -S 'git -c user.name=${X} push origin feature'", ()),
     ("env -S 'git -c submodule.recurse={false,true} push origin feature'", ()),
+    # Pass 3: push rule.
+    ('env -S "git -c user.name=`cat<f` push origin feature"', ()),
+    ("env -S 'git -c user.name='* push origin feature", ()),
 ]
 
 
@@ -295,12 +298,42 @@ def test_an_env_split_word_is_read_as_env_splits_it():
     `_may_split` reads them as env does, which never globs or brace-expands:
     only a `$`, a backslash or a quote in the key makes more words there. A
     word built elsewhere, which a shell may glob, keeps the wider reading."""
-    words = guard_mod._strip_prefix(["env", "-S", "git -c user.name=a{b,c} -c user.name=x[y] push origin feature"])[0]
+    words = guard_mod._strip_prefix(["env", "-S", guard_mod.Word("git -c user.name=a{b,c} -c user.name=x[y] push origin feature")])[0]
     assert words[:5] == ["git", "-c", "user.name=a{b,c}", "-c", "user.name=x[y]"], words
     assert not guard_mod._may_split(words[2]) and not guard_mod._may_split(words[4]), words
     assert guard_mod._may_split("user.name=a{b,c}") and guard_mod._may_split("user.name=x[y]")
     for line in ("git -c user.name=${X} push", "git -c user.name=x\\_y push", "git -c 'user.name=x' push", 'git -c "a.b"=x push'):
-        word = guard_mod._strip_prefix(["env", "-S", line])[0][2]
+        word = guard_mod._strip_prefix(["env", "-S", guard_mod.Word(line)])[0][2]
         assert guard_mod._may_split(word), (line, word)
-    word = guard_mod._strip_prefix(["env", "-S", "git -c user.name='x' push"])[0][2]
+    word = guard_mod._strip_prefix(["env", "-S", guard_mod.Word("git -c user.name='x' push")])[0][2]
     assert not guard_mod._may_split(word), word  # a quote in a value makes no more words, as before
+
+
+def test_push_rule_pass_3():
+    """Push rule."""
+
+    def words(command):
+        toks = guard_mod._lex(command)[0]
+        return guard_mod._strip_prefix(toks[toks.index("env") :])[0]
+
+    for command in (
+        "env -S 'git -c user.name='* status",
+        'env -S "git -c user.name=`cat<f` status"',
+        "env -S'git -c user.name='* status",
+        "env --split-string='git -c user.name='* status",
+        "env -S\"git -c user.name=`cat<f`\" status",
+        "env --split-string=\"git -c user.name=`cat<f`\" status",
+    ):
+        got = words(command)
+        assert got[:3] == ["git", "-c", got[2]] and got[2].startswith("user.name="), (command, got)
+        assert not any(isinstance(w, guard_mod.EnvWord) for w in got), (command, got)
+        assert guard_mod._may_split(got[2]), (command, got)
+    for command in (
+        "env -S 'git -c user.name=a{b,c} status'",
+        "env -S'git -c user.name=a{b,c} status'",
+        "env --split-string='git -c user.name=a{b,c} status'",
+        'env -S "git -c user.name=x[y] status"',
+    ):
+        got = words(command)
+        assert all(isinstance(w, guard_mod.EnvWord) for w in got[:3]), (command, got)
+        assert not guard_mod._may_split(got[2]), (command, got)
