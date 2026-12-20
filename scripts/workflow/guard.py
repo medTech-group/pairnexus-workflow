@@ -8235,21 +8235,30 @@ def _push_recurses(p: _Push, cfg: dict[str, list[str]], given: list[tuple[str, s
     when every value it could read means none (`no`, `check`, a false value
     or an empty one). A key with no value (`-c submodule.recurse`, a config
     line with no `=`: `_push_config`'s None) is true (#1090). What it can't
-    read counts as on: a `--config-env` or a value the shell spells of
-    either key, or, beside a `-c` of either, a key the shell spells or a
-    `-c` that brings in other config (`include.path`), which git reads in
-    its place."""
+    read counts as on: a `--config-env` of either key, a value the shell
+    spells of either key, a key the shell spells, any `-c` or
+    `--config-env` word the shell may split into more words (`_may_split`),
+    or, beside a `-c` of either key, a `-c` that brings in other config
+    (`include.path`), which git reads in its place. And where a `-c` of
+    either key or an empty value turns it off, any word of git's options or
+    the push's own the shell may split (`p.spelled`) counts as on."""
     mine = [(o, k) for o, k in given if _RECURSE_KEYS.match(k)]
     if p.recurse is not None:
         values: list[str | None] = [p.recurse or "no"]
-    elif any(_shell_spelled(k) for _, k in given) or any(o != "-c" for o, _ in mine) or (mine and any(_key_spelled(k) or _INCLUDE_KEYS.match(k.lstrip()) for _, k in given)):
+    elif (
+        any(_may_split(k) or _key_spelled(k) or (_RECURSE_KEYS.match(k) and _shell_spelled(k)) for _, k in given)
+        or any(o != "-c" for o, _ in mine)
+        or (mine and any(_INCLUDE_KEYS.match(k.lstrip()) for _, k in given))
+    ):
         return True
     elif mine:
         key, eq, value = mine[-1][1].partition("=")
         values = [value if eq else None]
     else:
         values = [*(cfg.get("push.recursesubmodules") or []), *(cfg.get("submodule.recurse") or [])]
-    return any(v is None or v.lower() not in ("", "no", "check", *_FALSE) for v in values)
+    if any(v is None or v.lower() not in ("", "no", "check", *_FALSE) for v in values):
+        return True
+    return p.recurse is None and p.spelled and (bool(mine) or "" in values)
 
 
 # The settings that turn a push's submodule recursion on (#420), as `-c`, `--config-env` or a config variable sets them.
@@ -8620,13 +8629,17 @@ class _Push:
     delete: bool = False  # `-d`, `--delete`: the refspecs name what it deletes
     follow_tags: bool | None = None  # `--follow-tags`, `--no-follow-tags`; None: `push.followTags` decides
     recurse: str | None = None  # `--recurse-submodules=<how>` (`no` for `--no-recurse-submodules`); None: the config decides
+    spelled: bool = False  # a word of git's options or of its own the shell may split (`_may_split`), as `_push_recurses` reads it
     dry: bool = False
     unread: str | None = None  # what the guard can't read among its arguments
 
 
-def _push_args(args: list[str]) -> _Push:
+def _push_args(args: list[str], glob: list[str] = ()) -> _Push:
+    """`args`, the push's subcommand and its words, as git reads them;
+    `glob`, git's own options before it."""
     kind, rest = args[0], args[1:]
     p, pos, repo_opt, i = _Push(), [], None, 0
+    p.spelled = any(_may_split(w) for w in [*glob, *rest])
     while i < len(rest):
         a = rest[i]
         i += 1
@@ -9503,6 +9516,13 @@ def _key_spelled(key: str) -> bool:
     return _shell_spelled(k) or bool(_GLOB_CHARS.search(k.partition(".")[0]) or _GLOB_CHARS.search(k.rpartition(".")[2]))
 
 
+def _may_split(word: str) -> bool:
+    """A word the shell may split into more words: the lexer's `splits` for
+    a word it read (outside quotes, a variable, a substitution, a glob or a
+    brace list), else, for a word built elsewhere, any of those in its text."""
+    return word.splits if isinstance(word, Word) else _shell_spelled(word, globs=True)
+
+
 def _assignments(segs: list[Seg], seg: Seg) -> list[tuple[str, str, str]]:
     """The `NAME=value` pairs (as `str.partition("=")` gives them) the part
     `seg` may run with: its own prefixes (`env`'s too), and each bare
@@ -9618,7 +9638,9 @@ def _config_pairs(glob: list[str]) -> list[tuple[str, str]]:
         if o in ("-c", "--config-env") and j + 1 < len(glob):
             pairs.append((o, glob[j + 1]))
         elif o.startswith("--config-env="):
-            pairs.append(("--config-env", o.partition("=")[2]))
+            k = Word(o.partition("=")[2])
+            k.splits = _may_split(o)  # as the lexer read the whole word
+            pairs.append(("--config-env", k))
     return pairs
 
 
@@ -9814,7 +9836,7 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
             changers = code.changers or _Changers(segs, root)
         glob, args, cdir = g
         kind = args[0]
-        p = _push_args(args)
+        p = _push_args(args, glob)
         if p.dry:
             continue
         cant = f"the guard can't tell what `git {kind}` would send"

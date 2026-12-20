@@ -41,6 +41,14 @@ OFF = [
     ("git push origin feature", ("submodule.recurse", "")),
     ("git push origin feature", ("push.recurseSubmodules", "")),
     ("git push origin feature", ("push.recurseSubmodules", "", "submodule.recurse", "")),
+    # Round 2: a `-c` value the shell can't split into more words, of a key but the two, sets nothing of recursion.
+    ("git -c user.name='$X' push origin feature", ()),
+    ("git -c 'user.name=$X' push origin feature", ()),
+    ("git -c user.name='{a,b}' push origin feature", ()),
+    ('git -c "user.name={a,b}" push origin feature', ()),
+    ('git -c "user.name=$X" push origin feature', ()),
+    ('git -c user.name="$(echo a b)" push origin feature', ()),
+    ('git -c user.name="$(git branch --show-current)" push origin feature', ()),
 ]
 
 

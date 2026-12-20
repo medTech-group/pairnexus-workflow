@@ -94,6 +94,17 @@ ON = [
     ("git -c submodule.recurse=false -c user.name=$(echo x -c submodule.recurse=true) push origin feature", ()),
     ("git -c submodule.recurse=false -c user.name=`echo x -c submodule.recurse=true` push origin feature", ()),
     ("git -c submodule.recurse=false -c user.name=$X push origin feature", ()),
+    # #1090, round 2: the push rule.
+    ("R=1 git -c submodule.recurse=false --config-env{=submodule.recurse=R,=user.name=R} push origin feature", ()),
+    ("git -c submodule.recurse=false -c$(echo ' user.name=x -c submodule.recurse=true') push origin feature", ("submodule.recurse", "true")),
+    ("git -c submodule.recurse=false -{-config-env=submodule.recurse=SHLVL,p} push origin feature", ()),
+    ('X="c submodule.recurse=true"; git -c submodule.recurse=false -$X push origin feature', ()),
+    ("git -c submodule.recurse=false -$(echo c submodule.recurse=true) push origin feature", ()),
+    ("git -{-config-env=submodule.recurse=SHLVL,p} push origin feature", ("submodule.recurse", "")),
+    ("git -c submodule.recurse=false push -{-recurse-submodules=on-demand,v} origin feature", ()),
+    ("M=on-demand git -c submodule.recurse=no -{-config-env=push.recurseSubmodules=M,p} push origin feature", ()),
+    ("git -c user.name=$X push origin feature", ()),
+    ('git -c "submodule.recurse=$V" push origin feature', ()),
 ]
 
 
@@ -122,6 +133,21 @@ def test_the_conductor_is_refused_it(tmp_path, monkeypatch, capsys, command, set
     assert d == "deny", (command, settings, d, why)
     if not any(w in command for w in (" -c ", "--config-env", "GIT_CONFIG_")):  # else the guard's other rules refuse it first
         assert MINE in why and "the conductor writes no code" in why, why
+
+
+@pytest.mark.parametrize(
+    "name, command",
+    [
+        ("--config-env=submodule.recurse=SHLVL", "git -c submodule.recurse=false --config-en[v]=submodule.recurse=SHLVL push origin feature"),
+        ("--recurse-submodules=on-demand", "git -c submodule.recurse=false push --recurse-submodule[s]=on-demand origin feature"),
+    ],
+)
+def test_the_push_rule_round_2(subs, monkeypatch, capsys, name, command):
+    """#1090, round 2: the push rule, with a file of that name in the checkout."""
+    (subs / name).write_text("")
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and MINE in why and "--no-recurse-submodules" in why, (command, d, why)
+    assert hook(monkeypatch, capsys, subs, command, "conductor")[0] == "deny", command
 
 
 @pytest.mark.parametrize("who", list(NOT_TICKET))
