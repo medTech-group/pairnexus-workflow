@@ -1,14 +1,13 @@
-"""#1139 (found by round 3 of #423's review): the rule for GitHub's own ref
-writes reads whether the shell may change a field (`ref`, `sha`, `head`,
-`base`, `new_name`) through the guard's `_shell_spelled`, with a tilde
-after `:`, rather than a copy of it. `_brace_list` stays beside it, since it
-reads a brace list more widely than `_shell_spelled` does, so no field is
-read more loosely than before: a field the shell may change still makes the
-call unsure, asked in a planning session and refused in the conductor.
+"""#1139 (found by round 3 of #423's review): how the rule for GitHub's own
+ref writes reads whether the shell may change a field (`ref`, `sha`, `head`,
+`base`, `new_name`) in `_ref_value`. Each field the guard's `_shell_spelled`
+reads as one the shell may change, `_ref_value` reads alike; a brace list or a
+tilde at the start or after `:` makes the call unsure, asked in a planning
+session and refused in the conductor, and a tilde after a later `=` is read as
+written. Reading the field through `_shell_spelled` itself is #1156's.
 
 The calls are data given to `workflow hook guard`; only the set-up runs."""
 
-import inspect
 import json
 
 import pytest
@@ -20,23 +19,10 @@ from test_guard_code_writers import bash
 
 pytestmark = pytest.mark.usefixtures("_no_user_git_config")
 
-PAGE = KIT / "docs/architecture/scripts--workflow.md"
-
-# Fields both the old check and `_shell_spelled` read as ones the shell may change.
+# Fields `_shell_spelled` and `_ref_value` read as ones the shell may change.
 SPELLED = ["$SHA", "${SHA}", "`git rev-parse x`", "a$(echo b)", "~x", "~", "a:~b", "{a,b}", "x{1..3}", "pre{a,{b,c}}"]
 # Fields both read as the value GitHub gets.
 PLAIN = ["feature", "refs/heads/prototype/x", "1234567", "a~b", "a{b}", "{a}", "a,b", "a..b", "a:b", "a=b", ""]
-
-
-def test_a_field_is_read_through_the_guards_shell_spelling_check():
-    """`_ref_value` reads through `_shell_spelled`, not its own copy of it."""
-    from workflow import guard
-
-    src = inspect.getsource(guard._ref_value)
-    assert "_shell_spelled(" in src, src
-    for copy in ("_EXPANDS", 'startswith("~")'):
-        assert copy not in src, copy
-    assert "\n- `_shell_spelled`: in `guard.py`" in PAGE.read_text()
 
 
 @pytest.mark.parametrize("v", SPELLED)
@@ -55,10 +41,11 @@ def test_a_field_the_shell_leaves_is_read_as_written(v):
     assert guard._ref_value(v) == v
 
 
-def test_no_field_is_read_more_loosely_than_before():
-    """Where the two checks differ, the stricter reading stands: `_brace_list`
-    reads `{a}..{b}` and `{a}x,y}` as brace lists where `_shell_spelled` doesn't
-    (bash expands neither, but a ref field never needs either spelling)."""
+def test_brace_lists_and_tildes_after_the_start():
+    """`_ref_value` reads `{a}..{b}` and `{a}x,y}` as brace lists, as
+    `_brace_list` does, where `_shell_spelled` doesn't (bash expands neither,
+    but a ref field never needs either spelling); a tilde after a later `=` is
+    read as written, and one after `:` isn't."""
     from workflow import guard
 
     for v in ("{a}..{b}", "{a}x,y}"):
@@ -69,7 +56,7 @@ def test_no_field_is_read_more_loosely_than_before():
     assert guard._ref_value(None) is None
 
 
-# Calls (`_fill`'s templates, `{{` for a brace) with a field each check reads as one the shell may change, beside the `$` ones in #423's tests.
+# Calls (`_fill`'s templates, `{{` for a brace) with a field the shell may change, beside the `$` ones in #423's tests.
 UNSURE = [
     "gh api -X POST repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -f 'sha=`cat sha.txt`'",
     "gh api -X POST repos/acme/demo/git/refs -f ref=refs/heads/feature-2 -f sha=~/sha",
