@@ -613,17 +613,22 @@ def _previews_line(root):
     """Whether the full doctor gives a Previews line in the checkout at
     `root`, as far as the profile's text can tell (#1144), the configs found
     through `wrangler_configs`: with a Wrangler config at the root, or a
-    `[previews]` section; and with a config only below the root, when the
-    profile doesn't load (`_loads`), where the full doctor's line waits on
-    it, or lists `[sensitive]` patterns, where its `preview_urls` line reads
-    each config. A folder it couldn't list, with no config found, counts for
-    nothing, as in the full doctor. Never raises."""
+    `[previews]` section (a path from `_statements` starting with it, a
+    table's header, dotted keys or an inline table, when the profile's text
+    reads as TOML, else `_has_previews`' read); and with a config only below
+    the root, when the profile doesn't load (`_loads`), where the full
+    doctor's line waits on it, or lists `[sensitive]` patterns, where its
+    `preview_urls` line reads each config. A folder it couldn't list, with no
+    config found, counts for nothing, as in the full doctor. Never raises."""
     configs = wrangler_configs(root)[0]
-    if any("/" not in c for c in configs) or _has_previews(root):
+    if any("/" not in c for c in configs):
+        return True
+    text = _profile_text(root, strict=True)
+    values = _statements(text) if text else None
+    if _has_previews(root) if values is None else any(path[:1] == ("previews",) for path, _ in values):
         return True
     if not configs:
         return False
-    text = _profile_text(root, strict=True)
     return not _loads(text) or _lists_patterns(text)
 
 
@@ -660,7 +665,7 @@ def _statements(text):
     each as its key's full path and where it starts: its table's path (from
     the header above it, `[[t]]`'s with None after it), then its own dotted
     key's, quoted parts read, and an inline table's keys followed into
-    (`_value_end`). None when it doesn't read as TOML: it holds a control
+    (`_value_end`); and each table's header, as its path and None. None when it doesn't read as TOML: it holds a control
     character TOML refuses (`_CONTROL`), or a line outside a value holds more
     than nothing (or only a comment), a table's header or `key = value`, each
     value reading as TOML reads one (`_value_end`), with at most a comment
@@ -674,7 +679,9 @@ def _statements(text):
         if not m:
             m = _HEADER.match(text, at)
             if m:
-                table = _key_path(m.group("table")) if m.group("table") else _key_path(m.group("array")) + (None,)
+                table = _key_path(m.group("table") or m.group("array"))
+                out.append((table, None))
+                table += () if m.group("table") else (None,)
         if m:
             at = m.end() + 1
             continue
@@ -695,7 +702,10 @@ def _key_path(key):
 
 def _value(text, at):
     """The TOML value that starts at `at`: a string's text (`_string`), an
-    array's strings (`_array_strings`), else None."""
+    array's strings (`_array_strings`), else None, as for a table's header
+    (`at` None, `_statements`')."""
+    if at is None:
+        return None
     c = text[at]
     if c in "\"'":
         end = _string_end(text, at)
@@ -712,7 +722,7 @@ def _value_end(text, at, path=(), out=None):
     inline table, its `key = value`s split by commas on its one line, none
     after the last. Each value in an array or an inline table is read the
     same way. With `out`, it adds to it the value, as (`path`, where it
-    starts), or, for an inline table, each of its keys' values, followed
+    starts), and, for an inline table, each of its keys' values, followed
     into, their full paths after `path`; an array's values it doesn't. A
     loop, never recursion, so a deep array or inline table never exhausts
     the stack."""
@@ -740,7 +750,7 @@ def _value_end(text, at, path=(), out=None):
     while at >= 0:
         # A value starts at `at`, its key's full path `path`.
         c = text[at:at + 1]
-        if out is not None and not arrays and c != "{":
+        if out is not None and not arrays:
             out.append((path, at))
         if c in ("[", "{"):
             at = skip(at + 1, c == "[")

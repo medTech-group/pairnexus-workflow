@@ -957,6 +957,19 @@ BELOW_THE_ROOT = {
     "a carriage return alone": (HEALTHY + "# a\rb\n", True),
     "a surrogate escape in the project name": (HEALTHY.replace('name = "demo"', 'name = "\\uD800"'), True),
     "a surrogate escape in a key": (HEALTHY + '"\\uDFFF" = 1\n', True),
+    # The section, read as TOML reads it from a profile that reads as TOML: a header in a string isn't one, and a
+    # section in any form TOML allows is.
+    "a [previews] header inside a multi-line string": (
+        HEALTHY.replace('name = "demo"\n', 'flow_addendum = """\n[previews]\n"""\nname = "demo"\n'), False),
+    "a [previews] header inside a string in another table": (HEALTHY + '[ui]\nnotes = """\n[previews]\n"""\n', False),
+    "a [previews] header inside a literal string": (HEALTHY + "[ui]\nnotes = '''\n[previews]\n'''\n", False),
+    "[previews] as dotted keys after a table's header in a string": (
+        'project.name = "demo"\nproject.repo = "acme/demo"\nproject.owner = "someone"\nproject.flow_addendum = """\n[x]\n"""\n'
+        'previews.on = false\n' + RUN + '[ci]\nrequired_checks = ["tests"]\n', True),
+    "[previews] with an escape in its header": (HEALTHY + '["\\u0070reviews"]\non = false\n', True),
+    "[previews] as an inline table with an escape in its key": ('"\\u0070reviews" = { on = false }\n' + HEALTHY, True),
+    "[previews] as an empty inline table": ("previews = {}\n" + HEALTHY, True),
+    "an empty [previews] table": (HEALTHY + "[previews]\n", True),
 }
 # The known differences (#1144), named in `_old_python`'s comment, the architecture page and the changelog: a profile
 # whose text reads as loading that TOML or the profile's check refuses. Each with whether the full doctor gives a
@@ -1069,12 +1082,15 @@ def test_old_pythons_text_reads_end_a_toml_string_and_a_comment_through_one_help
 def test_old_pythons_profile_read_gives_each_value_its_full_key_and_reads_its_strings_as_toml():
     # #1144: a key in a table, as dotted keys or in an inline table has one full path, a table's header inside a string
     # is never taken for one, and a string's escapes read as TOML reads them; an escape TOML doesn't know reads as no TOML.
+    # Each table's header is there too, with None for where its value starts, and so is an inline table itself.
     from workflow import _old_python
     text = ('a."b c" = { d = "x", e.f = [\'y\'] } # g\n[t]\nh = """\n[u]\n""" \n[[v]]\nw = "\\U0001F600\\u0041\\"\\\\"\n'
             'z = """one \\\n    two"""\n')
-    values = {path: _old_python._value(text, at) for path, at in _old_python._statements(text)}
-    assert values == {("a", "b c", "d"): "x", ("a", "b c", "e", "f"): ["y"], ("t", "h"): "[u]\n", ("v", None, "w"): "\U0001F600A\"\\",
-                      ("v", None, "z"): "one two"}, values
+    read = _old_python._statements(text)
+    values = {path: _old_python._value(text, at) for path, at in read}
+    assert values == {("a", "b c"): None, ("a", "b c", "d"): "x", ("a", "b c", "e", "f"): ["y"], ("t",): None, ("t", "h"): "[u]\n",
+                      ("v",): None, ("v", None, "w"): "\U0001F600A\"\\", ("v", None, "z"): "one two"}, values
+    assert [path for path, at in read if at is None] == [("t",), ("v",)], read
     assert tomllib.loads(text)["v"][0]["z"] == "one two"
     for text in ('x = "\\/"', 'x = "\\q"', 'x = "\\u12"', 'x = "a\\\nb"', 'x = ["\\e"]', '"\\q" = 1', '[t."\\/"]', 'x = "\\uD800"',
                  '"\\uD800" = 1'):
