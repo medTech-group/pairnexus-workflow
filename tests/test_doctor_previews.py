@@ -1101,6 +1101,26 @@ def test_old_pythons_profile_read_gives_each_value_its_full_key_and_reads_its_st
     assert not hasattr(_old_python, "_table_body") and "`_table_body`" not in page
 
 
+def test_the_architecture_page_lists_each_shared_helper_of_the_text_read_with_its_readers():
+    # #1144: each helper the short report's text read of the profile adds or rewrites that more than one function reads
+    # has its item in the architecture page's Helpers, naming every function that reads it.
+    import ast
+    from workflow import _old_python
+    readers = {}  # a name called: the module's functions calling it, a function's own nested ones counted as it
+    for f in ast.parse(inspect.getsource(_old_python)).body:
+        if isinstance(f, ast.FunctionDef):
+            for node in ast.walk(f):
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id != f.name:
+                    readers.setdefault(node.func.id, set()).add(f.name)
+    page = (KIT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8").splitlines()
+    for helper in ("_statements", "_value", "_string", "_string_end", "_comment_end", "_key_path", "_basic", "_array_strings"):
+        assert len(readers[helper]) > 1, (helper, readers[helper])
+        line = next((ln for ln in page if ln.startswith("- `%s`: in `_old_python.py`" % helper)), None)
+        assert line, helper
+        for reader in readers[helper]:
+            assert "`%s`" % reader in line, (helper, reader, line)
+
+
 def test_old_pythons_previews_line_for_a_config_below_the_root_on_a_real_python_3_9(tmp_path):
     # #1144: the presence check runs on an old Python itself, in Python 3.7's syntax.
     import subprocess
