@@ -113,17 +113,22 @@ PASSED_OVER = [
     ("`git config push.default`", "git config push.default current && {push}"),
     ("a branch's `remote` or `pushRemote`", "git config branch.feature.remote origin && {push}"),
     ("a branch's `remote` or `pushRemote`", "git config branch.feature.pushRemote origin && {push}"),
-    ("`git remote add` or `remove`", "git remote add other ../elsewhere.git && {push}"),
-    ("`git remote add` or `remove`", "git remote remove upstream && {push}"),
-    ("`git remote add` or `remove`", "git remote set-url origin ../elsewhere.git && {push}"),
+    ("`git remote add`", "git remote add other ../elsewhere.git && {push}"),
+    ("`remove`", "git remote remove upstream && {push}"),
+    ("`set-url`", "git remote set-url origin ../elsewhere.git && {push}"),
 ]
-# And those that may send a push given a URL elsewhere, which stay that rule's for such a push too.
+# And those that may send a push given a URL elsewhere, which stay that rule's for such a push too: (the words, the
+# command).
 NOT_PASSED_OVER = [
-    "git config remote.origin.pushurl ../elsewhere.git && {push}",
-    "git config url.../elsewhere.git.pushInsteadOf ../ && {push}",
-    "git config include.path x.cfg && {push}",
-    "git config --bogus x y && {push}",
+    ("`remote.*`", "git config remote.origin.pushurl ../elsewhere.git && {push}"),
+    ("`url.*`", "git config url.../elsewhere.git.pushInsteadOf ../ && {push}"),
+    ("include key", "git config include.path x.cfg && {push}"),
+    ("or one it can't read", "git config --bogus x y && {push}"),
 ]
+# The line's two lists, each right after the words it gives examples of: the settings passed over, then those that
+# stay that rule's.
+PASSED = "each one (`git config push.default`, a branch's `remote` or `pushRemote`, `git remote add`, `remove`, `set-url` and the rest)"
+KEPT = "but those that may send a push given a URL elsewhere (a `git config` of a `remote.*`, `url.*` or include key, or one it can't read)"
 
 # Its words for a push that, beside a part that moves only remote-tracking refs, is asked with recursion on and no
 # submodules: one that may send tags, or a source but a local branch, a tag or `HEAD`.
@@ -154,7 +159,7 @@ NOTHING = {
 
 def test_the_line_names_each_kind_of_part_and_both_ways_out():
     beside = _beside()
-    for phrase in [*UNSURE, *(p for p, *_ in EARLIER), *(p for p, _ in PASSED_OVER), *(p for p, _ in MOVES), *REPOS, *TRACKING, *SENDS, *FIXED, *NOTHING]:
+    for phrase in [*UNSURE, *(p for p, *_ in EARLIER), *(p for p, _ in PASSED_OVER), *(p for p, _ in NOT_PASSED_OVER), *(p for p, _ in MOVES), *REPOS, *TRACKING, *SENDS, *FIXED, *NOTHING]:
         assert phrase in beside, phrase
     for phrase in (
         "refused in the conductor",
@@ -193,9 +198,15 @@ def test_the_line_leaves_to_the_earlier_push_rules_the_parts_they_decide():
         "the push is refused (#394, below)",
         "it is asked as one the guard can't tell about, with that rule's reason",
         "Which parts those are, for each push, is that rule's own list (\"When it can't tell\" what a push sends, below), not this line's",
-        "a push setting written that the push-setting rule passes over: for a push given `project.repo`'s URL and what it sends, which that rule judges whatever the remote and push settings say, each one but those that may send a push given a URL elsewhere",
+        "a push setting written that the push-setting rule passes over: for a push given `project.repo`'s URL and what it sends, which that rule judges whatever the remote and push settings say, each one (",
+        f"{PASSED} {KEPT}.",
     ):
         assert phrase in beside, phrase
+    passed, kept = beside[beside.index(PASSED) :][: len(PASSED)], beside[beside.index(KEPT) :][: len(KEPT)]
+    for phrase, _ in PASSED_OVER:  # each example sits in its own list, never in the other
+        assert phrase in passed and phrase not in kept, phrase
+    for phrase, _ in NOT_PASSED_OVER:
+        assert phrase in kept and phrase not in passed, phrase
     assert "another git command" not in beside and "a `git config` of a push setting (`remote.*`, `url.*`, `push.default`), of `core.*`" not in beside, beside
     assert "(a `git config` of `remote.*`, `url.*`, `push.default` or a branch's `remote`" not in beside, beside  # no copy of its keys
     # The list it points at names the settings and `git remote` writes the earlier rule reads.
@@ -232,8 +243,8 @@ def test_a_push_setting_the_push_setting_rule_passes_over(tmp_path, monkeypatch,
     assert hook(monkeypatch, capsys, root, _off(command)) == ("allow", ""), _off(command)
 
 
-@pytest.mark.parametrize("command", NOT_PASSED_OVER)
-def test_a_setting_that_may_send_a_push_given_a_url_elsewhere_is_not_passed_over(tmp_path, monkeypatch, capsys, command):
+@pytest.mark.parametrize("phrase, command", NOT_PASSED_OVER)
+def test_a_setting_that_may_send_a_push_given_a_url_elsewhere_is_not_passed_over(tmp_path, monkeypatch, capsys, phrase, command):
     """Beside a push given `project.repo`'s URL and what it sends, a setting
     that may send it elsewhere stays the earlier rule's, whatever the
     push's option: asked with that rule's reason, refused in the conductor."""
