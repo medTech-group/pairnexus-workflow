@@ -11,6 +11,10 @@ from pathlib import Path
 
 from . import issues as issues_mod
 from ._old_python import NOT_FOUND, missing  # the one check of whether a path is there, given on
+# A GitHub login, and `owner/name` as GitHub names a repository: `workflow adopt`'s
+# `--repo` and `--owner`, and the profile's `project.repo` (#327). The one copy is
+# `_old_python`'s, which the short report's text read of the profile shares (#1148).
+from ._old_python import LOGIN, REPO
 from . import presets as presets_mod
 from . import proc as proc_mod
 from . import roles as roles_mod
@@ -43,11 +47,6 @@ DEFAULT_TEST_PATHS = [
 # A control character (Unicode's Cc, `issues.has_control`) is refused in
 # project.repo, which goes into `gh api` paths and command lines (#821).
 REPO_CONTROL = "project.repo must be owner/repo, without control characters"
-# A GitHub login, and `owner/name` as GitHub names a repository: `workflow adopt`'s
-# `--repo` and the profile's `project.repo` (#327).
-_LOGIN = r"(?=.{1,39}/|.{1,39}$)[A-Za-z0-9](?:-?[A-Za-z0-9])*"
-LOGIN = re.compile(rf"^{_LOGIN}$")
-REPO = re.compile(rf"^{_LOGIN}/(?!\.\.?$)(?!.*\.[Gg][Ii][Tt]$)[A-Za-z0-9._-]{{1,100}}$")  # `x.git` is a clone URL's ending
 
 
 class ProfileError(ValueError):

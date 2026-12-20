@@ -970,9 +970,17 @@ BELOW_THE_ROOT = {
     "[previews] as an inline table with an escape in its key": ('"\\u0070reviews" = { on = false }\n' + HEALTHY, True),
     "[previews] as an empty inline table": ("previews = {}\n" + HEALTHY, True),
     "an empty [previews] table": (HEALTHY + "[previews]\n", True),
+    # `project.repo` read through the profile's own check, `_old_python.REPO` (#1148): a repo it refuses doesn't load.
+    "a repo whose owner starts with a hyphen": (HEALTHY.replace('repo = "acme/demo"', 'repo = "-a/b"'), True),
+    "a repo ending in .git": (HEALTHY.replace('repo = "acme/demo"', 'repo = "acme/demo.git"'), True),
+    "a repo named ..": (HEALTHY.replace('repo = "acme/demo"', 'repo = "acme/.."'), True),
+    "a repo whose owner is too long": (HEALTHY.replace('repo = "acme/demo"', 'repo = "%s/demo"' % ("a" * 40)), True),
+    "a repo with a line break at its end": (HEALTHY.replace('repo = "acme/demo"', 'repo = "acme/demo\\n"'), True),
+    "a repo with a dot and a hyphen in its name": (HEALTHY.replace('repo = "acme/demo"', 'repo = "ac-me/my.demo-2"'), False),
 }
 # The known differences (#1144), named in `_old_python`'s comment, the architecture page and the changelog: a profile
-# whose text reads as loading that TOML or the profile's check refuses. Each with whether the full doctor gives a
+# whose text reads as loading that TOML or the profile's check refuses (but for `project.repo`, which the text read
+# reads through the check's own `REPO`, #1148). Each with whether the full doctor gives a
 # Previews line, and whether the short report does.
 KNOWN_DIFFERENCES = {
     "a key given twice": (HEALTHY + '[ui]\nexplorer = "none"\nexplorer = "none"\n', True, False),
@@ -1005,6 +1013,17 @@ def test_old_pythons_short_report_gives_the_previews_line_for_a_config_below_the
         assert bool(_previews(full)) == in_full, (name, full["lines"])
         assert (line is not None) == in_short, (name, line)
         assert line is None or (line["group"], line["status"]) == ("Previews", "cant_check"), (name, line)
+
+
+def test_the_profile_names_its_owner_repo_check_from_old_python():
+    # #1148: one copy of the check, in `_old_python` (Python 3.7's syntax), so the short report's text read of
+    # `project.repo` and the profile's check can't disagree.
+    from workflow import _old_python, profile
+    assert profile.REPO is _old_python.REPO
+    assert profile.LOGIN is _old_python.LOGIN
+    for repo in ("acme/demo", "ac-me/my.demo-2", "-a/b", "acme/demo.git", "acme/..", "acme/demo\n", "a" * 40 + "/demo"):
+        text = HEALTHY.replace('repo = "acme/demo"', "repo = %s" % json.dumps(repo))
+        assert _old_python._loads(text) == bool(profile.REPO.fullmatch(repo)), repo
 
 
 def test_old_pythons_presence_check_reads_the_configs_through_the_one_walk(tmp_path, monkeypatch):
@@ -1127,7 +1146,9 @@ def test_old_pythons_previews_line_for_a_config_below_the_root_on_a_real_python_
     from test_doctor_old_python import _BOUNDED, CLI, _old_entry_point
     py, _ = _old_entry_point()
     for name, text, shown in (("plain", HEALTHY, False), ("sensitive", HEALTHY + SENSITIVE, True),
-                              ("unparsed", "[project\n", True), ("unset", None, True)):
+                              ("unparsed", "[project\n", True), ("unset", None, True),
+                              ("dashed", HEALTHY.replace('repo = "acme/demo"', 'repo = "-a/b"'), True),
+                              ("clone", HEALTHY.replace('repo = "acme/demo"', 'repo = "acme/demo.git"'), True)):
         root = _with(tmp_path, name, text, {"apps/web/wrangler.toml": NO_BLOCK}, page=False)
         env = {"PATH": os.environ["PATH"], "CLAUDE_PROJECT_DIR": str(root), "WORKFLOW_EXPERIENCE": "new"}
         p = subprocess.run([*py, str(CLI), "doctor", "--json"], capture_output=True, text=True, env=env, cwd=root, **_BOUNDED)
