@@ -18,7 +18,7 @@ from changelog_notes import entry, since_0110
 from conftest import git
 from test_guard_code_commits import _clone, hook
 from test_guard_code_pushes import _commit
-from test_guard_code_submodules import MINE, PUSH, _fails_closed, _off, _submodules_line, _with_submodule
+from test_guard_code_submodules import MINE, PUSH, _bare, _fails_closed, _off, _submodules_line, _with_submodule
 from workflow import guard as guard_mod
 
 pytestmark = pytest.mark.usefixtures("_no_user_git_config")
@@ -42,7 +42,7 @@ UNSURE = {
     "a move": "mv docs/guide.md docs/moved.md && {push}",
     "a link": "ln -s guide.md docs/linked.md && {push}",
     "a removal": "rm docs/guide.md && {push}",
-    "another git command (`git add`)": "git add docs && {push}",
+    "a git command that moves no ref (`git add`)": "git add docs && {push}",
     "part `xargs` feeds": "find docs -name '*.md' | xargs wc -l && {push}",
     "a wrapper": "time -o fetch.log git fetch origin && {push}",
     "redirect but to `/dev/null`": "git fetch origin > fetch.log && {push}",
@@ -85,6 +85,27 @@ TRACKING = {
     "another push": "{push} && git push origin feature:refs/heads/other",
 }
 
+# Its words for the parts an earlier push rule decides, whatever the push's option: (the words, the command, the
+# decision outside the conductor, that rule's reason).
+EARLIER = [
+    ("makes or finishes commits (`git commit`)", "git commit -m x && {push}", "deny", "run the push in a command of its own"),
+    ("only moves a ref (`git checkout -b`", "git checkout -b x && {push}", "ask", "runs `git checkout -b`, which can change what it sends"),
+    ("a fetch naming a destination", "git fetch origin main:refs/heads/y && {push}", "ask", "runs `git fetch origin`, which can change what it sends"),
+    ("`remote.*`", "git config remote.origin.pushurl ../elsewhere.git && {push}", "ask", "runs `git config remote.origin.pushurl`, which can change where it goes"),
+    ("`url.*`", "git config url.../elsewhere.git.pushInsteadOf ../ && {push}", "ask", "runs `git config url.../elsewhere.git.pushInsteadOf`, which can change where it goes"),
+    ("`push.default`", "git config push.default current && {push}", "ask", "runs `git config push.default`, which can change where it goes or what it sends"),
+    ("a branch's `remote`", "git config branch.feature.remote origin && {push}", "ask", "runs `git config branch.feature.remote`, which can change where it goes or what it sends"),
+    ("`git remote add`", "git remote add other ../elsewhere.git && {push}", "ask", "runs `git remote add`, which can change where it goes or what it sends"),
+    ("a `git config` it can't read", "git config --bogus x y && {push}", "ask", "runs `git config --bogus`, which can change where it goes"),
+]
+
+# Its words for a push setting written that the push-setting rule passes over, with each kind's command.
+PASSED_OVER = {
+    "`push.default`": "git config push.default current && {push}",
+    "a branch's `remote`": "git config branch.feature.remote origin && {push}",
+    "`git remote add`": "git remote add other ../elsewhere.git && {push}",
+}
+
 # Its words for the parts that count as nothing, recursion off, submodules or none.
 NOTHING = {
     "A read (as the revert rule counts them": "git status; echo done && {push}",
@@ -95,7 +116,7 @@ NOTHING = {
 
 def test_the_line_names_each_kind_of_part_and_both_ways_out():
     beside = _beside()
-    for phrase in [*UNSURE, *(p for p, _ in MOVES), *REPOS, *TRACKING, *NOTHING]:
+    for phrase in [*UNSURE, *(p for p, *_ in EARLIER), *(p for p, _ in MOVES), *REPOS, *TRACKING, *NOTHING]:
         assert phrase in beside, phrase
     for phrase in (
         "refused in the conductor",
@@ -120,6 +141,49 @@ def test_a_part_the_guard_cant_be_sure_of_makes_it_asked(tmp_path, monkeypatch, 
     if not submodules:
         _commit(root, "docs/guide.md")
     _fails_closed(monkeypatch, capsys, root, UNSURE[phrase].format(push=PUSH))
+
+
+def test_the_line_leaves_to_the_earlier_push_rules_the_parts_they_decide():
+    """A part that makes commits, moves a ref or writes a push setting is
+    decided by its own push rule first, whatever the push's option: the
+    line says so, and no longer counts them among this rule's parts."""
+    beside = _beside()
+    for phrase in (
+        "no earlier push rule decides, which decides first, whatever the push's option",
+        "the push is refused (#394, below)",
+        "or writes a push setting (a `git config` of",
+        "it is asked as one the guard can't tell about, with that rule's reason (below)",
+        "a push setting written that the push-setting rule passes over (for a push given `project.repo`'s URL and what it sends",
+    ):
+        assert phrase in beside, phrase
+    assert "another git command" not in beside and "a `git config` of a push setting (`remote.*`, `url.*`, `push.default`), of `core.*`" not in beside, beside
+
+
+@pytest.mark.parametrize("phrase, command, decision, reason", EARLIER)
+def test_a_part_an_earlier_push_rule_decides(tmp_path, monkeypatch, capsys, phrase, command, decision, reason):
+    """In a repository with submodules, recursion on, off or turned off by
+    the push's own option: that rule's decision and reason, never this
+    rule's; refused in the conductor."""
+    root = _with_submodule(tmp_path)
+    for push in (PUSH, ON, _off(PUSH)):
+        full = command.format(push=push)
+        d, why = hook(monkeypatch, capsys, root, full)
+        assert d == decision and reason in why and MINE not in why, (full, d, why)
+        assert hook(monkeypatch, capsys, root, full, "conductor")[0] == "deny", full
+
+
+@pytest.mark.parametrize("phrase", list(PASSED_OVER))
+def test_a_push_setting_the_push_setting_rule_passes_over(tmp_path, monkeypatch, capsys, phrase):
+    """Beside a push given `project.repo`'s URL and what it sends, a push
+    setting written that the push-setting rule passes over makes it asked
+    by this rule, refused in the conductor; with `--no-recurse-submodules`,
+    as any other push."""
+    root = _with_submodule(tmp_path)
+    command = PASSED_OVER[phrase].format(push=f"git push {_bare(tmp_path)} feature")
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask" and MINE in why, (command, d, why)
+    assert hook(monkeypatch, capsys, root, command, "conductor")[0] == "deny", command
+    assert hook(monkeypatch, capsys, root, _off(command)) == ("allow", ""), _off(command)
 
 
 def test_a_config_of_a_recursion_key_turns_it_on(tmp_path, monkeypatch, capsys):
@@ -219,5 +283,8 @@ def test_changelog_note():
     for phrase in ("`npm test`", "`--no-recurse-submodules`", "a command of its own", "remote-tracking", "`--depth`", "conductor"):
         assert phrase in note, phrase
     assert "`VERSION` is unchanged" in note and "tests/test_guard_submodules_beside.py" in note, note
+    # As the line has them: a git command that moves no ref, and the earlier push rules deciding first.
+    assert "a git command that moves no ref, such as `git add`" in note and "another git command" not in note, note
+    assert "decided first by the push rules that already read it, `--no-recurse-submodules` or not" in note, note
     # The same name as the line's: a redirect to `/dev/null` counts as nothing.
     assert "a redirect but to `/dev/null`" in note and "a wrapper or a redirect." not in note, note
