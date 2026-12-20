@@ -8242,7 +8242,7 @@ def _push_recurses(p: _Push, cfg: dict[str, list[str]], given: list[tuple[str, s
     mine = [(o, k) for o, k in given if _RECURSE_KEYS.match(k)]
     if p.recurse is not None:
         values: list[str | None] = [p.recurse or "no"]
-    elif any(o != "-c" or _shell_spelled(k) for o, k in mine) or (mine and any(_key_spelled(k) or _INCLUDE_KEYS.match(k) for _, k in given)):
+    elif any(_shell_spelled(k) for _, k in given) or any(o != "-c" for o, _ in mine) or (mine and any(_key_spelled(k) or _INCLUDE_KEYS.match(k) for _, k in given)):
         return True
     elif mine:
         key, eq, value = mine[-1][1].partition("=")

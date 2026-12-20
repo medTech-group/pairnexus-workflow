@@ -85,6 +85,15 @@ ON = [
     ("git -c submodule.recurse=no -c submodule.recurse=yes push origin feature", ()),
     ("git -c submodule.recurse=false -c submodule.recurse=true push origin feature", ("submodule.recurse", "")),
     ("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=submodule.recurse GIT_CONFIG_VALUE_0=true git -c submodule.recurse=false push origin feature", ()),
+    # #1090, round 1: the push rule.
+    ("git -c submodule.recurse=false -c {user.name=x,-c,submodule.recurse=true} push origin feature", ()),
+    ("git -c submodule.recurse=false -c {user.name=x,-c,submodule.recurse=true} push origin feature", ("submodule.recurse", "true")),
+    ("git -c submodule.recurse=false -c {submodule.recurse=true,} push origin feature", ()),
+    ("git -c {submodule.recurse=true,} push origin feature", ("submodule.recurse", "")),
+    ("git -c submodule.recurse=false -c {push.recurseSubmodules=on-demand,} push origin feature", ()),
+    ("git -c submodule.recurse=false -c user.name=$(echo x -c submodule.recurse=true) push origin feature", ()),
+    ("git -c submodule.recurse=false -c user.name=`echo x -c submodule.recurse=true` push origin feature", ()),
+    ("git -c submodule.recurse=false -c user.name=$X push origin feature", ()),
 ]
 
 
