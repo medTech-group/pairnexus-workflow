@@ -18,7 +18,7 @@ import inspect
 
 import pytest
 
-from conftest import git
+from conftest import KIT, git
 from test_guard_code_commits import CODE, _clone, hook
 from test_guard_code_pushes import _commit
 from test_guard_code_submodules import MINE, _bare, _set, _with_submodule
@@ -183,3 +183,19 @@ def test_the_include_keys_pattern_is_shared():
     assert not guard_mod._INCLUDE_KEYS.match(" include.path=y") and not guard_mod._INCLUDE_KEYS.match("user.include.x=y")
     p = guard_mod._push_args(["push", "origin", "feature"])  # `_push_recurses` reads it after leading whitespace, as before
     assert guard_mod._push_recurses(p, {}, [("-c", "submodule.recurse=false"), ("-c", " include.path=y")])
+
+
+def test_the_two_include_patterns_say_why_they_differ():
+    """`_INCLUDE_PATH` names exactly the keys whose value git reads as a file
+    to include; `_INCLUDE_KEYS` is the wider screen for a `-c` key. The page
+    and the code say so, so neither reads as a copy of the other."""
+    page = (KIT / "docs/architecture/scripts--workflow.md").read_text()
+    line = next(x for x in page.splitlines() if x.startswith("- `_INCLUDE_KEYS`:"))
+    assert "`_INCLUDE_PATH`" in line and "`_git_files`" in line and "any key of the `include` or `includeIf` sections" in line, line
+    src = inspect.getsource(guard_mod)
+    for name in ("_INCLUDE_KEYS", "_INCLUDE_PATH"):
+        comment = next(x for x in src.splitlines() if x.startswith(f"{name} = re.compile("))
+        other = "_INCLUDE_PATH" if name == "_INCLUDE_KEYS" else "_INCLUDE_KEYS"
+        assert f"`{other}`" in comment, comment
+    assert guard_mod._INCLUDE_KEYS.match("include.x=y") and not guard_mod._INCLUDE_PATH.fullmatch("include.x")
+    assert guard_mod._INCLUDE_PATH.fullmatch("includeif.onbranch:x.path") and guard_mod._INCLUDE_PATH.fullmatch("include.path")

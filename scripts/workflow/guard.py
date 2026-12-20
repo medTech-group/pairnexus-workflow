@@ -8263,7 +8263,7 @@ def _push_recurses(p: _Push, cfg: dict[str, list[str]], given: list[tuple[str, s
 
 # The settings that turn a push's submodule recursion on (#420), as `-c`, `--config-env` or a config variable sets them.
 _RECURSE_KEYS = re.compile(r"(?i)\s*(push\.recursesubmodules|submodule\.recurse)(=|$)", re.S)
-_INCLUDE_KEYS = re.compile(r"(?i)include(if)?\.")  # a `-c` that brings in another config file: the one pattern for it
+_INCLUDE_KEYS = re.compile(r"(?i)include(if)?\.")  # a `-c` that may bring in other config, any include key: not `_INCLUDE_PATH`
 _RECURSE_SECTIONS = re.compile(r"(?i)submodule(\.|$)")
 _READS_CONFIG_KEYS = re.compile(r"(?i)\s*(core|extensions)(\.|$)", re.S)  # what may change which files git reads (#420)
 _RECURSES = (
@@ -8315,7 +8315,7 @@ def _fixed_source(d: str, glob: list[str], src: str) -> bool:
 
 # A fetch's options that move no ref but remote-tracking refs (the guard, #420).
 _FETCH_PLAIN = {"-q", "--quiet", "-v", "--verbose", "-p", "--prune", "--all", "--multiple", "--no-tags", "-n", "--progress", "--no-progress", "--atomic", "--dry-run"}
-_INCLUDE_PATH = re.compile(r"(?i)include(if\..*)?\.path")
+_INCLUDE_PATH = re.compile(r"(?i)include(if\..*)?\.path")  # a config file's key naming a file git includes, exactly: not `_INCLUDE_KEYS`
 
 
 def _part_label(s: Seg) -> str:
