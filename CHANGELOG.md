@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**`docs/enforcement.md` says when `doctor --strict` passes beside the "Add try-it links" note** (#1119). Split out of #331's review. §5's Previews paragraph said in 0.1.26 that the note lets `--strict` pass, and later said nothing of it: a note never fails it, but `--strict` passes beside it only if no other Previews line, the `preview_urls` line among them, is a gap or "can't check". The paragraph now also says when that line is "can't check": with no config leaving `preview_urls` on, a config doctor can't read or a folder it can't list. Doctor itself is unchanged: it already failed `--strict` there. The "a run" path's word ceiling in `tests/test_words_read.py` goes from 52,370 to 52,405 for these 35 words.
+**`docs/enforcement.md` says when `doctor --strict` passes beside the "Add try-it links" note** (#1119). Split out of #331's review. §5's Previews paragraph said in 0.1.26 that the note lets `--strict` pass, and later said nothing of it: a note never fails it, but `--strict` passes beside it only if no other Previews line, the `preview_urls` line among them, is a gap or "can't check". The paragraph now also says when that line is "can't check": with a config found and none leaving `preview_urls` on, a config doctor can't read or a folder it can't list. Doctor itself is unchanged: it already failed `--strict` there. The "a run" path's word ceiling in `tests/test_words_read.py` goes from 52,370 to 52,411 for these 41 words.
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or script changes: only the kit's `docs/enforcement.md`. Tests: `tests/test_strict_beside_the_try_it_note.py`.
 

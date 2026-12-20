@@ -32,7 +32,8 @@ def test_enforcement_says_strict_fails_beside_the_note_when_another_previews_lin
     assert ("is a note offering \"Add try-it links\" (`add_try_it_links`): `--strict` passes beside it only if no other "
             "Previews line, `preview_urls` among them, is a gap or \"can't check\"") in par, par
     # The `preview_urls` line's "can't check", which fails `--strict` as its gap does (#1118, #1122).
-    assert "with none, a config it can't read or a folder it can't list is \"can't check\"" in par, par
+    # Only with a config found: with none found, a folder it can't list gives no line (#1122).
+    assert "with a config found and none left on, a config it can't read or a folder it can't list is \"can't check\"" in par, par
     assert "so `--strict` passes" not in par, par  # the claim #1115's reviews found wrong
 
 
@@ -80,5 +81,5 @@ def test_the_previews_helpers_are_test_doctor_previews_own():
 def test_changelog_notes_1119_under_unreleased():
     entry = entry_of("#1119", since_0110())
     assert "`docs/enforcement.md`" in entry and "`--strict`" in entry and "`preview_urls`" in entry, entry
-    assert "52,370 to 52,405" in entry and "`VERSION` is unchanged" in entry, entry
+    assert "52,370 to 52,411" in entry and "`VERSION` is unchanged" in entry, entry
     assert "`tests/test_strict_beside_the_try_it_note.py`" in entry, entry
