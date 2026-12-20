@@ -5,6 +5,7 @@ before it cut, and one longer is cut alone, in its middle. Through `workflow
 doctor --json`, as doctor's existing tests do (#69's files and fake `gh`)."""
 
 import json
+from pathlib import Path
 
 from changelog_notes import entry
 from kit_text import _read
@@ -109,14 +110,16 @@ def test_a_long_file_name_with_no_folders_before_it_is_cut_in_its_middle(tmp_pat
 
 
 def test_a_path_at_the_limit_is_shown_whole_and_one_past_it_is_cut(tmp_path):
-    def at(k, length):
-        d = tmp_path / k / "input"
+    # Under a short folder outside tmp_path, which can be longer than the
+    # limit itself (#1108); the file isn't there either way.
+    def at(length):
+        d = Path("/w/input")
         name = "c" * (length - len(str(d)) - len("/.json")) + ".json"
         p = d / name
         assert len(str(p)) == length
         return p
 
-    paths = {"limit": at("limit", MOST), "past": at("past", MOST + 1)}
+    paths = {"limit": at(MOST), "past": at(MOST + 1)}
     limit, past = (_shown(_line(r)) for r in _each_at_once(tmp_path, _report, [_checks_at(tmp_path, k, p) for k, p in paths.items()]))
     assert limit == str(paths["limit"]), limit
     assert len(past) == MOST and "…" in past and past.endswith("/" + paths["past"].name), past

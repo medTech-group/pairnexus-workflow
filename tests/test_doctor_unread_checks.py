@@ -5,6 +5,7 @@ Through `workflow doctor --json`, as doctor's existing tests do (#69's files
 and fake `gh`)."""
 
 import json
+from pathlib import Path
 
 import fake_gh
 from changelog_notes import entry
@@ -154,10 +155,12 @@ def test_a_long_json_errors_text_keeps_its_reason(tmp_path):
 
 
 def test_a_short_path_is_shown_whole(tmp_path):
+    # Outside tmp_path, which can be longer than the limit itself (#1108); the
+    # file isn't there either way.
     root = _project(tmp_path, profile=PROTECTED)
-    f = tmp_path / "c.json"
+    f = Path("/w/c.json")
     ln = _line(_report(tmp_path, root, *_files(tmp_path, [RULESET]), "--checks", str(f)))
-    assert ln["status"] == "cant_check" and str(f) in ln["message"] and "…" not in ln["message"], ln
+    assert ln["status"] == "cant_check" and f"({f}): it isn't there" in ln["message"] and "…" not in ln["message"], ln
 
 
 # Docs

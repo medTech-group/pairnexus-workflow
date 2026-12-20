@@ -90,6 +90,15 @@ def run_vendor(*args, project) -> int:
     return cli.main(["vendor", *args, "--project", str(project)])
 
 
+def shown_whole(path):
+    """A given path as doctor names it, nothing taken out of it: whole, or
+    cut in its middle within 120 characters (`_shown_middle`), however long
+    pytest's tmp_path is (#1104, #1108)."""
+    from workflow import doctor
+
+    return doctor._shown_middle(str(path), 120)
+
+
 def ticket_checkout(root, branch="claude/build-1"):
     """Make `root` a git checkout on a ticket branch with one commit, and return
     its head: a ticket session's merge is pinned to it (#87)."""
