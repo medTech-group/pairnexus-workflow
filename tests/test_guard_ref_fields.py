@@ -4,7 +4,8 @@ ref writes reads whether the shell may change a field (`ref`, `sha`, `head`,
 reads as one the shell may change, `_ref_value` reads alike; a brace list or a
 tilde at the start or after `:` makes the call unsure, asked in a planning
 session and refused in the conductor, and a tilde after a later `=` is read as
-written. Reading the field through `_shell_spelled` itself is #1156's.
+written. Since #1156 it reads the field through `_shell_spelled`'s `value`
+mode, with `_brace_list` beside it.
 
 The calls are data given to `workflow hook guard`; only the set-up runs."""
 
@@ -104,3 +105,99 @@ def test_the_changelog_notes_it():
     note = entry("#1139")
     assert "`_shell_spelled`" in note and "`_ref_value`" in note, note
     assert (KIT / "VERSION").read_text().strip() == released()
+
+
+# #1156: `_shell_spelled`'s `value` mode reads a value's tildes as bash does (a value: an assignment word with its first `=` gone).
+VALUE_SPELLED = ["~", "~x", "~/sha", "a:~b", "a=b:~c", ":~", "$x", "{a,b}", "x{1..3}"]
+VALUE_PLAIN = ["a=~b", "prototype/x=~1", "refs/heads/feature=~2", "a~b", "a=b", "a:b", "x=~:y"]
+
+
+@pytest.mark.parametrize("v", VALUE_SPELLED)
+def test_the_value_mode_reads_a_tilde_at_the_start_or_after_a_colon(v):
+    from workflow import guard
+
+    assert guard._shell_spelled(v, value=True), v
+    assert guard._ref_value(v) is None, v
+
+
+@pytest.mark.parametrize("v", VALUE_PLAIN)
+def test_the_value_mode_reads_a_tilde_after_a_later_equals_as_written(v):
+    from workflow import guard
+
+    assert not guard._shell_spelled(v, value=True), v
+    assert guard._ref_value(v) == v
+
+
+def test_the_assignment_mode_still_reads_a_tilde_after_any_equals():
+    """The push rule's config variables keep the stricter reading, so `_push_env_config` keeps `assignment=True`."""
+    import inspect
+
+    from workflow import guard
+
+    assert guard._shell_spelled("a=~b", assignment=True) and guard._shell_spelled("x=~:y", assignment=True)
+    assert "_shell_spelled(value, assignment=True)" in inspect.getsource(guard._push_env_config)
+
+
+def _as_before(v):
+    """The field check as #1139 left it, before it read through `_shell_spelled`: the oracle for "decides as before"."""
+    import re
+
+    from workflow import guard
+
+    return None if re.search(r"[$`]", v) or guard._brace_list(v) or v.startswith("~") or ":~" in v else v
+
+
+def test_every_field_is_read_as_before():
+    """Every short value over the characters that matter reads as #1139's check read it."""
+    import itertools
+
+    from workflow import guard
+
+    chars = "~:={},.$a"
+    for n in range(5):
+        for t in itertools.product(chars, repeat=n):
+            v = "".join(t)
+            assert guard._ref_value(v) == _as_before(v), v
+    for v in SPELLED + PLAIN + VALUE_SPELLED + VALUE_PLAIN + ["{a}..{b}", "{a}x,y}", "pre{a,{b,c}}", "a{b,c}d{e,f}"]:
+        assert guard._ref_value(v) == _as_before(v), v
+
+
+def test_the_field_check_reads_through_shell_spelled_with_no_copy():
+    import inspect
+
+    from workflow import guard
+
+    src = inspect.getsource(guard._ref_value)
+    body = src.split('"""', 2)[2]  # the code, below its docstring
+    assert "_shell_spelled(v, value=True)" in body and "_brace_list(v)" in body, src
+    for copy in ("_EXPANDS", "_SHELL_EXPANDS", 'startswith("~")', "startswith('~')", '":~"', "':~'", "re.", "~"):
+        assert copy not in body, (copy, src)
+
+
+def test_the_architecture_page_names_the_mode():
+    page = (KIT / "docs/architecture/scripts--workflow.md").read_text()
+    line = next(l for l in page.splitlines() if l.startswith("- `_shell_spelled`"))
+    assert "`value`" in line and "`_ref_value`" in line and "#1156" in line, line
+
+
+def test_the_changelog_notes_1156():
+    note = entry("#1156")
+    assert "`_shell_spelled`" in note and "`_ref_value`" in note and "`value`" in note, note
+    assert (KIT / "VERSION").read_text().strip() == released()
+
+
+def test_both_modes_are_said_to_read_a_value():
+    """`_push_env_config` passes `_shell_spelled` a value, not a whole word: the page line, the changelog
+    note and the docstring say both modes read a value, in the same words."""
+    from workflow import guard
+
+    page = (KIT / "docs/architecture/scripts--workflow.md").read_text()
+    texts = {
+        "page": next(l for l in page.splitlines() if l.startswith("- `_shell_spelled`")),
+        "changelog": entry("#1156"),
+        "docstring": " ".join(guard._shell_spelled.__doc__.split()),
+    }
+    for where, text in texts.items():
+        assert "whole" not in text, (where, text)
+        assert "a `NAME=value` word with its first `=` gone" in text, (where, text)
+        assert "a tilde after any `=`" in text, (where, text)

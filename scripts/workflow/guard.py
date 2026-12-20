@@ -9461,14 +9461,18 @@ def _push_env(segs: list[Seg], seg: Seg, pattern: re.Pattern) -> str | None:
     return next((n for n in names if pattern.fullmatch(n)), None)
 
 
-def _shell_spelled(word: str, globs: bool = False, assignment: bool = False) -> bool:
+def _shell_spelled(word: str, globs: bool = False, assignment: bool = False, value: bool = False) -> bool:
     """A word the shell may turn into others: a variable or a substitution,
     a leading tilde, a brace list or sequence; with `globs`, a glob (not in a
-    config key or value, where `*` is ordinary: `http.<url>.*`, `Accept: */*`);
-    in an `assignment`'s value, a tilde after `=` or `:` too."""
+    config key or value, where `*` is ordinary: `http.<url>.*`, `Accept: */*`).
+    Two modes read a value, a `NAME=value` word with its first `=` gone:
+    `value` reads its tildes as bash does, one at its start or after `:`,
+    never after a later `=` (#1156); `assignment` reads a tilde after any `=`
+    too, a stricter reading the push rule's config variables keep
+    (`_push_env_config`)."""
     if _SHELL_EXPANDS.search(word) or _brace_sequence(word) or len(_braces(word, 2)) > 1:
         return True
-    return bool((globs and _GLOB_CHARS.search(word)) or (assignment and re.search(r"[=:]~", word)))
+    return bool((globs and _GLOB_CHARS.search(word)) or (assignment and re.search(r"[=:]~", word)) or (value and ":~" in word))
 
 
 _CONFIG_VAR = re.compile(r"GIT_CONFIG_(PARAMETERS|COUNT|KEY_\w*|VALUE_\w*)")
@@ -10218,8 +10222,9 @@ _REF_FIELDS = ("ref", "sha", "head", "base", "new_name")
 
 def _ref_value(v: str | None) -> str | None:
     """A field's value as GitHub gets it, or None when the shell may change
-    it first (an expansion, a brace list, a tilde) or it can't be read."""
-    if v is None or _EXPANDS.search(v) or _brace_list(v) or v.startswith("~") or ":~" in v:
+    it first, as `_shell_spelled` reads a `value` (#1156), or it holds a brace
+    list as `_brace_list` reads one more widely (`{a}..{b}`), or it can't be read."""
+    if v is None or _shell_spelled(v, value=True) or _brace_list(v):
         return None
     return v
 
