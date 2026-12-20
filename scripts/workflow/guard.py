@@ -478,11 +478,21 @@ class Word(str):
     a glob, a brace list, a leading tilde). `plain`: its text is all ordinary
     characters outside quotes, with no `$`, backtick, backslash, brace or glob
     character, so the guard reads it exactly as bash builds it (a tilde
-    allowed). A word built anywhere else is a plain str, which says nothing
-    either way."""
+    allowed). `unsure`: the lexer may decode its text otherwise than bash,
+    so the words read again from it may split and aren't plain
+    (`_unsure_word`). A word built anywhere else is a plain str, which says
+    nothing either way."""
 
     splits: bool = False
     plain: bool = False
+    unsure: bool = False
+
+
+def _unsure_word(text: str) -> Word:
+    """A word read again from an `unsure` one: it may split, and isn't plain."""
+    w = Word(text)
+    w.splits = w.unsure = True
+    return w
 
 
 class EnvWord(str):
@@ -606,19 +616,21 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
     in_word = False
     quoted = False
     odd = False  # the word holds more than ordinary characters (`Word.plain`)
+    unsure = False  # `Word.unsure`
     pending: list[tuple[str, bool, Heredoc]] = []
     depth = 0
     n = len(s)
 
     def end_word() -> None:
-        nonlocal word, in_word, quoted, unquoted, odd
+        nonlocal word, in_word, quoted, unquoted, odd, unsure
         if in_word:
             w = Word("".join(word))
             bare = "".join(unquoted)
             w.splits = "\0" in bare or bool(_UNQUOTED_SPLITS.search(bare)) or _brace_list(bare)
             w.plain = not odd
+            w.unsure = unsure
             out.append(w)
-        word, in_word, quoted, unquoted, odd = [], False, False, [], False
+        word, in_word, quoted, unquoted, odd, unsure = [], False, False, [], False, False
 
     def hoist(inner: list) -> None:
         nonlocal cmd_start
@@ -701,7 +713,7 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
             while j < n and s[j] != "'":
                 j += 2 if s[j] == "\\" else 1
             word.append(_ansi_c(s[i + 2 : min(j, n)]))
-            in_word = quoted = odd = True
+            in_word = quoted = odd = unsure = True
             i = j + 1
             continue
         if c == '"' or s.startswith('$"', i):
@@ -768,7 +780,7 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
             fd = ""
             if c in "<>" and in_word and not quoted and word and "".join(word).isdigit():
                 fd = "".join(word)
-                word, in_word, quoted, unquoted, odd = [], False, False, [], False
+                word, in_word, quoted, unquoted, odd, unsure = [], False, False, [], False, False
             else:
                 end_word()
             if s.startswith("<<", i) and not s.startswith("<<<", i):
@@ -996,8 +1008,9 @@ def _strip_prefix(toks: list[str], wrappers: list[str] | None = None) -> tuple[l
                 if val is not None and ((name == "env" and key in ("-C", "--chdir")) or (name == "sudo" and key in ("-D", "--chdir"))):
                     chdir = val if chdir is None or os.path.isabs(val) else posixpath.join(chdir, val)
                 if val is not None and name == "env" and key in ("-S", "--split-string"):
-                    exact = isinstance(src, Word) and not src.splits and not re.search(r"[$`\\]", src)
-                    toks = [EnvWord(w) if exact else w for w in val.split()] + toks
+                    unsure = getattr(src, "unsure", False)
+                    exact = isinstance(src, Word) and not src.splits and not unsure and not re.search(r"[$`\\]", src)
+                    toks = [EnvWord(w) if exact else _unsure_word(w) if unsure else w for w in val.split()] + toks
             for _ in range(_WRAPPER_POSITIONALS.get(name, 0)):
                 if toks and not toks[0].startswith("-"):
                     toks = toks[1:]
@@ -1206,11 +1219,16 @@ def _reread(text: str, root: Path, cwd: str | None, depth: int, words: list[str]
     expanded it first (a `$`, a backtick or a backslash in it, or one of the
     outer `words` it came from expands: a brace list or glob can open a quote),
     the quoting the lexer sees isn't the one that runs: the words lose their
-    marks (`Word`), so what reads them falls back to their text."""
+    marks (`Word`), so what reads them falls back to their text. An
+    `unsure` word keeps its mark, and where an outer word is unsure,
+    every word is (`_unsure_word`)."""
     segs = segments(text, root, cwd, depth + 1)
-    if re.search(r"[$`\\]", text) or any(getattr(w, "splits", True) for w in words or []):
+    if any(getattr(w, "unsure", False) for w in words or []):
         for sg in segs:
-            sg.words = [str(w) for w in sg.words]
+            sg.words = [_unsure_word(w) for w in sg.words]
+    elif re.search(r"[$`\\]", text) or any(getattr(w, "splits", True) for w in words or []):
+        for sg in segs:
+            sg.words = [w if getattr(w, "unsure", False) else str(w) for w in sg.words]
     return segs
 
 
@@ -9539,7 +9557,8 @@ def _plain(word: str) -> bool:
     lexer read from ordinary characters alone (`Word.plain`: no expansion,
     quoting or escape, a tilde allowed), or a word built elsewhere (an
     `env -S` line's, which env splits again) holding none of `$`, a
-    backtick, a backslash, a quote, a brace or a glob character. Not the
+    backtick, a backslash, a quote, a brace or a glob character; never a
+    word read again from an `unsure` one (`_unsure_word`). Not the
     question `_split_api_word` and `_unread_merge_word` ask (whether the
     shell may change a word): a quoted word they let through isn't plain."""
     return word.plain if isinstance(word, Word) else not re.search(r"[$`\\'\"{}*?\[]", word)
@@ -9549,7 +9568,8 @@ def _may_split(word: str) -> bool:
     """A word the shell may split into more words. For a word the lexer
     read, one that isn't `_plain` and that it reads so (`Word.splits`:
     outside quotes, a variable, a substitution, a glob or a brace list; a
-    tilde, which makes no more words, is plain). For an `env -S` line's
+    tilde, which makes no more words, is plain), and always a word read
+    again from an `unsure` one (`_unsure_word`). For an `env -S` line's
     word (`EnvWord`), one holding a `$` or a backslash, or a quote before
     its first `=`: env never globs or brace-expands. For any other word
     built elsewhere, one `_shell_spelled` reads so with globs, or holding a

@@ -337,3 +337,50 @@ def test_push_rule_pass_3():
         got = words(command)
         assert all(isinstance(w, guard_mod.EnvWord) for w in got[:3]), (command, got)
         assert not guard_mod._may_split(got[2]), (command, got)
+
+
+# Pass 4: push rule. (the command, the settings to set first)
+PUSH_RULE_4 = [
+    ("env -S $'git -c submodule.recurse=\\u74\\u72\\u75\\u65 push origin feature'", ()),
+    ("bash -c $'git -c submodule.recurse=\\u74\\u72\\u75\\u65 push origin feature'", ()),
+    ("sh -c $'git -c submodule.recurse=\\u74\\u72\\u75\\u65 push origin feature'", ()),
+    ("eval $'git -c submodule.recurse=\\u74\\u72\\u75\\u65 push origin feature'", ()),
+    ("eval git $'-c submodule.recurse=\\u74\\u72\\u75\\u65' push origin feature", ()),
+    ("watch $'git -c submodule.recurse=\\u74\\u72\\u75\\u65 push origin feature'", ()),
+    ("bash -c $'git -c user.name=a\\N{SPACE}-c\\N{SPACE}submodule.recurse=false push origin feature'", ("submodule.recurse", "true")),
+    ("env -S $'git -c user.name=a\\N{SPACE}-c\\N{SPACE}submodule.recurse=false push origin feature'", ("submodule.recurse", "true")),
+    ("python3 -c $'import os; os.system(\"git -c submodule.recurse=\\u74\\u72\\u75\\u65 push origin feature\")'", ()),
+    ("eval \"echo \\$HOME; git -c \\$'submodule.recurse=\\u74\\u72\\u75\\u65' push origin feature\"", ()),
+    ("eval \"echo \\$HOME; env -S \\$'git -c submodule.recurse=\\u74\\u72\\u75\\u65 push origin feature'\"", ()),
+]
+
+
+@pytest.mark.parametrize("command, settings", PUSH_RULE_4)
+def test_push_rule_pass_4(subs, monkeypatch, capsys, command, settings):
+    """Push rule."""
+    _set(subs, settings)
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and "submodule" in why, (command, settings, d, why)
+    assert hook(monkeypatch, capsys, subs, command, "conductor")[0] == "deny", (command, settings)
+
+
+def test_push_rule_pass_4_words(tmp_path):
+    """Push rule."""
+    value = "\\u74\\u72\\u75\\u65"
+    for command in (
+        f"env -S $'git -c submodule.recurse={value} push origin feature'",
+        f"env -S$'git -c submodule.recurse={value} push origin feature'",
+        f"bash -c $'git -c submodule.recurse={value} push origin feature'",
+        f"eval $'git -c submodule.recurse={value} push origin feature'",
+        f"eval git $'-c submodule.recurse={value}' push origin feature",
+        f"watch $'git -c submodule.recurse={value} push origin feature'",
+        f"eval \"echo \\$HOME; git -c \\$'submodule.recurse={value}' push origin feature\"",
+        f"eval \"echo \\$HOME; env -S \\$'git -c submodule.recurse={value} push origin feature'\"",
+        f"bash -c \"bash -c \\$'git -c submodule.recurse={value} push origin feature'\"",
+    ):
+        segs = [s.words for s in guard_mod.segments(command, tmp_path, None, 0) if s.words[:2] == ["git", "-c"]]
+        assert segs and all(w[2].startswith("submodule.recurse=") for w in segs), (command, segs)
+        for w in segs:
+            assert not guard_mod._plain(w[2]) and (guard_mod._may_split(w[2]) or "\\$'submodule" in command), (command, w)
+    words = guard_mod._strip_prefix(["env", "-S", guard_mod.Word("git -c submodule.recurse= push origin feature")])[0]
+    assert guard_mod._plain(words[2]) and not guard_mod._may_split(words[2]), words
