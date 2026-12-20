@@ -219,6 +219,9 @@ def test_the_page_lists_both_helpers():
     line = next(l for l in text.splitlines() if l.startswith("- `is_commit_id`: in `gitnames.py`"))
     for reader in ("`doctor`", "`handoff`", "`merge`", "`reviews`", "`sha256`", "`any_case`", "#1093"):
         assert reader in line, reader
+    # Other modules still keep a pattern of their own (#1161), so the line
+    # never says it is the only check.
+    assert "one check" not in line.lower() and "the kit's one" not in line.lower(), line
     assert "#1100" in next(l for l in text.splitlines() if l.startswith("- `GIT_REPO_ENV`: in `gitnames.py`"))
 
 
