@@ -410,3 +410,8 @@ def test_changelog_note():
     assert "makes it asked unless it has `--no-recurse-submodules`" in note and "a `url.*` setting, is still theirs" in note, note
     # The same name as the line's: a redirect to `/dev/null` counts as nothing.
     assert "a redirect but to `/dev/null`" in note and "a wrapper or a redirect." not in note, note
+    # As the line has them: a `git config` that counts, one that counts as nothing, and a recursion key set by another
+    # part turning recursion on.
+    assert "a `git config` of `core.*` or `extensions.*` or with `--file`" in note, note
+    assert "a `git config` of a setting no push rule reads, such as `user.name`," in note and "of another setting" not in note, note
+    assert "Another part's `git config` of `push.recurseSubmodules` or `submodule.recurse` turns recursion on." in note, note
