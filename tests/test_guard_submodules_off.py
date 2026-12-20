@@ -215,19 +215,22 @@ def test_the_texts_say_what_counts_as_on():
     from test_guard_code_submodules import _submodules_line
 
     split = "any `-c` or `--config-env` word the shell may split into more words"
-    off = "where a `-c` or an empty value turns recursion off, any word of the push the shell may split"
+    off = "where a `-c` or an empty value turns recursion off, any word of the push that isn't plain text"
     line = _submodules_line()
     assert split in line and off in line and "a `-c` key with no `=`" in line, line
     page = (KIT / "docs/architecture/scripts--workflow.md").read_text()
     mine = next(x for x in page.splitlines() if x.startswith("- `_push_recurses`:"))
     assert split in mine and "where a `-c` of either key or an empty value turns recursion off" in mine and "`_may_split`" in mine, mine
+    assert "the push's own that isn't plain text (`_plain`" in mine and "a `--config-env` of either key" in mine, mine
     assert "a `--config-env` or a value the shell spells of either key counts as on" not in mine, mine
-    assert any(x.startswith("- `_may_split`:") for x in page.splitlines())
+    assert any(x.startswith("- `_may_split`:") for x in page.splitlines()) and any(x.startswith("- `_plain`:") for x in page.splitlines())
+    assert "a `--config-env` of either key" in line and "not a tilde" in line, line
     doc = " ".join(guard_mod._push_recurses.__doc__.split())
-    assert "any `-c` or `--config-env` word the shell may split into more words" in doc and "turns it off, any word of git's options or the push's own" in doc, doc
+    assert "any `-c` or `--config-env` word the shell may split into more words" in doc and "turns it off, any word of git's options or the push's own that isn't plain text" in doc, doc
     notes = since_0110()
     note = notes[notes.index("(#1090)") :].partition("\n\n")[0]
-    assert split in note and off in note and "is asked" in note, note
+    assert split in note and off in note.replace(", does any word", ", any word") and "is newly asked" in note, note
+    assert "Now any `-c`" in note and "A `--config-env` of either key" in note and " still count as recursion on, and so" not in note, note
     assert "`--config-env`, a `-c` value the shell spells, a `-c`" not in note, note
 
 

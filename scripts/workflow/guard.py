@@ -8249,7 +8249,8 @@ def _push_recurses(p: _Push, cfg: dict[str, list[str]], given: list[tuple[str, s
     or, beside a `-c` of either key, a `-c` that brings in other config
     (`include.path`), which git reads in its place. And where a `-c` of
     either key or an empty value turns it off, any word of git's options or
-    the push's own the shell may split (`p.spelled`) counts as on."""
+    the push's own that isn't plain text (`_plain`: any quoting, escape or
+    expansion, a tilde aside; `p.spelled`) counts as on."""
     mine = [(o, k) for o, k in given if _RECURSE_KEYS.match(k)]
     if p.recurse is not None:
         values: list[str | None] = [p.recurse or "no"]
