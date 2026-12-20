@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**`docs/enforcement.md` says when `doctor --strict` passes beside the "Add try-it links" note** (#1119). Split out of #331's review. §5's Previews paragraph said in 0.1.26 that the note lets `--strict` pass, and later said nothing of it: a note never fails it, but `--strict` passes beside it only if no other Previews line, the `preview_urls` line among them, is a gap or "can't check". The paragraph now also says when that line is "can't check": with no config leaving `preview_urls` on, a config doctor can't read or a folder it can't list. Doctor itself is unchanged: it already failed `--strict` there. The "a run" path's word ceiling in `tests/test_words_read.py` goes from 52,370 to 52,405 for these 35 words.
+
+- **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or script changes: only the kit's `docs/enforcement.md`. Tests: `tests/test_strict_beside_the_try_it_note.py`.
+
 **The architecture page says where doctor's checkout path ends after a bare separator** (#1111). Found by Correctness pass 1 of #1062's pull request #1104. The `_relative` line on `docs/architecture/scripts--workflow.md` listed where doctor's free-text match of the checkout's path ends, but not after a separator with no name after it, so read as written `open /w/proj/, then` would never be matched, though the code (`_ENDS_SEP`) gives `open ., then`. The line now names that ending: any sentence punctuation or closing quotes and brackets, then whitespace or the text's end, the checkout shown as `.`; and it keeps "never punctuation and a space mid-text" to the path with no separator after it (`_ENDS_BARE`). It also says a path starts after an opening bracket, not any bracket, as `_PATH_START` reads. Doctor itself is unchanged.
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or script changes: only the kit's own architecture page. Tests: `tests/test_doctor_checkout_path_match.py`.
