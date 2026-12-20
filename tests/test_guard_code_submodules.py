@@ -77,6 +77,14 @@ ON = [
     ("git -c submodule.recurse push origin feature", ()),
     ("git -c submodule.recurse=false -c push.recurseSubmodules=on-demand push origin feature", ()),
     ("git -c submodule.recurse=true push origin feature", ("submodule.recurse", "false")),
+    # #1090: a `-c` is read as git reads it, but what the guard can't read still counts as on.
+    ("git --config-env=submodule.recurse=R push origin feature", ()),
+    ("git -c submodule.recurse=false --config-env=submodule.recurse=R push origin feature", ()),
+    ("git -c submodule.recurse=false --config-env submodule.recurse=R push origin feature", ("submodule.recurse", "false")),
+    ("git -c submodule.recurse=false -c submodule.recurse push origin feature", ()),
+    ("git -c submodule.recurse=no -c submodule.recurse=yes push origin feature", ()),
+    ("git -c submodule.recurse=false -c submodule.recurse=true push origin feature", ("submodule.recurse", "")),
+    ("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=submodule.recurse GIT_CONFIG_VALUE_0=true git -c submodule.recurse=false push origin feature", ()),
 ]
 
 

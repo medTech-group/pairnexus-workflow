@@ -1,0 +1,164 @@
+"""#1090: the push rule's submodule check (#420) reads a `-c` of
+`push.recurseSubmodules` or `submodule.recurse`, and an empty value, as git
+reads them. A `-c` of either key is read after the config files, in order,
+the last of the two keys git meets winning, a `-c` key with no `=` true; an
+empty value is off for both keys, and `submodule.recurse` with no value at
+all is true. `--config-env`, a value the shell spells, a `-c` that brings in
+other config (`include.path`) and the `GIT_CONFIG_*` variables still count as
+recursion on, so the rule keeps failing closed. A push whose recursion is
+off decides as on the base: as the same push in a repository with no
+submodules, by what it sends.
+
+Through `workflow hook guard`, run as Claude Code runs it, in temporary git
+repositories cloned from a bare remote (`…/acme/demo.git`), the submodule a
+clone of that same remote. The commands are data given to the hook; only
+the set-up runs."""
+
+import inspect
+
+import pytest
+
+from conftest import git
+from test_guard_code_commits import CODE, _clone, hook
+from test_guard_code_pushes import _commit
+from test_guard_code_submodules import MINE, _bare, _set, _with_submodule
+from workflow import guard as guard_mod
+
+pytestmark = pytest.mark.usefixtures("_no_user_git_config")
+
+# Recursion turned off by a `-c` or an empty value: (the command, the settings to set first).
+OFF = [
+    ("git -c submodule.recurse=false push origin feature", ()),
+    ("git -c submodule.recurse=false push origin feature", ("submodule.recurse", "true")),
+    ("git -c submodule.recurse=false push origin feature", ("push.recurseSubmodules", "on-demand")),
+    ("git -c submodule.recurse= push origin feature", ("submodule.recurse", "true")),
+    ("git -c submodule.recurse=true -c submodule.recurse=no push origin feature", ()),
+    ("git -c SubModule.Recurse=0 push origin feature", ()),
+    ("git -c submodule.recurse=Off push origin feature", ("submodule.recurse", "true")),
+    ("git -c push.recurseSubmodules=on-demand -c submodule.recurse=false push origin feature", ()),
+    ("git -c submodule.recurse=true -c push.recurseSubmodules=no push origin feature", ()),
+    ("git -c user.name=t -c submodule.recurse=false push origin feature", ("submodule.recurse", "true")),
+    ("git push origin feature", ("submodule.recurse", "")),
+    ("git push origin feature", ("push.recurseSubmodules", "")),
+    ("git push origin feature", ("push.recurseSubmodules", "", "submodule.recurse", "")),
+]
+
+
+def _plain(tmp_path):
+    """A clone with no submodules, holding a commit outside any code path, as `_with_submodule`'s does."""
+    root = _clone(tmp_path, name="plain")
+    _commit(root, "docs/guide.md")
+    return root
+
+
+@pytest.mark.parametrize("command, settings", OFF)
+def test_recursion_turned_off_decides_as_on_the_base(tmp_path, monkeypatch, capsys, command, settings):
+    """The same push with recursion off decides as today: as the same push
+    in a repository with no submodules decides, by what it sends."""
+    subs, plain = _with_submodule(tmp_path), _plain(tmp_path)
+    for root in (subs, plain):
+        _set(root, settings)
+    for role in (None, "conductor"):
+        want = hook(monkeypatch, capsys, plain, command, role)[0]
+        d, why = hook(monkeypatch, capsys, subs, command, role)
+        assert d == want and MINE not in why, (command, settings, role, want, d, why)
+        if "-c push." not in command:  # else the guard's rule on `-c push.*` refuses it first, as today
+            assert role == "conductor" or d == "allow", (command, settings, role, d, why)
+    for root in (subs, plain):  # a code commit the outer push sends: refused for its code, as today
+        _commit(root, CODE)
+    for role in (None, "conductor"):
+        want = hook(monkeypatch, capsys, plain, command, role)
+        d, why = hook(monkeypatch, capsys, subs, command, role)
+        assert d == want[0] == "deny" and MINE not in why, (command, role, want, d, why)
+        if "-c push." not in command and role is None:
+            assert "code path `src/app.py` (src/**)" in why, why
+
+
+def test_the_acceptance_cases(tmp_path, monkeypatch, capsys):
+    """The ticket's cases, word for word: three decide as on the base; a
+    `-c` key with no value and the attached `--config-env` are asked,
+    refused in the conductor."""
+    subs, plain = _with_submodule(tmp_path), _plain(tmp_path)
+    off = "git -c submodule.recurse=false push origin feature"
+    assert hook(monkeypatch, capsys, subs, off) == hook(monkeypatch, capsys, plain, off) == ("allow", "")
+    git(subs, "config", "submodule.recurse", "true")
+    assert hook(monkeypatch, capsys, subs, off) == ("allow", "")
+    git(subs, "config", "submodule.recurse", "")
+    assert hook(monkeypatch, capsys, subs, "git push origin feature") == ("allow", "")
+    for command in ("git -c submodule.recurse push origin feature", "git --config-env=submodule.recurse=R push origin feature"):
+        d, why = hook(monkeypatch, capsys, subs, command)
+        assert d == "ask" and MINE in why and "push with `--no-recurse-submodules`" in why, (command, d, why)
+        assert hook(monkeypatch, capsys, subs, command, "conductor")[0] == "deny", command
+
+
+def test_a_key_with_no_value_is_told_from_an_empty_one(subs_with_value, monkeypatch, capsys):
+    """`git config -z` writes no newline after a key with no value: true for
+    `submodule.recurse`, where an empty one is false."""
+    root, line, want = subs_with_value
+    with open(root / ".git" / "config", "a") as f:
+        f.write(f"[submodule]\n\t{line}\n")
+    d, why = hook(monkeypatch, capsys, root, "git push origin feature")
+    assert d == want and (MINE in why) == (want == "ask"), (line, d, why)
+
+
+@pytest.fixture(params=[("recurse", "ask"), ("recurse =", "allow"), ('recurse = ""', "allow"), ("recurse = true", "ask")])
+def subs_with_value(request, tmp_path):
+    return (_with_submodule(tmp_path), *request.param)
+
+
+def test_a_config_that_follows_the_off_value_counts_as_on(tmp_path, monkeypatch, capsys):
+    """A `-c include.path` may set recursion again after the `-c` that turns
+    it off, from a file git reads in its place: on, as `_push_recurses`
+    reads it, whichever rule asks first (the URL rule, through the hook)."""
+    subs = _with_submodule(tmp_path)
+    more = tmp_path / "more.gitconfig"
+    more.write_text("[submodule]\n\trecurse = true\n")
+    url = _bare(tmp_path)
+    command = f"git -c submodule.recurse=false -c include.path={more} push {url} feature"
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and "can't tell" in why, (d, why)
+    assert hook(monkeypatch, capsys, subs, command, "conductor")[0] == "deny"
+    assert hook(monkeypatch, capsys, subs, f"git -c submodule.recurse=false push {url} feature") == ("allow", "")
+    p = guard_mod._push_args(["push", "origin", "feature"])
+    off = [("-c", "submodule.recurse=false")]
+    assert not guard_mod._push_recurses(p, {"submodule.recurse": ["true"]}, off)
+    for more in (("-c", f"include.path={more}"), ("-c", "includeIf.onbranch:feature.path=x"), ("-c", "$K=true")):
+        assert guard_mod._push_recurses(p, {}, [*off, more]), more
+        assert guard_mod._push_recurses(p, {}, [more, *off]), more
+    assert not guard_mod._push_recurses(p, {}, [("-c", "include.path=x")])  # no recursion key given: the config decides
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -c submodule.recurse=$OFF push origin feature",
+        "git -c submodule.recurse={false,true} push origin feature",
+        "git -c submodule.recurse=false -c submodule.recurse=`echo false` push origin feature",
+    ],
+)
+def test_a_value_the_shell_spells_counts_as_on(subs, monkeypatch, capsys, command):
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and "submodule" in why and "--no-recurse-submodules" in why, (command, d, why)
+    assert hook(monkeypatch, capsys, subs, command, "conductor")[0] == "deny", command
+
+
+@pytest.fixture
+def subs(tmp_path):
+    return _with_submodule(tmp_path)
+
+
+def test_the_config_pairs_are_read_by_one_parse():
+    """`_judge_pushes` and the submodule check read a push's `-c` and
+    `--config-env` pairs through `_config_pairs`, in the order git reads
+    them, the attached `--config-env=<key>=<var>` among them."""
+    glob = ["-C", "x", "-c", "a.b=1", "--config-env=submodule.recurse=R", "--config-env", "c.d=V", "-c", "submodule.recurse"]
+    assert guard_mod._config_pairs(glob) == [
+        ("-c", "a.b=1"),
+        ("--config-env", "submodule.recurse=R"),
+        ("--config-env", "c.d=V"),
+        ("-c", "submodule.recurse"),
+    ]
+    assert "_config_pairs(glob)" in inspect.getsource(guard_mod._judge_pushes)
+    for f in (guard_mod._judge_pushes, guard_mod._may_recurse, guard_mod._push_recurses):
+        src = inspect.getsource(f)
+        assert 'startswith("--config-env=")' not in src and 'in ("-c", "--config-env")' not in src, f.__name__

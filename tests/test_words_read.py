@@ -95,7 +95,7 @@ CEILINGS = {
     "a quick ticket": 27_699,
     "a spec": 46_238,
     "building a ticket": 39_070,
-    "a run": 52_961,
+    "a run": 52_990,
 }
 
 # How far above its path's count a ceiling may sit, as a percentage.

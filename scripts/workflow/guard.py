@@ -8226,18 +8226,35 @@ def _prototype_dst(ref: str) -> bool:
     return _prototype_branch(ref) and not _NOT_IN_REFS.search(ref) and ref.count("*") <= 1
 
 
-def _push_recurses(p: _Push, cfg: dict[str, list[str]]) -> bool:
+def _push_recurses(p: _Push, cfg: dict[str, list[str]], given: list[tuple[str, str]] = ()) -> bool:
     """Whether git may push submodules too (`--recurse-submodules=on-demand`
     or `only`). git reads `push.recurseSubmodules` and `submodule.recurse`
-    (true: on-demand) in config order, the last one set winning, and the
-    option over both: counted as no recursion only when every value it could
-    read means none (`no`, `check` or a false value)."""
-    values = [p.recurse.lower() or "no"] if p.recurse is not None else (cfg.get("push.recursesubmodules") or []) + (cfg.get("submodule.recurse") or [])
-    return any(v.lower() not in ("no", "check", *_FALSE) for v in values)
+    (true: on-demand) in config order, the last one set winning, a `-c` of
+    either (`given`, a push's pairs as `_config_pairs` gives them) after
+    every config file, and the option over all: counted as no recursion only
+    when every value it could read means none (`no`, `check`, a false value
+    or an empty one). A key with no value (`-c submodule.recurse`, a config
+    line with no `=`: `_push_config`'s None) is true (#1090). What it can't
+    read counts as on: a `--config-env` or a value the shell spells of
+    either key, or, beside a `-c` of either, a key the shell spells or a
+    `-c` that brings in other config (`include.path`), which git reads in
+    its place."""
+    mine = [(o, k) for o, k in given if _RECURSE_KEYS.match(k)]
+    if p.recurse is not None:
+        values: list[str | None] = [p.recurse or "no"]
+    elif any(o != "-c" or _shell_spelled(k) for o, k in mine) or (mine and any(_key_spelled(k) or _INCLUDE_KEYS.match(k) for _, k in given)):
+        return True
+    elif mine:
+        key, eq, value = mine[-1][1].partition("=")
+        values = [value if eq else None]
+    else:
+        values = [*(cfg.get("push.recursesubmodules") or []), *(cfg.get("submodule.recurse") or [])]
+    return any(v is None or v.lower() not in ("", "no", "check", *_FALSE) for v in values)
 
 
 # The settings that turn a push's submodule recursion on (#420), as `-c`, `--config-env` or a config variable sets them.
 _RECURSE_KEYS = re.compile(r"(?i)\s*(push\.recursesubmodules|submodule\.recurse)(=|$)", re.S)
+_INCLUDE_KEYS = re.compile(r"(?i)\s*include(if)?\.", re.S)  # a `-c` that brings in another config file
 _RECURSE_SECTIONS = re.compile(r"(?i)submodule(\.|$)")
 _READS_CONFIG_KEYS = re.compile(r"(?i)\s*(core|extensions)(\.|$)", re.S)  # what may change which files git reads (#420)
 _RECURSES = (
@@ -8247,20 +8264,20 @@ _RECURSES = (
 
 
 def _may_recurse(
-    p: _Push, cfg: dict[str, list[str]], cs: list[str], segs: list[Seg], seg: Seg, d: str, glob: list[str], tags: bool = False,
-    srcs: tuple[str, ...] = (),
+    p: _Push, cfg: dict[str, list[str]], given: list[tuple[str, str]], segs: list[Seg], seg: Seg, d: str, glob: list[str],
+    tags: bool = False, srcs: tuple[str, ...] = (),
 ) -> tuple[bool, str, str]:
     """(whether a `git push` may push submodules too (#420); what else in
     the command makes it so, worded for its reason, else ""; how far the
     guard can read the commits git reads to find them: "" (as they are),
     "all" (every commit the push's refs reach), "none"). Its
     `--recurse-submodules` decides; without it, the repository's settings
-    (`_push_recurses`), a `-c` or `--config-env` of either key, a config
-    variable that sets one or that the guard can't read, or another part's
-    `git config` of either key. Whatever recursion was, a variable that
+    and its `-c` and `--config-env` pairs (`given`), as `_push_recurses`
+    reads them, a config variable that sets either key or that the guard
+    can't read, or another part's `git config` of either key. Whatever recursion was, a variable that
     changes which files git reads (`HOME`, `GIT_CONFIG_GLOBAL`), and what
     `_reads_changed` finds, decide too (the guard)."""
-    if p.recurse is not None and not _push_recurses(p, cfg):
+    if p.recurse is not None and not _push_recurses(p, cfg, given):
         return False, "", ""  # its own option turns it off
     env = _push_env(segs, seg, _PUSH_ENV)
     changed, sets, tracked, moved, redirect = _reads_changed(segs, seg, d, glob, cfg)
@@ -8270,7 +8287,7 @@ def _may_recurse(
         return True, f"its redirect to `{_brief(redirect)}` may change what git reads", "none"
     if changed:
         return True, f"another part of the command, `{changed}`, may change what git reads", "none"
-    own = _push_recurses(p, cfg) or (p.recurse is None and (any(_RECURSE_KEYS.match(k) for k in cs) or bool(_push_env_config(segs, seg, _RECURSE_KEYS))))
+    own = _push_recurses(p, cfg, given) or (p.recurse is None and bool(_push_env_config(segs, seg, _RECURSE_KEYS)))
     if not (own or (p.recurse is None and sets)):
         return False, "", ""
     if moved or (tracked and (tags or not all(_fixed_source(d, glob, src) for src in srcs))):
@@ -9586,9 +9603,23 @@ def _push_config(d: str, glob: list[str]) -> tuple[dict[str, list[str]] | None, 
         return None, err
     out: dict[str, list[str]] = {}
     for item in got:
-        key, _, value = item.partition("\n")
-        out.setdefault(key, []).append(value)
+        key, nl, value = item.partition("\n")
+        # No newline after the key: a key with no value, which `_push_recurses` reads (#1090); "" elsewhere, as before.
+        out.setdefault(key, []).append(None if not nl and key in ("push.recursesubmodules", "submodule.recurse") else value)
     return out, ""
+
+
+def _config_pairs(glob: list[str]) -> list[tuple[str, str]]:
+    """(the option, its `key=…`) for each `-c key=value`, `--config-env
+    key=VAR` and `--config-env=key=VAR` among git's options `glob`, in the
+    order git reads them: the one reading of a push's pairs (#1090)."""
+    pairs = []
+    for j, o in enumerate(glob):
+        if o in ("-c", "--config-env") and j + 1 < len(glob):
+            pairs.append((o, glob[j + 1]))
+        elif o.startswith("--config-env="):
+            pairs.append(("--config-env", o.partition("=")[2]))
+    return pairs
 
 
 def _refspec_sources(specs: list[str], shell: bool, here: bool = True) -> tuple[list[str], set[str], str | None]:
@@ -9793,8 +9824,8 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
             continue
         # A setting that may rewrite a URL (`url.<base>.pushInsteadOf`) can send any push anywhere, `project.repo` among them.
         # `-c key=value` and `--config-env key=VAR`, each as its `key=…`.
-        cs = [glob[j + 1] for j, o in enumerate(glob[:-1]) if o in ("-c", "--config-env")]
-        cs += [o.partition("=")[2] for o in glob if o.startswith("--config-env=")]
+        given = _config_pairs(glob)
+        cs = [k for _, k in given]
         rewrites = [k for k in cs if _URL_CONFIG_KEYS.match(k) or _key_spelled(k)]
         env = _push_env_config(segs, seg, _URL_CONFIG_KEYS)
         other = changers.first(seg, "url")
@@ -10027,8 +10058,8 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
             continue
         # git also runs `git push <remote> <refspecs>` in each submodule with new commits (#420), which the guard
         # doesn't read: with recursion on in a repository with submodules, a push it can't tell about.
-        if kind == "push" and (p.recurse is None or _push_recurses(p, cfg)):
-            on, cause, walk = _may_recurse(p, cfg, cs, segs, seg, d, pglob, bool(pseudo - {"--branches"}), tuple(srcs))
+        if kind == "push" and (p.recurse is None or _push_recurses(p, cfg, given)):
+            on, cause, walk = _may_recurse(p, cfg, given, segs, seg, d, pglob, bool(pseudo - {"--branches"}), tuple(srcs))
             env = re.match(r"the command sets (`[^`]+`)", cause)
             alone = ", or in a command of its own" if cause.startswith("another part") else f", or without setting {env.group(1)}" if env else ""
             if on and walk == "none":
