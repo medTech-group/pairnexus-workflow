@@ -50,6 +50,9 @@ OFF = [
     ('git -c user.name="$(echo a b)" push origin feature', ()),
     ('git -c user.name="$(git branch --show-current)" push origin feature', ()),
     ("git --config-env='user.name=$X' push origin feature", ()),
+    # Round 3: a tilde never makes more words.
+    ("git -c http.sslCAInfo=~/ca.pem push origin feature", ()),
+    ("git -c submodule.recurse=false push -o ci.skip=~x origin feature", ()),
 ]
 
 
@@ -226,3 +229,47 @@ def test_the_texts_say_what_counts_as_on():
     note = notes[notes.index("(#1090)") :].partition("\n\n")[0]
     assert split in note and off in note and "is asked" in note, note
     assert "`--config-env`, a `-c` value the shell spells, a `-c`" not in note, note
+
+
+# Round 3: the push rule. (the command, the settings to set first)
+PUSH_RULE_3 = [
+    ('X=recurse-submodules=on-demand; git -c submodule.recurse=false push "--$X" origin feature', ()),
+    ('X=recurse-submodules=on-demand; git push "--$X" origin feature', ("submodule.recurse", "")),
+    ('X=recurse-submodules=on-demand; git -c submodule.recurse=false push "--$X" origin feature', ("submodule.recurse", "true")),
+    ('X=-recurse-submodules=on-demand; git -c submodule.recurse=false push "-$X" origin feature', ()),
+    ('git -c submodule.recurse=false push "--$(echo recurse-submodules=on-demand)" origin feature', ()),
+    ('git -c submodule.recurse=false push "--${U:-recurse-submodules=on-demand}" origin feature', ()),
+    ('X=recurse-submodules=on-demand; env git -c submodule.recurse=false push "--$X" origin feature', ()),
+    ('Y=config-env=submodule.recurse=SHLVL; git -c submodule.recurse=false "--$Y" push origin feature', ()),
+    ('Y=config-env=submodule.recurse=SHLVL; git "--$Y" push origin feature', ("submodule.recurse", "")),
+    ("X='$(git config submodule.recurse true)'; git -c user.name=\"t${X@P}\" push origin feature", ("submodule.recurse", "")),
+    ("git -c $'submodule.recurse=\\u74\\u72\\u75\\u65' push origin feature", ()),
+    ("git -c submodule.recurse=false -c $'\\u73ubmodule.recurse=true' push origin feature", ()),
+    ("git -c submodule.recurse=false -c $'\\U73ubmodule.recurse=true' push origin feature", ("submodule.recurse", "true")),
+    ("git -c $'\\u73ubmodule.recurse=true' push origin feature", ("submodule.recurse", "")),
+    ("git push $'--recurse-submodules\\u3don-demand' origin feature", ("submodule.recurse", "")),
+    ("git push $'--recurse-submodules\\u3don-demand' origin feature", ("push.recurseSubmodules", "")),
+    ("git -c submodule.recurse=false push $'--recurse-submodules\\u3don-demand' origin feature", ()),
+    ("env -S 'git -c submodule.recurse=false -c user.name=x\\_-c\\_submodule.recurse=true push origin feature'", ()),
+    ("env -S 'git push origin feature --quiet\\_--recurse-submodules=on-demand'", ("submodule.recurse", "")),
+]
+
+
+@pytest.mark.parametrize("command, settings", PUSH_RULE_3)
+def test_push_rule_3(subs, monkeypatch, capsys, command, settings):
+    """Push rule."""
+    _set(subs, settings)
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and "submodule" in why, (command, settings, d, why)
+    assert hook(monkeypatch, capsys, subs, command, "conductor")[0] == "deny", (command, settings)
+
+
+def test_push_rule_3_plain():
+    """Push rule."""
+    p = guard_mod._push_args(["push", "origin", "feature"])
+    off = [("-c", "submodule.recurse=false")]
+    assert not guard_mod._push_recurses(p, {}, off)
+    for w in ("x\\_y", "a'b", 'a"b', "$X", "{a,b}"):
+        p = guard_mod._push_args(["push", w, "origin", "feature"])
+        assert guard_mod._push_recurses(p, {}, off), w
+        assert guard_mod._push_recurses(p, {"submodule.recurse": [""]}), w

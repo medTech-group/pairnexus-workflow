@@ -475,10 +475,14 @@ class Op(str):
 class Word(str):
     """A word as the lexer read it. `splits`: outside quotes it holds what the
     shell expands into other words, or more of them (a variable or substitution,
-    a glob, a brace list, a leading tilde). A word built anywhere else is a plain
-    str, which says nothing either way."""
+    a glob, a brace list, a leading tilde). `plain`: its text is all ordinary
+    characters outside quotes, with no `$`, backtick, backslash, brace or glob
+    character, so the guard reads it exactly as bash builds it (a tilde
+    allowed). A word built anywhere else is a plain str, which says nothing
+    either way."""
 
     splits: bool = False
+    plain: bool = False
 
 
 _UNQUOTED_SPLITS = re.compile(r"[$*?\[]|^~|[=:]~")
@@ -594,18 +598,20 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
     unquoted: list[str] = []  # the word's text outside quotes ("\0" for an unquoted substitution)
     in_word = False
     quoted = False
+    odd = False  # the word holds more than ordinary characters (`Word.plain`)
     pending: list[tuple[str, bool, Heredoc]] = []
     depth = 0
     n = len(s)
 
     def end_word() -> None:
-        nonlocal word, in_word, quoted, unquoted
+        nonlocal word, in_word, quoted, unquoted, odd
         if in_word:
             w = Word("".join(word))
             bare = "".join(unquoted)
             w.splits = "\0" in bare or bool(_UNQUOTED_SPLITS.search(bare)) or _brace_list(bare)
+            w.plain = not odd
             out.append(w)
-        word, in_word, quoted, unquoted = [], False, False, []
+        word, in_word, quoted, unquoted, odd = [], False, False, [], False
 
     def hoist(inner: list) -> None:
         nonlocal cmd_start
@@ -667,19 +673,20 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
     while i < n:
         c = s[i]
         if c == "\\":
+            odd = odd or in_word
             if i + 1 < n and s[i + 1] == "\n":
                 i += 2
                 continue
             if i + 1 < n:
                 word.append(s[i + 1])
-                in_word = quoted = True
+                in_word = quoted = odd = True
             i += 2
             continue
         if c == "'":
             j = s.find("'", i + 1)
             j = n if j < 0 else j
             word.append(s[i + 1 : j])
-            in_word = quoted = True
+            in_word = quoted = odd = True
             i = j + 1
             continue
         if s.startswith("$'", i):
@@ -687,12 +694,12 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
             while j < n and s[j] != "'":
                 j += 2 if s[j] == "\\" else 1
             word.append(_ansi_c(s[i + 2 : min(j, n)]))
-            in_word = quoted = True
+            in_word = quoted = odd = True
             i = j + 1
             continue
         if c == '"' or s.startswith('$"', i):
             i += 1 if c == '"' else 2
-            in_word = quoted = True
+            in_word = quoted = odd = True
             while i < n and s[i] != '"':
                 ch = s[i]
                 if ch == "\\" and i + 1 < n:
@@ -719,18 +726,18 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
             i += 1
             continue
         if s.startswith("$(", i):
-            in_word = True
+            in_word = odd = True
             unquoted.append("\0")
             i = substitution(i, i + 2)
             continue
         if c == "`":
-            in_word = True
+            in_word = odd = True
             unquoted.append("\0")
             i = backtick(i)
             continue
         if c in "<>" and s.startswith("(", i + 1):  # process substitution
             end_word()
-            in_word = True
+            in_word = odd = True
             i = substitution(i, i + 2)
             continue
         if c == "#" and not in_word:
@@ -754,7 +761,7 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
             fd = ""
             if c in "<>" and in_word and not quoted and word and "".join(word).isdigit():
                 fd = "".join(word)
-                word, in_word, quoted, unquoted = [], False, False, []
+                word, in_word, quoted, unquoted, odd = [], False, False, [], False
             else:
                 end_word()
             if s.startswith("<<", i) and not s.startswith("<<<", i):
@@ -788,6 +795,7 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
         word.append(c)
         unquoted.append(c)
         in_word = True
+        odd = odd or c in "$*?[{}"
         i += 1
     end_word()
     return out, n
@@ -8629,7 +8637,7 @@ class _Push:
     delete: bool = False  # `-d`, `--delete`: the refspecs name what it deletes
     follow_tags: bool | None = None  # `--follow-tags`, `--no-follow-tags`; None: `push.followTags` decides
     recurse: str | None = None  # `--recurse-submodules=<how>` (`no` for `--no-recurse-submodules`); None: the config decides
-    spelled: bool = False  # a word of git's options or of its own the shell may split (`_may_split`), as `_push_recurses` reads it
+    spelled: bool = False  # a word of git's options or of its own that isn't `_plain`, as `_push_recurses` reads it
     dry: bool = False
     unread: str | None = None  # what the guard can't read among its arguments
 
@@ -8639,7 +8647,7 @@ def _push_args(args: list[str], glob: list[str] = ()) -> _Push:
     `glob`, git's own options before it."""
     kind, rest = args[0], args[1:]
     p, pos, repo_opt, i = _Push(), [], None, 0
-    p.spelled = any(_may_split(w) for w in [*glob, *rest])
+    p.spelled = not all(_plain(w) for w in [*glob, *rest])
     while i < len(rest):
         a = rest[i]
         i += 1
@@ -9516,11 +9524,23 @@ def _key_spelled(key: str) -> bool:
     return _shell_spelled(k) or bool(_GLOB_CHARS.search(k.partition(".")[0]) or _GLOB_CHARS.search(k.rpartition(".")[2]))
 
 
+def _plain(word: str) -> bool:
+    """A word whose text the guard reads exactly as git gets it: one the
+    lexer read from ordinary characters alone (`Word.plain`: no expansion,
+    quoting or escape, a tilde allowed), or a word built elsewhere (an
+    `env -S` line's, which env splits again) holding none of `$`, a
+    backtick, a backslash, a quote, a brace or a glob character. Not the
+    question `_split_api_word` and `_unread_merge_word` ask (whether the
+    shell may change a word): a quoted word they let through isn't plain."""
+    return word.plain if isinstance(word, Word) else not re.search(r"[$`\\'\"{}*?\[]", word)
+
+
 def _may_split(word: str) -> bool:
-    """A word the shell may split into more words: the lexer's `splits` for
-    a word it read (outside quotes, a variable, a substitution, a glob or a
-    brace list), else, for a word built elsewhere, any of those in its text."""
-    return word.splits if isinstance(word, Word) else _shell_spelled(word, globs=True)
+    """A word the shell may split into more words: one that isn't `_plain`
+    and, for a word the lexer read, that it reads so (`Word.splits`: outside
+    quotes, a variable, a substitution, a glob or a brace list; a tilde,
+    which makes no more words, is plain)."""
+    return not _plain(word) and (word.splits if isinstance(word, Word) else True)
 
 
 def _assignments(segs: list[Seg], seg: Seg) -> list[tuple[str, str, str]]:
@@ -9638,8 +9658,10 @@ def _config_pairs(glob: list[str]) -> list[tuple[str, str]]:
         if o in ("-c", "--config-env") and j + 1 < len(glob):
             pairs.append((o, glob[j + 1]))
         elif o.startswith("--config-env="):
-            k = Word(o.partition("=")[2])
-            k.splits = _may_split(o)  # as the lexer read the whole word
+            k = o.partition("=")[2]
+            if isinstance(o, Word):  # as the lexer read the whole word
+                k = Word(k)
+                k.splits, k.plain = o.splits, o.plain
             pairs.append(("--config-env", k))
     return pairs
 

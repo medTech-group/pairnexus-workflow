@@ -710,6 +710,8 @@ def test_a_push_to_the_base_from_a_source_holding_a_colon(tmp_path, monkeypatch,
         # #1090, round 2: the push rule.
         ("git push -{-recurse-submodules=on-demand,v} origin prototype/x", ("submodule.recurse", "")),
         ("git push -{-recurse-submodules=on-demand,v} origin prototype/x", ("push.recurseSubmodules", "")),
+        # #1090, round 3: the push rule.
+        ("git push $'--recurse-submodules\\u3don-demand' origin prototype/x", ("submodule.recurse", "")),
     ],
 )
 def test_a_push_that_may_push_submodules_too_is_judged(tmp_path, monkeypatch, capsys, command, setting):
