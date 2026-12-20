@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from changelog_notes import entry
+from kit_text import _read
 from conftest import shown_whole
 from test_doctor import RULESET, _bin, _each_at_once, _lines, _prof, _project, _report, gh_routes
 from test_doctor_checkout_paths import _checks, _layout, _rulesets, _shown_both
@@ -367,3 +368,22 @@ def test_the_changelog_has_a_note_under_unreleased():
     note = entry("#1062")
     for word in ("proj-old", "`proj x`", "`proj.`", "mirror", "`gh`", "`.`", "CLAUDE_PROJECT_DIR=."):
         assert word in note, (word, note)
+
+
+def test_the_architecture_page_names_where_the_path_ends_after_a_bare_separator():
+    # #1111: the page's `_relative` line names the end `_ENDS_SEP` gives after
+    # a separator with no name after it, the checkout shown as `.`, and keeps
+    # "never punctuation and a space mid-text" to the path with no separator
+    # after it (`_ENDS_BARE`), as the code does.
+    line, = [ln for ln in _read("docs/architecture/scripts--workflow.md").splitlines() if ln.startswith("- `_relative`")]
+    assert "`_ENDS_SEP`" in line and "`open /w/proj/, then` gives `open ., then`" in line, line
+    assert "#1111" in line, line
+    never = "never punctuation and a space mid-text"
+    assert line.count(never) == 1, line
+    clause = line.split(never)[0].rsplit(";", 1)[-1]  # the clause it ends
+    assert "no separator" in clause and "`_ENDS_BARE`" in clause and "`_ENDS_SEP`" not in clause, clause
+
+
+def test_the_changelog_has_a_note_for_the_page_line_under_unreleased():
+    note = entry("#1111")
+    assert "`_ENDS_SEP`" in note and "`open ., then`" in note and "scripts--workflow.md" in note, note
