@@ -15,24 +15,17 @@ import kit_text
 from changelog_notes import entry, since_0110
 from test_guard_code_commits import _clone, hook
 from test_guard_code_pushes import _commit
-from test_guard_code_submodules import MINE, _fails_closed, _off, _with_submodule
+from test_guard_code_submodules import MINE, PUSH, _fails_closed, _off, _submodules_line, _with_submodule
 
 pytestmark = pytest.mark.usefixtures("_no_user_git_config")
 
-PUSH = "git push origin feature"  # recursion off: neither the repository nor the push turns it on
+# `PUSH` has recursion off: neither the repository nor the push turns it on.
 ON = "git push --recurse-submodules=on-demand origin feature"
-
-
-def _line() -> str:
-    """The Submodules (#420) line under "Who writes code"."""
-    doc = kit_text._read("docs/enforcement.md")
-    rest = doc[doc.index("**Who writes code**") :]
-    return rest[rest.index("**Submodules** (#420)") :].partition("\n")[0]
 
 
 def _beside() -> str:
     """The line's part about the other parts of the command."""
-    line = _line()
+    line = _submodules_line()
     return line[line.index("Beside another part of the same command") :]
 
 

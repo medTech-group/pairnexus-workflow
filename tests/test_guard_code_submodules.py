@@ -19,7 +19,7 @@ import pytest
 
 from changelog_notes import since_0110
 from conftest import KIT, git
-from kit_text import _sentence
+from kit_text import _read, _sentence
 from test_guard_code_commits import CODE, NOT_TICKET, _clone, _on, hook
 from test_guard_code_pushes import _commit, _other_remote
 from workflow import guard as guard_mod
@@ -1295,10 +1295,16 @@ def test_any_and_unanswered_decide_as_today(tmp_path, monkeypatch, capsys, code_
 # ---------- docs ----------
 
 
+def _submodules_line() -> str:
+    """`docs/enforcement.md`'s Submodules (#420) line under "Who writes code"
+    (shared by #1098's test)."""
+    doc = _read("docs/enforcement.md")
+    rest = doc[doc.index("**Who writes code**") :]
+    return rest[rest.index("**Submodules** (#420)") :].partition("\n")[0]
+
+
 def test_enforcement_doc_says_it():
-    doc = (KIT / "docs/enforcement.md").read_text()
-    line = doc[doc.index("**Who writes code**") :]
-    line = line[line.index("**Submodules** (#420)") :].partition("\n")[0]
+    line = _submodules_line()
     for phrase in ("`--recurse-submodules`", "`push.recurseSubmodules`", "`submodule.recurse`", "`--no-recurse-submodules`", "conductor"):
         assert phrase in line, phrase
 
