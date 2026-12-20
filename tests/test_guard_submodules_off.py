@@ -23,6 +23,7 @@ from test_guard_code_commits import CODE, _clone, hook
 from test_guard_code_pushes import _commit
 from test_guard_code_submodules import MINE, _bare, _set, _with_submodule
 from workflow import guard as guard_mod
+from workflow.profile import load
 
 pytestmark = pytest.mark.usefixtures("_no_user_git_config")
 
@@ -411,3 +412,41 @@ def test_push_rule_pass_4_2_words():
         assert words == ["git", "-c", f"user.name=a{c}-c{c}x.y=z", "push"], (c, words)
     words = guard_mod._strip_prefix(["env", "-S", guard_mod.Word(" git\t-c\na.b=c\vd.e=f\fx\rpush ")])[0]
     assert words == ["git", "-c", "a.b=c", "d.e=f", "x", "push"], words
+
+
+# Pass 5: guard. (the command, with {sha} the ticket branch's head)
+GUARD_5 = [
+    "Y=\"' --match-head-commit '\"; bash -c \"gh pr merge 1 --squash --match-head-commit {sha} --subject \\$'x$Y'\"",
+    "Y=\"' --match-head-commit '\"; eval \"gh pr merge 1 --squash --match-head-commit {sha} --subject \\$'x$Y'\"",
+]
+
+
+@pytest.fixture
+def ticket_repo(repo):
+    git(repo, "checkout", "-qb", "claude/build-87")
+    (repo / "x.txt").write_text("x")
+    git(repo, "add", "x.txt")
+    git(repo, "commit", "-qm", "work")
+    return repo
+
+
+@pytest.mark.parametrize("form", GUARD_5)
+def test_guard_pass_5(ticket_repo, form):
+    """Guard."""
+    sha = git(ticket_repo, "rev-parse", "HEAD").strip()
+    event = {"tool_name": "Bash", "tool_input": {"command": form.replace("{sha}", sha)}}
+    d = guard_mod.decide(event, load(ticket_repo), "ticket", ticket_repo, "claude/build-87")
+    assert d.action == "deny" and "write this merge out" in d.reason and "x$Y" in d.reason, d.reason
+
+
+def test_guard_pass_5_words(tmp_path):
+    """Guard."""
+    for form in GUARD_5:
+        command = form.replace("{sha}", "a" * 40)
+        inner = [s for s in guard_mod.segments(command, tmp_path, None, 0) if s.words[:1] == ["gh"]]
+        assert inner, command
+        for s in inner:
+            assert guard_mod._unread_merge_word(s, s.words), (command, s.words)
+    pinned = "bash -c \"gh pr merge 1 --squash --match-head-commit {sha} --subject 'x'\"".replace("{sha}", "a" * 40)
+    inner = [s for s in guard_mod.segments(pinned, tmp_path, None, 0) if s.words[:1] == ["gh"]]
+    assert inner and all(guard_mod._unread_merge_word(s, s.words) is None for s in inner), inner

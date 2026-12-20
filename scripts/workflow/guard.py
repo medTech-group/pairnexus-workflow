@@ -1220,15 +1220,15 @@ def _reread(text: str, root: Path, cwd: str | None, depth: int, words: list[str]
     outer `words` it came from expands: a brace list or glob can open a quote),
     the quoting the lexer sees isn't the one that runs: the words lose their
     marks (`Word`), so what reads them falls back to their text. An
-    `unsure` word keeps its mark, and where an outer word is unsure,
-    every word is (`_unsure_word`)."""
+    `unsure` word stays one, and may split, and where an outer word is
+    unsure, every word is (`_unsure_word`)."""
     segs = segments(text, root, cwd, depth + 1)
     if any(getattr(w, "unsure", False) for w in words or []):
         for sg in segs:
             sg.words = [_unsure_word(w) for w in sg.words]
     elif re.search(r"[$`\\]", text) or any(getattr(w, "splits", True) for w in words or []):
         for sg in segs:
-            sg.words = [w if getattr(w, "unsure", False) else str(w) for w in sg.words]
+            sg.words = [_unsure_word(w) if getattr(w, "unsure", False) else str(w) for w in sg.words]
     return segs
 
 
