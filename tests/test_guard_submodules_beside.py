@@ -65,6 +65,7 @@ MOVES = [
     ("a `-c`", "{push} && git -c color.ui=never push origin feature:refs/heads/other"),
     ("a variable set for it", "LANG=C git fetch origin && {push}"),
     ("a variable set for it", "LANG=C git remote update && {push}"),
+    ("a second remote without `--multiple`", "git fetch origin upstream && {push}"),
 ]
 
 # Its words for a repository in which each of those parts may move other refs, with what sets it up.
@@ -106,6 +107,25 @@ PASSED_OVER = {
     "`git remote add`": "git remote add other ../elsewhere.git && {push}",
 }
 
+# Its words for a push that, beside a part that moves only remote-tracking refs, is asked with recursion on and no
+# submodules: one that may send tags, or a source but a local branch, a tag or `HEAD`.
+SENDS = {
+    "`--tags`": "git push --recurse-submodules=on-demand --tags origin",
+    "`--mirror`": "git push --recurse-submodules=on-demand --mirror origin",
+    "`:`": "git push --recurse-submodules=on-demand origin :",
+    "a `refs/…*` pattern": "git push --recurse-submodules=on-demand origin 'refs/heads/*:refs/heads/*'",
+    "a source but a local branch, a tag or `HEAD`": "git push --recurse-submodules=on-demand origin origin/main:refs/heads/x",
+}
+# And the sources that one doesn't move, beside which the guard looks for submodules: none here.
+FIXED = {
+    "a local branch": ON,
+    "a tag": "git push --recurse-submodules=on-demand origin v1",
+    "`HEAD`": "git push --recurse-submodules=on-demand origin HEAD",
+}
+
+# Its words for the push's own options that turn recursion off, each a way out.
+WAYS_OUT = ["--no-recurse-submodules", "--recurse-submodules=no", "--recurse-submodules=check"]
+
 # Its words for the parts that count as nothing, recursion off, submodules or none.
 NOTHING = {
     "A read (as the revert rule counts them": "git status; echo done && {push}",
@@ -116,10 +136,11 @@ NOTHING = {
 
 def test_the_line_names_each_kind_of_part_and_both_ways_out():
     beside = _beside()
-    for phrase in [*UNSURE, *(p for p, *_ in EARLIER), *(p for p, _ in MOVES), *REPOS, *TRACKING, *NOTHING]:
+    for phrase in [*UNSURE, *(p for p, *_ in EARLIER), *(p for p, _ in MOVES), *REPOS, *TRACKING, *SENDS, *FIXED, *NOTHING]:
         assert phrase in beside, phrase
     for phrase in (
         "refused in the conductor",
+        "(`--no-recurse-submodules`, `--recurse-submodules=no` or `check`)",
         "recursion was before the command, submodules or none",
         "a fetch, `git remote update`, `prune` or `set-head`, or another push that may move refs other than remote-tracking ones",
         "any of them with a `-c`, `--config-env` or a variable set for it",
@@ -198,6 +219,20 @@ def test_a_config_of_a_recursion_key_turns_it_on(tmp_path, monkeypatch, capsys):
         assert hook(monkeypatch, capsys, root, command, role) == ("allow", ""), role
 
 
+def test_a_config_of_push_recurse_submodules_turns_it_on(tmp_path, monkeypatch, capsys):
+    """The same beside `git config push.recurseSubmodules on-demand`, the
+    reason naming it (the conductor is refused that `git config` anyway)."""
+    command = "git config push.recurseSubmodules on-demand && " + PUSH
+    root = _with_submodule(tmp_path / "with")
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask" and MINE in why and "`git config push.recurseSubmodules`, may turn submodule recursion on" in why, why
+    assert hook(monkeypatch, capsys, root, command, "conductor")[0] == "deny"
+    assert hook(monkeypatch, capsys, root, _off(command)) == ("allow", "")
+    root = _clone(tmp_path / "without")
+    _commit(root, "docs/guide.md")
+    assert hook(monkeypatch, capsys, root, command) == ("allow", "")
+
+
 def test_the_line_lists_the_fetch_options_the_guard_reads_as_moving_only_tracking_refs():
     """The fetch options the line names as moving only remote-tracking refs
     are the guard's own (`_FETCH_PLAIN`), every one."""
@@ -257,6 +292,34 @@ def test_a_part_that_moves_only_tracking_refs_counts_only_beside_a_push_of_tags(
     assert hook(monkeypatch, capsys, root, tags, "conductor")[0] == "deny", tags
 
 
+@pytest.mark.parametrize("push", list(SENDS.values()), ids=list(SENDS))
+@pytest.mark.parametrize("phrase", list(TRACKING))
+def test_beside_one_a_push_of_tags_or_another_source_is_asked(tmp_path, monkeypatch, capsys, phrase, push):
+    """With recursion on and no submodules, beside a part that moves only
+    remote-tracking refs: a push that may send tags, or of a source but a
+    local branch, a tag or `HEAD`, is asked, refused in the conductor."""
+    root = _clone(tmp_path)
+    _commit(root, "docs/guide.md")
+    command = TRACKING[phrase].format(push=push)
+    d, why = hook(monkeypatch, capsys, root, command)
+    assert d == "ask" and MINE in why and "may move the refs git reads to find them" in why, (command, d, why)
+    assert hook(monkeypatch, capsys, root, command, "conductor")[0] == "deny", command
+
+
+@pytest.mark.parametrize("push", list(FIXED.values()), ids=list(FIXED))
+@pytest.mark.parametrize("phrase", list(TRACKING))
+def test_beside_one_a_push_of_a_branch_a_tag_or_head_looks_for_submodules(tmp_path, monkeypatch, capsys, phrase, push):
+    """With recursion on and no submodules, beside a part that moves only
+    remote-tracking refs, a push of a local branch, a tag or `HEAD` goes
+    through: the guard finds no submodule in what its refs reach."""
+    root = _clone(tmp_path)
+    _commit(root, "docs/guide.md")
+    git(root, "tag", "v1")
+    command = TRACKING[phrase].format(push=push)
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, root, command, role) == ("allow", ""), (command, role)
+
+
 @pytest.mark.parametrize("phrase", list(NOTHING))
 def test_a_part_that_counts_as_nothing(tmp_path, monkeypatch, capsys, phrase):
     """Recursion off, in a repository with submodules: as any other push."""
@@ -273,6 +336,10 @@ def test_both_ways_out(tmp_path, monkeypatch, capsys):
     command = "npm test && " + PUSH
     d, why = hook(monkeypatch, capsys, root, command)
     assert d == "ask" and "push with `--no-recurse-submodules`, or in a command of its own" in why, why
+    for option in WAYS_OUT:  # each of the push's own options that turns recursion off
+        off = command.replace("git push ", f"git push {option} ")
+        for role in (None, "conductor"):
+            assert hook(monkeypatch, capsys, root, off, role) == ("allow", ""), (off, role)
     for role in (None, "conductor"):
         assert hook(monkeypatch, capsys, root, _off(command), role) == ("allow", ""), role
         assert hook(monkeypatch, capsys, root, PUSH, role) == ("allow", ""), role
