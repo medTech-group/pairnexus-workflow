@@ -258,6 +258,9 @@ PUSH_RULE_3 = [
     ("git -c submodule.recurse=false push $'--recurse-submodules\\u3don-demand' origin feature", ()),
     ("env -S 'git -c submodule.recurse=false -c user.name=x\\_-c\\_submodule.recurse=true push origin feature'", ()),
     ("env -S 'git push origin feature --quiet\\_--recurse-submodules=on-demand'", ("submodule.recurse", "")),
+    # Pass 1: with no `-c` turning recursion off, an `env -S` word's backslash, or a quote in its key.
+    ("env -S 'git -c user.name=x\\_-c\\_submodule.recurse=true push origin feature'", ()),
+    ("env -S \"git -c 'submodule.recurse=true' push origin feature\"", ()),
 ]
 
 
