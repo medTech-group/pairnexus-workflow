@@ -129,7 +129,7 @@ def test_the_value_mode_reads_a_tilde_after_a_later_equals_as_written(v):
 
 
 def test_the_assignment_mode_still_reads_a_tilde_after_any_equals():
-    """The push rule's config variables read a whole word, so `_push_env_config` keeps `assignment=True`."""
+    """The push rule's config variables keep the stricter reading, so `_push_env_config` keeps `assignment=True`."""
     import inspect
 
     from workflow import guard
@@ -184,3 +184,20 @@ def test_the_changelog_notes_1156():
     note = entry("#1156")
     assert "`_shell_spelled`" in note and "`_ref_value`" in note and "`value`" in note, note
     assert (KIT / "VERSION").read_text().strip() == released()
+
+
+def test_both_modes_are_said_to_read_a_value():
+    """`_push_env_config` passes `_shell_spelled` a value, not a whole word: the page line, the changelog
+    note and the docstring say both modes read a value, in the same words."""
+    from workflow import guard
+
+    page = (KIT / "docs/architecture/scripts--workflow.md").read_text()
+    texts = {
+        "page": next(l for l in page.splitlines() if l.startswith("- `_shell_spelled`")),
+        "changelog": entry("#1156"),
+        "docstring": " ".join(guard._shell_spelled.__doc__.split()),
+    }
+    for where, text in texts.items():
+        assert "whole" not in text, (where, text)
+        assert "a `NAME=value` word with its first `=` gone" in text, (where, text)
+        assert "a tilde after any `=`" in text, (where, text)
