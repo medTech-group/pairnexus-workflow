@@ -222,8 +222,8 @@ class _Words(collections.namedtuple("_Words", "new developer")):
 # #1144. A known difference: a text read can't always tell whether the
 # profile loads, so for a config only below the root, a profile whose text
 # reads as loading but that TOML or the profile's check refuses (a key or a
-# table given twice, a value the check refuses) gives the full doctor's line
-# and not this one;
+# table given twice, a value the check refuses but `project.repo`, read through
+# the check's own `REPO`, #1148) gives the full doctor's line and not this one;
 # "architecture": only with a `docs/architecture/` folder, #615; "overview":
 # only in plugin mode with a profile whose `project.rules`, read as text,
 # doesn't list the architecture overview, #639), and what it checks.
@@ -300,8 +300,14 @@ _BARE = re.compile(
 # the line break and the whitespace after it.
 _ESCAPE = re.compile(r"\\(?:([btnfr\"\\])|u(" + _U4 + ")|U(" + _U8 + r")|([ \t]*\r?\n[ \t\r\n]*))")
 _SHORT_ESCAPES = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r", '"': '"', "\\": "\\"}
-# An owner/repo `project.repo`, as the profile's check needs it.
-_OWNER_REPO = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+\Z")
+# A GitHub login, and `owner/name` as GitHub names a repository: the profile's
+# check of `project.repo`, and `workflow adopt`'s `--repo` and `--owner` (#327).
+# The one copy, in Python 3.7's syntax, so the short report's text read of the
+# profile (`_loads`) reads `project.repo` as the check does: `profile.py` names
+# them from here and keeps none of its own (#1148).
+_LOGIN = r"(?=.{1,39}/|.{1,39}$)[A-Za-z0-9](?:-?[A-Za-z0-9])*"
+LOGIN = re.compile("^" + _LOGIN + "$")
+REPO = re.compile("^" + _LOGIN + r"/(?!\.\.?$)(?!.*\.[Gg][Ii][Tt]$)[A-Za-z0-9._-]{1,100}$")  # `x.git` is a clone URL's ending
 # The architecture documents (architecture.DIR and OVERVIEW, which this module
 # can't import), and `rules = [...]` in the profile's [project] table.
 _ARCH_DIR = "docs/architecture"
@@ -636,11 +642,11 @@ def _loads(text):
     """Whether a profile with this text (`_profile_text`'s, read strictly)
     loads, as far as a text read can tell (#1144): it is there, as UTF-8 with
     no byte-order mark, reads as TOML (`_statements`), and gives a
-    `project.name` that isn't empty and an owner/repo `project.repo`, as the
-    profile's check needs, in a [project] table, as dotted keys or in an
-    inline table. A key or a table given twice, or a value the check refuses,
-    it can't see: the known difference the `_DOCTOR_LINES` comment names.
-    Never raises."""
+    `project.name` that isn't empty and a `project.repo` the profile's own
+    check takes (`REPO`, #1148), in a [project] table, as dotted keys or in an
+    inline table. A key or a table given twice, or another value the check
+    refuses, it can't see: the known difference the `_DOCTOR_LINES` comment
+    names. Never raises."""
     if not text or text.startswith("\ufeff"):
         return False
     values = _statements(text)
@@ -648,7 +654,7 @@ def _loads(text):
         return False
     got = dict((path, _value(text, at)) for path, at in values if path in (("project", "name"), ("project", "repo")))
     name, repo = got.get(("project", "name")), got.get(("project", "repo"))
-    return isinstance(name, str) and bool(name) and isinstance(repo, str) and bool(_OWNER_REPO.match(repo))
+    return isinstance(name, str) and bool(name) and isinstance(repo, str) and bool(REPO.fullmatch(repo))
 
 
 def _lists_patterns(text):
