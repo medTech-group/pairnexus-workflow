@@ -43,7 +43,7 @@ Gather:
 
   The GitHub MCP tools have no list of a commit's check runs, so without `gh api` here, leave `--checks` out.
 
-  **Look at `checks.json` before you pass it: a wrong one is silent.** Doctor then makes no offer, and no line says why. Check that:
+  **Look at `checks.json` before you pass it.** Doctor names a file it couldn't use only on a protected base branch outside solo mode, and never sees check runs and statuses of different commits. Check that:
   - it holds GitHub's own pages, never an error body (`{"message": …}`, alone or inside a page list);
   - each check run keeps its `app` with its `slug` (without it doctor can't tell the try-it link's check apart, and reads nothing);
   - the check runs across the pages, and the statuses across theirs, each add up to their `total_count` (fewer read as unreadable);
@@ -68,7 +68,7 @@ Gather:
 
   Each read is one page, never `--paginate`. Without `gh api` here, leave `--org`, `--commits` and `--ci` out: doctor reads them with `gh` itself where it can. Doctor counts the 7 days to now; `--now <time>` (as `2026-10-25T12:00:00Z`) is only for another end.
 
-Use `gh api` where it works in this session; else the GitHub MCP tools, where one returns GitHub's own JSON for it. Doctor reads GitHub's JSON as it is, so a file you can't fill with GitHub's own answer (no tool here gives it, or the fetch failed twice) is not written: leave its flag out. Doctor then reads it with `gh` itself where it can, else says that line can't be checked, with how to check it (the runs are the exception: see "When something goes wrong"). Never write a file you made up or pieced together from summaries. A failed `gh api` saves GitHub's error body (`{"message": "Not Found", …}`) into the file: fetch it again once, and leave the flag out if it fails again.
+Use `gh api` where it works in this session; else the GitHub MCP tools, where one returns GitHub's own JSON for it. Doctor reads GitHub's JSON as it is, so a file you can't fill with GitHub's own answer (no tool here gives it, or the fetch failed twice) is not written: leave its flag out. Doctor then reads it with `gh` itself where it can, else says that line can't be checked, with how to check it (the runs and the checks are the exceptions: see below and "When something goes wrong"). Never write a file you made up or pieced together from summaries. A failed `gh api` saves GitHub's error body (`{"message": "Not Found", …}`) into the file: fetch it again once, and leave the flag out if it fails again.
 
 Then run doctor once, with every file you have:
 
@@ -76,16 +76,7 @@ Then run doctor once, with every file you have:
 WF doctor --json --rulesets <dir>/rulesets.json --repo <dir>/repo.json --environments <dir>/environments.json --runs <dir>/run-issues.json --checks <dir>/checks.json --prs <dir>/prs.json --org <dir>/org.json --commits <dir>/commits.json --ci <dir>/ci.json --claude-version "<what claude --version printed>"
 ```
 
-Without `--checks`, doctor reads the checks with `gh` itself, where it can. When it can't, it makes no "Require these checks" offer and no line says so. Doctor makes the offer only when the report's `github.ruleset` line is `fine` (the base branch protected, not in solo mode). So when all of these hold:
-- you left `--checks` out;
-- `github.ruleset` is `fine`;
-- `github.required_checks` has no `offer`;
-
-say once beside the report:
-
-> Which checks have run on `<base>` couldn't be read from this session, so if some aren't required yet, "Require these checks" can't be offered here. To see them, ask Claude to check the set-up again where GitHub's command-line tool (`gh`) is signed in.
-
-Otherwise say nothing about it.
+Without `--checks`, doctor reads the checks with `gh` itself, where it can. Given or not, doctor reads them for `github.required_checks` only where it could make the "Require these checks" offer: where the report's `github.ruleset` line is `fine` (the base branch protected, not in solo mode). There, when it can't read them, that line says why and how to read them: `cant_check` where the profile lists checks and GitHub requires them all, else its gap or note with that sentence added. Show it as it is. Elsewhere it reads none for that line, and no line says so: say nothing about it.
 
 ### In a local session
 
@@ -100,7 +91,7 @@ Without `gh` signed in, its GitHub lines say they can't be checked from here and
 ### When something goes wrong
 
 - **Exit code 2:** the command was wrong (a flag doctor doesn't take, or `-` given for more than one file). Fix it and run it again.
-- **A file doctor couldn't use** is not an exit code: it is a `cant_check` line, which names a missing or empty file, or says its answer isn't in the shape GitHub gives. `--checks` is the exception: doctor says nothing about a checks file it couldn't use, and the line it feeds can read `fine` without it. That is why you look at `checks.json` before running doctor. Doctor doesn't always see GitHub's error body for what it is (in `--repo`, `{"message": …}` reads as settings only an admin can see), so look at each file yourself before running doctor, as above. Fetch such a file again once and run doctor again; whatever its lines say after that is the report.
+- **A file doctor couldn't use** is not an exit code: it is a `cant_check` line, which names a missing or empty file, or says its answer isn't in the shape GitHub gives. `--checks` is the exception: doctor names a checks file it couldn't use only where `github.ruleset` is `fine`, in `github.required_checks`, which is then never `fine`. Elsewhere it says nothing about the file, and it never sees check runs and statuses of different commits. That is why you look at `checks.json` before running doctor. Doctor doesn't always see GitHub's error body for what it is (in `--repo`, `{"message": …}` reads as settings only an admin can see), so look at each file yourself before running doctor, as above. Fetch such a file again once and run doctor again; whatever its lines say after that is the report.
 - **Runs that couldn't be read are the exception.** Doctor reads the runs only when neither environment is ready. Then, when the runs file can't be used, or was left out and doctor's own `gh` read failed, `cloud.environments` is a `note` (unattended runs not set up yet) whose message says whether a run has been made couldn't be read. Only when its message says so, fetch the runs file again once, where a tool here gives it, and run doctor again. If the message still says so, that line counts as a line that couldn't be checked, everywhere below: show it with the `cant_check` lines, count it with them in the opening line, and the set-up isn't fine while it is there. Whether it is a note or a gap isn't known.
 - **An old `python3`** (older than Python 3.11) still gets doctor's JSON, as its short report: `python3`'s version as a gap with its fix (`computer.python3`), and every other line `cant_check` until `python3` is 3.11 or newer. Show it like any report: the fix to `python3` comes first, and nothing else is fine yet.
 - **Anything else** (a traceback, another exit code): run it again once. If it still fails, say the set-up couldn't be checked, with the error's last line. That is never a clean report.
