@@ -10394,8 +10394,8 @@ def _gh_placeholders(text: str) -> str:
     return _GH_COLON_PLACEHOLDER.sub(r"{\1}", text)
 
 
-# A ref write's routes under a repository, by name: the one table `_gh_ref_write` judges them by and
-# `_outside_ref_routes` reads (a new route is added here, with its case in `_gh_ref_write`).
+# A ref write's routes under a repository, by name: the one table `_ref_route` reads a path by, for both
+# `_gh_ref_write`, which judges each, and `_outside_ref_routes` (a new route is added here, with its case in `_gh_ref_write`).
 _REF_ROUTES = {
     "refs": re.compile(r"(?i)git/refs"),
     "ref": re.compile(r"(?i)git/refs/(.+)"),
@@ -10404,13 +10404,33 @@ _REF_ROUTES = {
 }
 
 
-def _ref_route(route: str) -> tuple[str, re.Match] | None:
-    """A route under a repository (`repos/<owner>/<repo>/` dropped) that is a ref write's: its name in `_REF_ROUTES`, and the match."""
-    for name, pattern in _REF_ROUTES.items():
-        m = pattern.fullmatch(route)
-        if m:
-            return name, m
-    return None
+@dataclass(frozen=True)
+class _RefPath:
+    """A `gh api` path as `_ref_route` reads it."""
+
+    sent: str  # as gh sends it: `:owner`, `:repo` and `:branch` as their brace forms, `{branch}` filled in when known
+    path: str  # as GitHub reads it (`_api_path`); "" for a call with no path
+    route: str | None  # the route under `repos/<owner>/<repo>/`; None outside a repository's routes
+    another: bool  # that repository is literally another than the project's (`_another_repo`)
+    ref: tuple[str, re.Match] | None  # the ref write's route it is, by `_REF_ROUTES`: its name and the match
+
+
+def _ref_route(raw: str, repo: str, branch: Callable[[], str | None] | None = None) -> _RefPath:
+    """A `gh api` path's repository and route, the one reading the rule for
+    GitHub's own ref writes gives a path: gh's placeholders read
+    (`_gh_placeholders`), `{branch}` filled in from `branch` (the checkout's
+    branch, None when unknown; asked only for a path holding it), then read
+    as GitHub reads it, with whether its repository is another than `repo`
+    and which ref write's route in `_REF_ROUTES` it is."""
+    sent = _gh_placeholders(raw)
+    if branch is not None and "{branch}" in sent and branch() is not None:
+        sent = sent.replace("{branch}", branch() or "")
+    path = _api_path(sent) if raw else ""
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/(.+)", path)
+    if m is None:
+        return _RefPath(sent, path, None, False, None)
+    ref = next(((name, r) for name, pattern in _REF_ROUTES.items() if (r := pattern.fullmatch(m.group(2)))), None)
+    return _RefPath(sent, path, m.group(2), _another_repo(m.group(1), repo), ref)
 
 
 def _outside_ref_routes(call: _ApiCall, code: _Code) -> bool:
@@ -10418,8 +10438,8 @@ def _outside_ref_routes(call: _ApiCall, code: _Code) -> bool:
     fills in, is plainly none of a ref write's routes in `project.repo`."""
     if not call.path or _ref_value(call.word) is None or re.search(r"[*?\[]", call.word):
         return False
-    m = re.fullmatch(r"repos/([^/]+/[^/]+)/(.+)", _api_path(_gh_placeholders(call.path)))
-    return m is None or _ref_route(m.group(2)) is None or _another_repo(m.group(1), code.repo or "")
+    t = _ref_route(call.path, code.repo or "")
+    return t.ref is None or t.another
 
 
 def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: Path) -> tuple[str | None, str | None]:
@@ -10453,10 +10473,8 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
         return current["b"]
 
     # As gh sends it: `{branch}` filled in first, then read as GitHub reads it (a `#` in a branch's name ends the path).
-    sent = _gh_placeholders(call.path)
-    if "{branch}" in sent and branch() is not None:
-        sent = sent.replace("{branch}", branch() or "")
-    path = _api_path(sent) if call.path else ""
+    at = _ref_route(call.path, code.repo or "", branch)
+    sent, path = at.sent, at.path
     # Anywhere in the path as written, the repository's slots included: what the shell fills in may hold a `?` or `#`.
     filled = bool(_EXPANDS.search(call.word)) or "{branch}" in sent
 
@@ -10471,8 +10489,7 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
         return None if over else text
 
     body, _ = _api_body(call, toks, seg, branch, read, lambda: _ref_stdin(seg, read))
-    m = re.fullmatch(r"repos/([^/]+/[^/]+)/(.+)", path)
-    route = m.group(2) if m and not filled else None
+    route = at.route if not filled else None
     if route is None:
         if path and not filled and not seg.fed:
             return None, None  # outside a repository's routes
@@ -10482,13 +10499,13 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
             fix = "; write the path out, a pull request's number too" if why.startswith("its path") else ""
             return None, f"`gh api {_brief(call.word) or '…'}` may put a `prototype/*` branch's code on another branch: {why}, so the guard can't tell which route it calls{fix}"
         return None, None
-    if _another_repo(m.group(1), code.repo or ""):
+    if at.another:
         return None, None
     shown = f"`{method} {path}`" if not unknown else f"`{path}`, with a method the guard can't read,"
     if seg.fed:
         body.unread = True  # xargs may add fields
     # Every method but GET, HEAD and DELETE counts as the write: GitHub takes POST for PATCH, and gh sends POST with fields.
-    kind, r = _ref_route(route) or ("", None)
+    kind, r = at.ref or ("", None)
     if kind == "refs":
         refs = body.get("ref")
         dests = [(_ref_value(v), f"`{v}`") for v in refs]
