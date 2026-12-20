@@ -63,6 +63,7 @@ from . import _old_python
 from . import architecture as architecture_mod
 from . import estimate as estimate_mod
 from . import fetch as fetch_mod
+from . import gitnames
 from . import issues as issues_mod
 from . import masks
 from . import posts as posts_mod
@@ -1997,7 +1998,7 @@ def _read_checks(i: Inputs) -> _Answer:
     if status.why:
         return status
     sha = next((x.get("sha") for x in status.value if isinstance(x, dict) and isinstance(x.get("sha"), str)), None)
-    if sha is None or not re.fullmatch(r"[0-9a-fA-F]{40}", sha):
+    if not gitnames.is_commit_id(sha, any_case=True):
         return _Answer(why=Words("GitHub's answer didn't name the commit", "GET .../status has no sha"), fix=_again(GIVE_CHECKS))
     runs = _gh(i, f"repos/{repo}/commits/{sha}/check-runs?per_page=100", deadline, "--checks", paginate=True, give=GIVE_CHECKS)
     return runs if runs.why else _Answer((runs.value, status.value))
@@ -2539,7 +2540,6 @@ CI_COMMITS = 5  # the base's last commits, and the open pull requests' heads, wh
 # the queue; these don't. Any other name is read as not known.
 ENTERPRISE_PLAN = "enterprise"
 PLANS_WITHOUT = ("free", "team", "pro")
-_SHA = re.compile(r"[0-9a-fA-F]{40}")
 UNCHECKED = {"status": "cant_check", "clean": False, "workflows": [], "checks": []}  # the merge_group check's JSON, not read
 _WORKFLOW_FILE = re.compile(r"\.github/workflows/[^/\x00-\x1f]+\.ya?ml")
 # The keys of a workflow's `on:` block, read line by line with no YAML library.
@@ -2755,7 +2755,7 @@ def _read_ci(i: Inputs) -> _Answer:
     heads = [s for s in heads if isinstance(s, str) and s not in base][:CI_COMMITS]
     repo, deadline, out = i.profile.repo, _gh_deadline(i), []
     for sha, on_base in [(s, True) for s in base] + [(s, False) for s in heads]:
-        if not _SHA.fullmatch(sha):
+        if not gitnames.is_commit_id(sha, any_case=True):
             if not on_base:
                 continue  # a pull request's head: the others still tell
             return _Answer(why=Words("GitHub named a commit the kit can't read", f"{_shown(sha)} isn't a commit sha"), fix=_again(GIVE_CI))
@@ -2981,7 +2981,7 @@ def _base_ref(i: Inputs) -> str | None:
     """`origin/<base>`'s commit in this checkout, or None when it isn't there."""
     ran = _run(i, ["git", "rev-parse", "--verify", "-q", f"refs/remotes/origin/{i.profile.base_branch}^{{commit}}"])
     sha = (ran.out or "").strip()
-    return sha if ran.state == "ok" and _SHA.fullmatch(sha) else None
+    return sha if ran.state == "ok" and gitnames.is_commit_id(sha, any_case=True) else None
 
 
 def _merge_group(i: Inputs, rep: protection_mod.Report) -> tuple[Line, dict]:

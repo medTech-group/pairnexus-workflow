@@ -55,13 +55,13 @@ import re
 from dataclasses import dataclass
 
 from . import findings as findings_mod
+from . import gitnames
 from . import reviews as reviews_mod
 from .posts import AGENT_MARKER, _login, _number, comments_from
 
 HEADING = "## Carry on in a fresh session"
 # A count, as `reviews` writes a round's number: at most six digits, 0 allowed.
 _COUNT = re.compile(r"0|[1-9][0-9]{0,5}")
-_SHA = re.compile(r"[0-9a-f]{40}")
 _LINE = re.compile(r"<!-- workflow:hand-off (\S[^\n]*?\S) -->[ \t]*")
 # A hand-off or review line however spelt: the reader leaves out a comment
 # holding one it can't account for.
@@ -108,7 +108,7 @@ def checked(head, round, passes) -> HandOff:
     sha = "" if head is None else str(head).strip()
     if not sha:
         raise HandOffError("give --commit: the full SHA of the head this hand-off covers (`git rev-parse HEAD`)")
-    if not _SHA.fullmatch(sha.lower()):
+    if not gitnames.is_commit_id(sha.lower()):
         raise HandOffError("--commit is the full 40-character SHA (`git rev-parse HEAD`)")
     rounds = _count(round, "--round", "the review rounds so far (0 for none)")
     passes = _count(passes, "--passes", "the Correctness passes so far (0 for none)")

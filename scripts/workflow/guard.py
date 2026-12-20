@@ -139,7 +139,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import fallback, masks, modes
+from . import fallback, gitnames, masks, modes
 from . import issues as issues_mod
 from . import profile as profile_mod
 from . import roles as roles_mod
@@ -2596,7 +2596,6 @@ def _command_reads(segs: list[Seg]) -> list[str]:
 # `enable_pr_auto_merge` or the session route `ccr/auto_merge`, which take no
 # pin GitHub is known to check, has the pull request's head read back instead
 # (`_pr_head`), whatever pin the call names.
-_SHA = re.compile(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}")
 _PIN_HOW = (
     "`--match-head-commit <sha>` (`gh pr merge`), `-f sha=<sha>` (the REST merge) or `expectedHeadSha` "
     "(`merge_pull_request`), with `<sha>` from `git rev-parse HEAD` once the branch is pushed"
@@ -2628,7 +2627,7 @@ def _pin_problem(what: str, pins: list[str], root: Path, profile: Profile, how: 
     if not pins:
         return f"a ticket session merges or queues only its own pull request, so this {what} must be pinned to its ticket branch's head: add {how}"
     for pin in pins:
-        if not _SHA.fullmatch(pin):
+        if not gitnames.is_commit_id(pin, sha256=True, any_case=True):
             return f"pin this {what} to the full commit sha that `git rev-parse HEAD` prints, not " + (f"`{pin}`" if pin else "an empty one")
     branch, head, problem = _own_head(root, profile)
     if problem:
@@ -3158,7 +3157,7 @@ def _merge_async_problem(seg: Seg, toks: list[str], profile: Profile, role: str,
     pins = _field_values(call, "sha")
     if role == "ticket":
         return _pin_problem("`merge-async` call", pins, root, profile, _ASYNC_PIN_HOW)
-    if not pins or not all(_SHA.fullmatch(v) or _FILLED.search(v) for v in pins):
+    if not pins or not all(gitnames.is_commit_id(v, sha256=True, any_case=True) or _FILLED.search(v) for v in pins):
         return (
             "pin this `merge-async` call to the head you checked with `-f sha=<sha>`, the full commit sha "
             "(or one the shell fills in), so GitHub never queues a head nobody checked"
@@ -6743,7 +6742,7 @@ _CONTINUE_COMMITS = ("merge", "cherry-pick", "revert", "rebase", "am")  # `git <
 _GIT_REPO_GLOBALS = {"--git-dir", "--work-tree"}
 _GIT_PATHSPEC_GLOBALS = {"--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs"}
 # Variables that change which repository, index or work tree git reads: the guard's reads wouldn't match.
-_GIT_REPO_ENV = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"}  # which repository
+# Those naming which repository are `gitnames.GIT_REPO_ENV`, shared with `vendor` (#1100).
 _GIT_INDEX_ENV = {"GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"}  # what it reads there
 # Variables that change how pathspecs read: their values are passed to the guard's reads.
 _GIT_PATHSPEC_ENV = {"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"}
@@ -7804,7 +7803,7 @@ def _commit_code(segs: list[Seg], code: _Code, root: Path, command: str) -> tupl
             note = note or f"{cant}: it runs in `{d}`, where a later part of the command makes a repository or worktree, which may run first"
         inside = _checkout_of(d, root) is not None
         assigned = _assigned(seg)
-        env = sorted(set(assigned) & _GIT_REPO_ENV)
+        env = sorted(set(assigned) & gitnames.GIT_REPO_ENV)
         if env:
             unsure = unsure or f"{cant}: it sets `{env[0]}`, which changes what git reads"
             continue
@@ -9084,7 +9083,7 @@ def _add_reading(s: Seg, root: Path) -> _Staging:
     opts = g[0] if g else []
     moved = [o for o in opts if o.partition("=")[0] in _GIT_REPO_GLOBALS]
     moved += [opts[i + 1] for i, o in enumerate(opts[:-1]) if o == "-c" and opts[i + 1].split("=", 1)[0].casefold() == "core.worktree"]
-    moved += sorted(set(_assigned(s)) & (_GIT_REPO_ENV | _GIT_INDEX_ENV))
+    moved += sorted(set(_assigned(s)) & (gitnames.GIT_REPO_ENV | _GIT_INDEX_ENV))
     if moved:
         return replace(whole, elsewhere=f"`{_brief(moved[0])}`")
     plain = s.words[0] in ("git", "git-add", "git-stage") and not (g is not None and (g[0] or g[2]))
@@ -10473,7 +10472,7 @@ def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, co
         points git at another repository (`GIT_DIR`, `GIT_WORK_TREE`,
         `GIT_COMMON_DIR`)."""
         if "b" not in current:
-            elsewhere = any(n.removesuffix("+") in _GIT_REPO_ENV for n, _, _ in _assignments(segs, seg))
+            elsewhere = any(n.removesuffix("+") in gitnames.GIT_REPO_ENV for n, _, _ in _assignments(segs, seg))
             current["b"] = (_head_branch(seg.cwd, []) or None) if seg.cwd and not others and not behind and not elsewhere else None
         return current["b"]
 
