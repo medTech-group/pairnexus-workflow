@@ -3926,7 +3926,7 @@ def _wrangler_data(i: Inputs, rel: str) -> tuple[dict | None, Words | None]:
     return data, None
 
 
-BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")  # a TOML key that needs no quotes
+BARE_KEY = _old_python.BARE_KEY  # a TOML key that needs no quotes, the one copy (#1150)
 
 
 def _env_named(name: str, json_config: bool) -> str:
