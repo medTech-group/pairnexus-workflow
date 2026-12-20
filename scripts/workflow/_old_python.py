@@ -268,12 +268,17 @@ _FIRST_TABLE = re.compile(r"^[ \t]*\[", re.M)
 # scalar value, as TOML needs: not a surrogate, nor above U+10FFFF (#1144).
 _U4 = r"(?![dD][89a-fA-F])[0-9A-Fa-f]{4}"
 _U8 = r"(?!0000[dD][89a-fA-F])(?:000[0-9A-Fa-f]|0010)[0-9A-Fa-f]{4}"
+# A TOML key that needs no quotes, the one copy (#1150): the bare part of
+# `_KEY`, and doctor's `BARE_KEY`, which names it from here and quotes a
+# Wrangler environment's name in a fix when it isn't one (#1121).
+_BARE_KEY = r"[A-Za-z0-9_-]+"
+BARE_KEY = re.compile(_BARE_KEY)
 # The profile's text read as TOML, roughly (`_statements`, #1144): a key
 # (bare, or quoted), dotted, and each of its parts; a table's header, `[t]` or
 # `[[t]]`; `key =`; a line holding nothing, or only a comment; the spaces
 # between values, with line breaks in an array; and a control character TOML
 # refuses anywhere (all but a tab, and a line break's, `\n` or `\r\n`).
-_KEY = r"""(?:[A-Za-z0-9_-]+|"(?:[^"\\\n]|\\(?:[btnfr"\\]|u""" + _U4 + "|U" + _U8 + r"""))*"|'[^'\n]*')"""
+_KEY = "(?:" + _BARE_KEY + r"""|"(?:[^"\\\n]|\\(?:[btnfr"\\]|u""" + _U4 + "|U" + _U8 + r"""))*"|'[^'\n]*')"""
 _KEY_PART = re.compile(_KEY)
 _DOTTED = _KEY + r"(?:[ \t]*\.[ \t]*" + _KEY + r")*"
 _LINE_END = r"[ \t]*(?:#[^\n]*)?\r?(?=\n|$)"
