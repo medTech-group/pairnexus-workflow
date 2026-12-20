@@ -179,11 +179,13 @@ def _broken(listed: bool) -> dict[str, bytes]:
         "not_utf8": (_prof(rules) + "# caf").encode() + b"\xe9\n",
         # A byte-order mark before it: TOML refuses it, the short report leaves it out.
         "bom": b"\xef\xbb\xbf" + _prof(rules).encode(),
+        # An escape TOML doesn't know in another rule: TOML refuses it, the short report keeps it as written (#1144).
+        "unknown_escape": _prof(rules.replace("]\n", ', "notes\\q.md"]\n')).encode(),
     }
 
 
 @pytest.mark.parametrize("listed", [True, False], ids=["listed", "not_listed"])
-@pytest.mark.parametrize("case", ["doesnt_parse", "refused", "not_utf8", "bom"])
+@pytest.mark.parametrize("case", ["doesnt_parse", "refused", "not_utf8", "bom", "unknown_escape"])
 def test_a_profile_that_cant_be_read_gives_the_same_ids_from_both_reports(tmp_path, case, listed):
     root = _repo(tmp_path, {"src/a.py": "x\n"}, vendored=False)
     _profile_file(root).write_bytes(_broken(listed)[case])

@@ -786,13 +786,15 @@ def _value_end(text, at, path=(), out=None):
     return -1
 
 
-def _string_end(text, at):
+def _string_end(text, at, lenient=False):
     """Where the TOML string whose quote is at `at` ends, after its closing
     quotes, as TOML reads it: a basic string's escapes (`_ESCAPE`'s), and a
     multi-line string's last quotes (up to two) before the three; -1 when it
     doesn't end, a one-line string meets its line's end, or a basic string
-    holds an escape TOML doesn't know. The one read of a string's end
-    (#1144): `_value_end`, `_array_strings` and `_value` read through it."""
+    holds an escape TOML doesn't know, which, with `lenient`, it keeps as
+    written instead, its backslash and the character after it. The one read
+    of a string's end (#1144): `_value_end`, `_array_strings` and `_value`
+    read through it."""
     c, n = text[at], len(text)
     quote = c * 3 if text.startswith(c * 3, at) else c
     j = at + len(quote)
@@ -801,9 +803,12 @@ def _string_end(text, at):
             return -1
         if c == '"' and text[j] == "\\":
             m = _ESCAPE.match(text, j)
-            if not m or (len(quote) == 1 and m.group(4)):
+            if m and not (len(quote) == 1 and m.group(4)):
+                j = m.end()
+            elif lenient:
+                j += 2
+            else:
                 return -1
-            j = m.end()
             continue
         j += 1
     j += len(quote)
@@ -823,9 +828,11 @@ def _comment_end(text, at):
 def _array_strings(text, at):
     """The strings in the TOML array whose `[` ends at `at`, read as TOML
     reads them: `#` comments outside strings skipped (`_comment_end`), each
-    string ending where `_string_end` says, and the array ending at the first
-    `]` outside a string. None when it doesn't end, or a string in it doesn't,
-    since the full doctor can't read such a profile either."""
+    string ending where `_string_end` says, an escape TOML doesn't know kept
+    as written (its `lenient`), as `_lists_overview` read `project.rules`
+    before #1144, and the array ending at the first `]` outside a string.
+    None when it doesn't end, or a string in it doesn't, since the full
+    doctor can't read such a profile either."""
     out = []
     i, n = at, len(text)
     while i < n:
@@ -835,7 +842,7 @@ def _array_strings(text, at):
         if c == "#":
             i = _comment_end(text, i)
         elif c in "\"'":
-            end = _string_end(text, i)
+            end = _string_end(text, i, lenient=True)
             if end < 0:
                 return None
             out.append(_string(text, i, end))
