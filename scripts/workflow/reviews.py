@@ -91,6 +91,7 @@ import re
 from dataclasses import dataclass, replace
 
 from . import findings as findings_mod
+from . import gitnames
 from .own_changes import UNKNOWN
 from .posts import AGENT_MARKER, _login, _number, comments_from
 
@@ -125,7 +126,6 @@ _FENCE = ("```", "~~~")
 # leave its `rule=2` records unread.
 _OWN_LINE = re.compile(r"\s*<!--\s*workflow:(finding|outcome)\b", re.IGNORECASE)
 _LINE_END = re.compile(r"\r\n|\r|\n")
-_SHA = re.compile(r"[0-9a-f]{40}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 # What a Claude Code cloud session's GitHub tools append to every body they
 # write, `gh api` included, however the body ends: editing it back appends it
@@ -285,7 +285,7 @@ def _checked(kind, round, commit, reviewers, result, body=None, diff=None, lines
         if not _given(commit):
             raise RecordError("give --commit: the full SHA the round covered (`git rev-parse HEAD`)")
         sha = str(commit).strip().lower()
-        if not _SHA.fullmatch(sha):
+        if not gitnames.is_commit_id(sha):
             raise RecordError(f"--commit is the full 40-character SHA (`git rev-parse HEAD`), not `{_shown(commit, 50)}`")
     if reviewers is not None and not isinstance(reviewers, (str, list, tuple)):
         raise RecordError("give --reviewers as names, comma-separated")
