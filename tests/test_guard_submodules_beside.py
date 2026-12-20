@@ -168,3 +168,5 @@ def test_changelog_note():
     for phrase in ("`npm test`", "`--no-recurse-submodules`", "a command of its own", "remote-tracking", "`--depth`", "conductor"):
         assert phrase in note, phrase
     assert "`VERSION` is unchanged" in note and "tests/test_guard_submodules_beside.py" in note, note
+    # The same name as the line's: a redirect to `/dev/null` counts as nothing.
+    assert "a redirect but to `/dev/null`" in note and "a wrapper or a redirect." not in note, note
