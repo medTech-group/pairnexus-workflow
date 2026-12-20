@@ -53,6 +53,9 @@ OFF = [
     # Round 3: a tilde never makes more words.
     ("git -c http.sslCAInfo=~/ca.pem push origin feature", ()),
     ("git -c submodule.recurse=false push -o ci.skip=~x origin feature", ()),
+    # Pass 1: an `env -S` word's quote or lone brace in a value of another key makes no more words.
+    ("env -S 'git -c user.name=\"x\" push origin feature'", ()),
+    ("env -S 'git -c user.name={x} push origin feature'", ()),
 ]
 
 

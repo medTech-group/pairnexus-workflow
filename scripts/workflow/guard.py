@@ -9537,11 +9537,16 @@ def _plain(word: str) -> bool:
 
 
 def _may_split(word: str) -> bool:
-    """A word the shell may split into more words: one that isn't `_plain`
-    and, for a word the lexer read, that it reads so (`Word.splits`: outside
-    quotes, a variable, a substitution, a glob or a brace list; a tilde,
-    which makes no more words, is plain)."""
-    return not _plain(word) and (word.splits if isinstance(word, Word) else True)
+    """A word the shell may split into more words. For a word the lexer
+    read, one that isn't `_plain` and that it reads so (`Word.splits`:
+    outside quotes, a variable, a substitution, a glob or a brace list; a
+    tilde, which makes no more words, is plain). For a word built elsewhere
+    (an `env -S` line's or a nested shell's), one `_shell_spelled` reads so
+    with globs, or holding a backslash, or a quote before its first `=`: a
+    quote or a lone brace in a value makes no more words."""
+    if isinstance(word, Word):
+        return not word.plain and word.splits
+    return _shell_spelled(word, globs=True) or "\\" in word or bool(re.search(r"['\"]", word.partition("=")[0]))
 
 
 def _assignments(segs: list[Seg], seg: Seg) -> list[tuple[str, str, str]]:
