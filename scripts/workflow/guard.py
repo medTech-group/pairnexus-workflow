@@ -1010,7 +1010,7 @@ def _strip_prefix(toks: list[str], wrappers: list[str] | None = None) -> tuple[l
                 if val is not None and name == "env" and key in ("-S", "--split-string"):
                     unsure = getattr(src, "unsure", False)
                     exact = isinstance(src, Word) and not src.splits and not unsure and not re.search(r"[$`\\]", src)
-                    toks = [EnvWord(w) if exact else _unsure_word(w) if unsure else w for w in val.split()] + toks
+                    toks = [EnvWord(w) if exact else _unsure_word(w) if unsure else w for w in re.findall(r"[^ \t\n\v\f\r]+", val)] + toks
             for _ in range(_WRAPPER_POSITIONALS.get(name, 0)):
                 if toks and not toks[0].startswith("-"):
                     toks = toks[1:]

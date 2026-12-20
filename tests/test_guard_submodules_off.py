@@ -384,3 +384,30 @@ def test_push_rule_pass_4_words(tmp_path):
             assert not guard_mod._plain(w[2]) and (guard_mod._may_split(w[2]) or "\\$'submodule" in command), (command, w)
     words = guard_mod._strip_prefix(["env", "-S", guard_mod.Word("git -c submodule.recurse= push origin feature")])[0]
     assert guard_mod._plain(words[2]) and not guard_mod._may_split(words[2]), words
+
+
+PUSH_RULE_4_2 = [
+    ("env -S $'git -c user.name=a\\x1f-c\\x1fsubmodule.recurse=false push origin feature'", ("submodule.recurse", "true")),
+    *(
+        (f"env -S 'git -c user.name=a{c}-c{c}submodule.recurse=false push origin feature'", ("submodule.recurse", "true"))
+        for c in ("\u00a0", "\x1f", "\x1c", "\x85", "\u2003")
+    ),
+]
+
+
+@pytest.mark.parametrize("command, settings", PUSH_RULE_4_2)
+def test_push_rule_pass_4_2(subs, monkeypatch, capsys, command, settings):
+    """Push rule."""
+    _set(subs, settings)
+    d, why = hook(monkeypatch, capsys, subs, command)
+    assert d == "ask" and "submodule" in why, (command, settings, d, why)
+    assert hook(monkeypatch, capsys, subs, command, "conductor")[0] == "deny", (command, settings)
+
+
+def test_push_rule_pass_4_2_words():
+    """Push rule."""
+    for c in ("\u00a0", "\x1f", "\x1c", "\x85", "\u2003"):
+        words = guard_mod._strip_prefix(["env", "-S", guard_mod.Word(f"git -c user.name=a{c}-c{c}x.y=z push")])[0]
+        assert words == ["git", "-c", f"user.name=a{c}-c{c}x.y=z", "push"], (c, words)
+    words = guard_mod._strip_prefix(["env", "-S", guard_mod.Word(" git\t-c\na.b=c\vd.e=f\fx\rpush ")])[0]
+    assert words == ["git", "-c", "a.b=c", "d.e=f", "x", "push"], words
