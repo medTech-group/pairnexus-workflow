@@ -665,12 +665,13 @@ def _statements(text):
     each as its key's full path and where it starts: its table's path (from
     the header above it, `[[t]]`'s with None after it), then its own dotted
     key's, quoted parts read, and an inline table's keys followed into
-    (`_value_end`); and each table's header, as its path and None. None when it doesn't read as TOML: it holds a control
-    character TOML refuses (`_CONTROL`), or a line outside a value holds more
-    than nothing (or only a comment), a table's header or `key = value`, each
-    value reading as TOML reads one (`_value_end`), with at most a comment
-    after it on its line. What only parsing sees (a key or a table given
-    twice, a value of the wrong type) it misses. Never raises."""
+    (`_value_end`); and each table's header, as its path and None. None when
+    it doesn't read as TOML: it holds a control character TOML refuses
+    (`_CONTROL`), or a line outside a value holds more than nothing (or only
+    a comment), a table's header or `key = value`, each value reading as TOML
+    reads one (`_value_end`), with at most a comment after it on its line.
+    What only parsing sees (a key or a table given twice, a value of the
+    wrong type) it misses. Never raises."""
     if _CONTROL.search(text):
         return None
     out, table, at, n = [], (), 0, len(text)
