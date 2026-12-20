@@ -105,6 +105,7 @@ ON = [
     ("M=on-demand git -c submodule.recurse=no -{-config-env=push.recurseSubmodules=M,p} push origin feature", ()),
     ("git -c user.name=$X push origin feature", ()),
     ('git -c "submodule.recurse=$V" push origin feature', ()),
+    ("git --config-env=user.name=$X push origin feature", ()),
 ]
 
 

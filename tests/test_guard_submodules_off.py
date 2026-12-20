@@ -49,6 +49,7 @@ OFF = [
     ('git -c "user.name=$X" push origin feature', ()),
     ('git -c user.name="$(echo a b)" push origin feature', ()),
     ('git -c user.name="$(git branch --show-current)" push origin feature', ()),
+    ("git --config-env='user.name=$X' push origin feature", ()),
 ]
 
 
