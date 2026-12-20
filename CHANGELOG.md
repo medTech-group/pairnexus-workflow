@@ -15,7 +15,7 @@
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_guard_code_ref_writes.py`.
 
-**The rule for GitHub's own ref writes reads a field through the guard's shell-spelling check** (#1139). Found by round 3 of #423's pull request #1130. Whether the shell may change a ref write's field (`ref`, `sha`, `head`, `base`, `new_name`) was read by `_ref_value` in `scripts/workflow/guard.py` with its own copy of the check the push rule uses. It now reads through that check, `_shell_spelled` with an assignment's tildes, keeping `_brace_list` beside it, which reads a brace list more widely, so no field is read more loosely than before. Where the two checks differ, the stricter reading stands, so one field is now read more strictly: a tilde after `=` in its value (`sha=a=~b`) makes the call unsure, as a tilde after `:` already did, though bash expands one only after the word's first `=`. Every other call decides as before.
+**The rule for GitHub's own ref writes reads a field through the guard's shell-spelling check** (#1139). Found by round 3 of #423's pull request #1130. Whether the shell may change a ref write's field (`ref`, `sha`, `head`, `base`, `new_name`) was read by `_ref_value` in `scripts/workflow/guard.py` with its own copy of the check the push rule uses. It now reads through that check, `_shell_spelled`, with a tilde after `:` and `_brace_list` beside it, which reads a brace list more widely, so no field is read more loosely than before. Every call decides as before.
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_guard_ref_fields.py`, `tests/test_guard_code_ref_writes.py`.
 

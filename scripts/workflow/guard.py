@@ -10218,9 +10218,9 @@ _REF_FIELDS = ("ref", "sha", "head", "base", "new_name")
 
 def _ref_value(v: str | None) -> str | None:
     """A field's value as GitHub gets it, or None when the shell may change
-    it first (`_shell_spelled` in an assignment's value; `_brace_list` too,
-    which reads a brace list more widely) or it can't be read."""
-    if v is None or _shell_spelled(v, assignment=True) or _brace_list(v):
+    it first (`_shell_spelled`, a tilde after `:`, or `_brace_list`, which
+    reads a brace list more widely) or it can't be read."""
+    if v is None or _shell_spelled(v) or ":~" in v or _brace_list(v):
         return None
     return v
 
