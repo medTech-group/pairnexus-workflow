@@ -162,3 +162,16 @@ def test_the_config_pairs_are_read_by_one_parse():
     for f in (guard_mod._judge_pushes, guard_mod._may_recurse, guard_mod._push_recurses):
         src = inspect.getsource(f)
         assert 'startswith("--config-env=")' not in src and 'in ("-c", "--config-env")' not in src, f.__name__
+
+
+def test_the_include_keys_pattern_is_shared():
+    """A `-c` that brings in other config is read through one pattern,
+    `_INCLUDE_KEYS`, by `_git_config_problem`, solo mode's push rule and
+    `_push_recurses`, rather than each keeping its own copy."""
+    assert inspect.getsource(guard_mod).count("include(if)?") == 1
+    for f in (guard_mod._git_config_problem, guard_mod._solo_scan, guard_mod._push_recurses):
+        assert "_INCLUDE_KEYS.match(" in inspect.getsource(f), f.__name__
+    assert guard_mod._INCLUDE_KEYS.match("includeIf.onbranch:x.path=y") and guard_mod._INCLUDE_KEYS.match("Include.path=y")
+    assert not guard_mod._INCLUDE_KEYS.match(" include.path=y") and not guard_mod._INCLUDE_KEYS.match("user.include.x=y")
+    p = guard_mod._push_args(["push", "origin", "feature"])  # `_push_recurses` reads it after leading whitespace, as before
+    assert guard_mod._push_recurses(p, {}, [("-c", "submodule.recurse=false"), ("-c", " include.path=y")])

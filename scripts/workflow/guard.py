@@ -1676,7 +1676,7 @@ def _git_config_problem(glob: list[str], args: list[str], role: str, solo: bool 
         if g == "-c" and j + 1 < len(glob):
             key = glob[j + 1]
             pushes = bool(args) and args[0] in _PUSH_CMDS
-            if solo and pushes and re.match(r"(?i)include(if)?\.", key):
+            if solo and pushes and _INCLUDE_KEYS.match(key):
                 return SoloRefusal(f"`git -c {key}` reads config the kit can't see into the push", "unknown")
             if (_INJECT_KEYS if firm else _PUSH_SETTINGS).match(key):
                 if solo and re.match(r"(?i)remote\.pushdefault\b", key):
@@ -5815,7 +5815,7 @@ def _solo_scan(segs: list[Seg], profile: Profile, start: str, current_branch: st
             switched[repo] = to
         env_here = env_set or any(_GIT_ENV.match(a) for a in seg.assigns)
         config_elsewhere = any(o == "--config-env" or o.startswith("--config-env=") for o in glob) or any(
-            glob[j] == "-c" and re.match(r"(?i)include(if)?\.", glob[j + 1]) for j in range(len(glob) - 1)
+            glob[j] == "-c" and _INCLUDE_KEYS.match(glob[j + 1]) for j in range(len(glob) - 1)
         )
         refusal = _solo_alias(glob, args, d, env_here or config_elsewhere)
         if refusal:
@@ -8242,7 +8242,7 @@ def _push_recurses(p: _Push, cfg: dict[str, list[str]], given: list[tuple[str, s
     mine = [(o, k) for o, k in given if _RECURSE_KEYS.match(k)]
     if p.recurse is not None:
         values: list[str | None] = [p.recurse or "no"]
-    elif any(_shell_spelled(k) for _, k in given) or any(o != "-c" for o, _ in mine) or (mine and any(_key_spelled(k) or _INCLUDE_KEYS.match(k) for _, k in given)):
+    elif any(_shell_spelled(k) for _, k in given) or any(o != "-c" for o, _ in mine) or (mine and any(_key_spelled(k) or _INCLUDE_KEYS.match(k.lstrip()) for _, k in given)):
         return True
     elif mine:
         key, eq, value = mine[-1][1].partition("=")
@@ -8254,7 +8254,7 @@ def _push_recurses(p: _Push, cfg: dict[str, list[str]], given: list[tuple[str, s
 
 # The settings that turn a push's submodule recursion on (#420), as `-c`, `--config-env` or a config variable sets them.
 _RECURSE_KEYS = re.compile(r"(?i)\s*(push\.recursesubmodules|submodule\.recurse)(=|$)", re.S)
-_INCLUDE_KEYS = re.compile(r"(?i)\s*include(if)?\.", re.S)  # a `-c` that brings in another config file
+_INCLUDE_KEYS = re.compile(r"(?i)include(if)?\.")  # a `-c` that brings in another config file: the one pattern for it
 _RECURSE_SECTIONS = re.compile(r"(?i)submodule(\.|$)")
 _READS_CONFIG_KEYS = re.compile(r"(?i)\s*(core|extensions)(\.|$)", re.S)  # what may change which files git reads (#420)
 _RECURSES = (
