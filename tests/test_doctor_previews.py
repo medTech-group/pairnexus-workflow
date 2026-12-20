@@ -1026,6 +1026,34 @@ def test_the_profile_names_its_owner_repo_check_from_old_python():
         assert _old_python._loads(text) == bool(profile.REPO.fullmatch(repo)), repo
 
 
+def test_doctor_names_the_bare_key_pattern_from_old_python_and_the_profile_read_builds_its_key_from_it():
+    # #1150: one copy of a TOML key that needs no quotes, in `_old_python` (Python 3.7's syntax): doctor's `BARE_KEY`,
+    # which quotes a Wrangler environment's name in a fix (#1121), is that object, and `_KEY`'s bare part is built from it.
+    from workflow import _old_python
+    assert doctor.BARE_KEY is _old_python.BARE_KEY
+    assert _old_python._BARE_KEY in _old_python._KEY and _old_python.BARE_KEY.pattern == _old_python._BARE_KEY
+    assert "[A-Za-z0-9_-]+" not in inspect.getsource(doctor)
+    source = (KIT / "scripts/workflow/_old_python.py").read_text(encoding="utf-8")
+    assert source.count("[A-Za-z0-9_-]+") == 1, "one copy of the bare-key pattern"
+    for key, bare in (("a-b_1", True), ("a.b", False), ("a b", False), ("ü", False), ("", False)):
+        assert bool(doctor.BARE_KEY.fullmatch(key)) == bare, key
+        assert (_old_python._key_path(key) == (key,)) == bare, key  # read as one bare key by `_KEY`
+        assert ([path for path, at in _old_python._statements("%s = 1" % key) or ()] == [(key,)]) == bare, key
+        assert (doctor._env_named(key, False) == "[env.%s]" % key) == bare, key
+    assert tomllib.loads("a-b_1 = 1") == {"a-b_1": 1}
+    page = (KIT / "docs/architecture/scripts--workflow.md").read_text(encoding="utf-8")
+    line = next(ln for ln in page.splitlines() if ln.startswith("- `BARE_KEY`: in `_old_python.py`"))
+    for reader in ("`_KEY`", "`_env_named`", "#1150"):
+        assert reader in line, (reader, line)
+
+
+def test_changelog_notes_1150_under_unreleased():
+    notes = since_0110()
+    entry = notes[re.search(r"^\*\*.*\(#1150[,)]", notes, re.M).start():]
+    entry = entry[:entry.index("\n**", 1)] if "\n**" in entry[1:] else entry
+    assert "`BARE_KEY`" in entry and "`VERSION` is unchanged" in entry, entry
+
+
 def test_old_pythons_presence_check_reads_the_configs_through_the_one_walk(tmp_path, monkeypatch):
     # #1117, #1144: the configs the walk gives are what it counts. A config at the root gives the line whatever the
     # profile; one only below it, as the full doctor does, with `[sensitive]` patterns but not with a plain profile

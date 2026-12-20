@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+**Doctor and the old-Python short report share one pattern for a bare TOML key** (#1150, found by round 2 of #1144's pull request #1149). The short report's statement-by-statement read of the profile matched a TOML key that needs no quotes with its own pattern, a copy of doctor's `BARE_KEY`, which decides when a fix quotes a Wrangler environment's name (`[env."a.b"]`). The pattern (`[A-Za-z0-9_-]+`) now lives in one place, `BARE_KEY` in the kit's old-Python module (`scripts/workflow/_old_python.py`), in Python 3.7's syntax: the profile read builds its key from it, and doctor names it from there and keeps no copy. Both read the same keys as bare as before. `VERSION` is unchanged.
+
 **The architecture page says where doctor's checkout path ends after a bare separator** (#1111). Found by Correctness pass 1 of #1062's pull request #1104. The `_relative` line on `docs/architecture/scripts--workflow.md` listed where doctor's free-text match of the checkout's path ends, but not after a separator with no name after it, so read as written `open /w/proj/, then` would never be matched, though the code (`_ENDS_SEP`) gives `open ., then`. The line now names that ending: any sentence punctuation or closing quotes and brackets, then whitespace or the text's end, the checkout shown as `.`; and it keeps "never punctuation and a space mid-text" to the path with no separator after it (`_ENDS_BARE`). It also says a path starts after an opening bracket, not any bracket, as `_PATH_START` reads. Doctor itself is unchanged.
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and no skill or script changes: only the kit's own architecture page. Tests: `tests/test_doctor_checkout_path_match.py`.
