@@ -995,6 +995,56 @@ def test_the_ref_write_routes_are_one_table(monkeypatch):
     assert "`_REF_ROUTES`" in PAGE.read_text()
 
 
+def test_one_reader_gives_a_gh_api_paths_repository_and_route():
+    """`_ref_route` reads a `gh api` path as gh sends it and GitHub reads it
+    (#1140): gh's `:owner`, `:repo` and `:branch` as their brace forms, its
+    `{branch}` filled in only when asked and known, then the repository under
+    `repos/` (another than the project's or not) and the ref write's route by
+    `_REF_ROUTES`."""
+    from workflow import guard
+
+    t = guard._ref_route("repos/:owner/:repo/git/refs/heads/x", "acme/demo")
+    assert (t.sent, t.path, t.route, t.another) == ("repos/{owner}/{repo}/git/refs/heads/x",) * 2 + ("git/refs/heads/x", False)
+    assert t.ref[0] == "ref" and t.ref[1].group(1) == "heads/x"
+    t = guard._ref_route("/api/v3/repos/Other/Thing/merges?x=1", "acme/demo")
+    assert (t.path, t.route, t.another, t.ref[0]) == ("repos/Other/Thing/merges", "merges", True, "merges")
+    assert guard._ref_route("repos/ACME/demo/git/refs", "acme/demo").another is False
+    t = guard._ref_route("repos/acme/demo/issues/1", "acme/demo")
+    assert (t.route, t.another, t.ref) == ("issues/1", False, None)
+    t = guard._ref_route("user", "acme/demo")
+    assert (t.path, t.route, t.another, t.ref) == ("user", None, False, None)
+    assert guard._ref_route("", "acme/demo").path == ""
+    calls = []
+
+    def branch():
+        calls.append(1)
+        return "feature"
+
+    t = guard._ref_route("repos/acme/demo/branches/:branch/rename", "acme/demo", branch)
+    assert (t.sent, t.route, t.ref[1].group(1)) == ("repos/acme/demo/branches/feature/rename", "branches/feature/rename", "feature")
+    assert guard._ref_route("repos/acme/demo/branches/{branch}/rename", "acme/demo").sent == "repos/acme/demo/branches/{branch}/rename"
+    assert guard._ref_route("repos/acme/demo/branches/{branch}/rename", "acme/demo", lambda: None).sent.count("{branch}") == 1
+    calls.clear()
+    guard._ref_route("repos/acme/demo/git/refs", "acme/demo", branch)
+    assert calls == []  # the checkout is read only for a path holding `{branch}`
+
+
+def test_the_ref_write_rule_reads_a_path_through_one_reader():
+    """`_gh_ref_write` and `_outside_ref_routes` read a path's repository and
+    route through `_ref_route`, neither splitting `repos/<owner>/<repo>/`
+    nor checking `_another_repo` itself (#1140), and the page lists it."""
+    import inspect
+
+    from workflow import guard
+
+    for f in (guard._gh_ref_write, guard._outside_ref_routes):
+        src = inspect.getsource(f)
+        assert "_ref_route(" in src, f.__name__
+        for copy in ("repos/(", "_another_repo(", "_gh_placeholders(", "_api_path(", "_REF_ROUTES"):
+            assert copy not in src, (f.__name__, copy)
+    assert "\n- `_ref_route`: in `guard.py`" in PAGE.read_text()
+
+
 def test_the_tests_build_a_bash_event_with_the_shared_builder():
     """`bash` from `test_guard_code_writers`, not a copy of it."""
     from pathlib import Path
