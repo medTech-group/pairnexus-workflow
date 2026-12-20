@@ -1,10 +1,15 @@
 """What git names, read the one way: a full commit id, and the variables that
 name which repository git reads.
 
-`is_commit_id` is the one check that a text is a full commit id (#1093):
-40 hex digits (SHA-1), and, with `sha256`, 64 (SHA-256); lower case, as git
-prints one, and, with `any_case`, upper case too. Each reader says what it
-accepts, so a reader that took only SHA-1, or only lower case, still does.
+`is_commit_id` checks that a text is a full commit id (#1093): 40 hex digits
+(SHA-1), and, with `sha256`, 64 (SHA-256); lower case, as git prints one, and,
+with `any_case`, upper case too. Each reader says what it accepts, so a reader
+that took only SHA-1, or only lower case, still does. The kit's modules that
+read a full commit id check through it (`vendor`, `guard`, `doctor`,
+`handoff`, `merge`, `reviews`, and, since #1161, `state` and `cli`) rather
+than a pattern of their own. `previews.is_sha`, which takes a short id, is
+another check, and the release gate's script, outside the kit, keeps its own
+pattern (#1162).
 `GIT_REPO_ENV` is the one set of the git variables that name which repository
 git reads (#1100): `vendor` leaves them out of the environment it runs git in,
 and the guard reads a command that sets one as reading another repository.

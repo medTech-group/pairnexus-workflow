@@ -6976,7 +6976,6 @@ _REMERGE = [
 ]  # fmt: skip
 _OCTOPUS = ["--min-parents=3", _COMMIT_FORMAT, "--cc", "-U0", "--inter-hunk-context=0", "--text", "--diff-algorithm=myers", "--no-indent-heuristic", *_LOG_PLAIN]
 _REMERGE_CONFIG = ["-c", "merge.renormalize=false"]  # merging again runs no clean filter
-_OBJECT_NAME = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _C_ESCAPES = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13, '"': 34, "\\": 92}
 _OCTAL = re.compile(r"[0-3][0-7][0-7]")
 _FULL_INDEX = ["-c", "core.splitIndex=false"]  # the guard's copy of the index is written whole, adding no shared index
@@ -7041,7 +7040,8 @@ def _heads_in_progress(d: str, glob: list[str], name: str = "MERGE_HEAD") -> lis
             heads = f.read(64 * 1024).decode("ascii").split()
     except (OSError, ValueError):
         return []
-    return heads if heads and all(_OBJECT_NAME.fullmatch(h) for h in heads) else []
+    # SHA-1 or SHA-256, in lower case, as git writes one
+    return heads if heads and all(gitnames.is_commit_id(h, sha256=True) for h in heads) else []
 
 
 def _merge_driver(d: str, glob: list[str]) -> tuple[str, str]:
