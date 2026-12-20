@@ -9,13 +9,17 @@ run as Claude Code runs it, in the temporary repositories
 `tests/test_guard_code_submodules.py` builds; the commands are data given to
 the hook, and the case decides as the line says."""
 
+import re
+
 import pytest
 
 import kit_text
 from changelog_notes import entry, since_0110
+from conftest import git
 from test_guard_code_commits import _clone, hook
 from test_guard_code_pushes import _commit
 from test_guard_code_submodules import MINE, PUSH, _fails_closed, _off, _submodules_line, _with_submodule
+from workflow import guard as guard_mod
 
 pytestmark = pytest.mark.usefixtures("_no_user_git_config")
 
@@ -47,19 +51,34 @@ UNSURE = {
     "with `--file`": "git config --file notes.cfg user.name t && {push}",
 }
 
-# Its words for a fetch that may move other refs than remote-tracking ones, which counts with recursion on,
-# submodules or none, and as nothing with recursion off.
-MOVES = {
-    "`--depth`": "git fetch --depth=1 origin && {push}",
-    "`--tags`": "git fetch --tags origin && {push}",
-    "a refspec": "git fetch origin main && {push}",
-    "a `-c`": "git -c fetch.prune=true fetch origin && {push}",
+# Its words for a fetch, `git remote update`, `prune` or `set-head`, or another push that may move other refs than
+# remote-tracking ones, which counts with recursion on, submodules or none, and as nothing with recursion off: (the
+# words, the command).
+MOVES = [
+    ("`--depth`", "git fetch --depth=1 origin && {push}"),
+    ("`--tags`", "git fetch --tags origin && {push}"),
+    ("a refspec", "git fetch origin main && {push}"),
+    ("a `-c`", "git -c fetch.prune=true fetch origin && {push}"),
+    ("a `-c`", "git -c fetch.prune=true remote update && {push}"),
+    ("a `-c`", "git -c color.ui=never remote prune origin && {push}"),
+    ("a `-c`", "git -c color.ui=never remote set-head origin -a && {push}"),
+    ("a `-c`", "{push} && git -c color.ui=never push origin feature:refs/heads/other"),
+    ("a variable set for it", "LANG=C git fetch origin && {push}"),
+    ("a variable set for it", "LANG=C git remote update && {push}"),
+]
+
+# Its words for a repository in which each of those parts may move other refs, with what sets it up.
+REPOS = {
+    "a remote defined in a file under `.git/remotes` or `.git/branches`": ("remotes", "branches"),
+    "a remote whose fetch refspecs fill a ref outside `refs/remotes/`": ("refspec",),
 }
 
 # Its words for a part that moves only remote-tracking refs: beside a push of a branch with recursion on and no
 # submodules, nothing; beside a push of tags, asked.
 TRACKING = {
     "one that moves only remote-tracking refs": "git fetch origin && {push}",
+    "`--no-progress`": "git fetch --no-progress origin && {push}",
+    "`-n`": "git fetch -n origin && {push}",
     "`git remote update`": "git remote update && {push}",
     "`prune`": "git remote prune origin && {push}",
     "`set-head`": "git remote set-head origin -a && {push}",
@@ -76,12 +95,13 @@ NOTHING = {
 
 def test_the_line_names_each_kind_of_part_and_both_ways_out():
     beside = _beside()
-    for phrase in [*UNSURE, *MOVES, *TRACKING, *NOTHING]:
+    for phrase in [*UNSURE, *(p for p, _ in MOVES), *REPOS, *TRACKING, *NOTHING]:
         assert phrase in beside, phrase
     for phrase in (
         "refused in the conductor",
         "recursion was before the command, submodules or none",
-        "may move refs other than remote-tracking ones",
+        "a fetch, `git remote update`, `prune` or `set-head`, or another push that may move refs other than remote-tracking ones",
+        "any of them with a `-c`, `--config-env` or a variable set for it",
         "`push.recurseSubmodules` or `submodule.recurse`",
         "a local branch, a tag or `HEAD`",
         "every commit the push's refs reach",
@@ -114,17 +134,48 @@ def test_a_config_of_a_recursion_key_turns_it_on(tmp_path, monkeypatch, capsys):
         assert hook(monkeypatch, capsys, root, command, role) == ("allow", ""), role
 
 
-@pytest.mark.parametrize("phrase", list(MOVES))
-def test_a_fetch_that_may_move_other_refs_counts_with_recursion_on(tmp_path, monkeypatch, capsys, phrase):
+def test_the_line_lists_the_fetch_options_the_guard_reads_as_moving_only_tracking_refs():
+    """The fetch options the line names as moving only remote-tracking refs
+    are the guard's own (`_FETCH_PLAIN`), every one."""
+    listed = _beside().partition("a fetch with an option but ")[2].partition(" (so `--depth`")[0]
+    assert set(re.findall(r"`([^`]+)`", listed)) == guard_mod._FETCH_PLAIN, listed
+
+
+@pytest.mark.parametrize("phrase, command", MOVES)
+def test_a_part_that_may_move_other_refs_counts_with_recursion_on(tmp_path, monkeypatch, capsys, phrase, command):
     """With recursion on and no submodules, asked; with recursion off, in a
     repository with submodules, nothing."""
     root = _clone(tmp_path / "without")
     _commit(root, "docs/guide.md")
-    _fails_closed(monkeypatch, capsys, root, MOVES[phrase].format(push=ON))
+    _fails_closed(monkeypatch, capsys, root, command.format(push=ON))
     subs = _with_submodule(tmp_path / "with")
     for role in (None, "conductor"):
-        command = MOVES[phrase].format(push=PUSH)
-        assert hook(monkeypatch, capsys, subs, command, role) == ("allow", ""), (command, role)
+        assert hook(monkeypatch, capsys, subs, command.format(push=PUSH), role) == ("allow", ""), (command, role)
+
+
+def _repo(root, how):
+    """A remote in a file of its own (`.git/remotes`, `.git/branches`), or a fetch refspec filling another ref."""
+    if how == "refspec":
+        git(root, "config", "--add", "remote.origin.fetch", "+refs/replace/*:refs/replace/*")
+    else:
+        (root / ".git" / how).mkdir(exist_ok=True)
+        (root / ".git" / how / "old").write_text("URL: ../old.git\n")
+
+
+@pytest.mark.parametrize("how", [h for hows in REPOS.values() for h in hows])
+@pytest.mark.parametrize("command", list(TRACKING.values()))
+def test_a_repository_whose_remotes_may_move_other_refs(tmp_path, monkeypatch, capsys, command, how):
+    """In such a repository, each part that elsewhere moves only
+    remote-tracking refs counts with recursion on, submodules or none, and
+    as nothing with recursion off."""
+    root = _clone(tmp_path / "without")
+    _commit(root, "docs/guide.md")
+    _repo(root, how)
+    _fails_closed(monkeypatch, capsys, root, command.format(push=ON))
+    subs = _with_submodule(tmp_path / "with")
+    _repo(subs, how)
+    for role in (None, "conductor"):
+        assert hook(monkeypatch, capsys, subs, command.format(push=PUSH), role) == ("allow", ""), (command, role)
 
 
 @pytest.mark.parametrize("phrase", list(TRACKING))
