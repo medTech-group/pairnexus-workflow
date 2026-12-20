@@ -1190,6 +1190,7 @@ def test_changelog_notes_1144_under_unreleased():
     entry = notes[re.search(r"^\*\*.*\(#1144[,)]", notes, re.M).start():]
     entry = entry[:entry.index("\n**", 1)] if "\n**" in entry[1:] else entry
     assert "below" in entry and _known_difference(entry) and "`VERSION` is unchanged" in entry, entry
+    assert "`tests/test_doctor_architecture_overview.py`" in entry, entry  # the overview check's read of its escapes
 
 
 # ---------- docs ----------

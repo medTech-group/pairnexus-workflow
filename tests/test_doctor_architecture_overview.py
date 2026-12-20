@@ -199,6 +199,30 @@ def test_a_profile_that_cant_be_read_gives_the_same_ids_from_both_reports(tmp_pa
         assert ln.status == "cant_check" and ln.fix == doctor.PROFILE_FIRST and ln.offer is None
 
 
+@pytest.mark.parametrize("rule, listed", [
+    ("docs\\/architecture/README.md", True),  # JSON's `\/`, which TOML refuses: read as `/`
+    ("docs\\u002Farchitecture/README.md", True),
+    ("docs\\U0000002Farchitecture/README.md", False),  # TOML's `\U`, not JSON's: the string kept as written
+    ("docs\\u002Farchitecture/README.md#\\q", False),  # an escape neither knows: the whole string kept as written
+], ids=["slash", "u4", "u8", "unknown"])
+def test_a_profile_that_cant_be_read_has_its_rules_escapes_read_as_before_1144(tmp_path, rule, listed):
+    # #1144 leaves the overview check's read of `project.rules`' escapes as it was (#639): as JSON reads them, a
+    # string kept as written when one isn't JSON's, so both reports give what they gave before.
+    prof = _prof('rules = ["CLAUDE.md", "%s"]\n' % rule) + "[guard]\nprotected_paths = [\n"
+    root = _repo(tmp_path, {"src/a.py": "x\n"}, prof=prof, vendored=False)
+    assert _inputs(root).profile_error  # the full doctor can't load it
+    full = _arch(root)
+    assert _old_ids(root) == set(full)
+    assert (MISSING not in full) == listed
+
+
+def test_only_the_overview_checks_read_of_an_array_keeps_jsons_escapes():
+    # #1144: a string `_value` reads alone reads as TOML reads it; `_array_strings`, the overview check's read, as before.
+    from workflow import _old_python
+    assert _old_python._value('x = "a\\U0000002Fb"', 4) == "a/b"
+    assert _old_python._array_strings('["a\\U0000002Fb", "c\\/d"]', 1) == ["a\\U0000002Fb", "c/d"]
+
+
 @pytest.mark.parametrize("listed", [True, False], ids=["listed", "not_listed"])
 def test_a_profile_that_cant_be_read_gives_the_same_ids_with_the_folder(tmp_path, listed):
     root = _repo(tmp_path, ARCH_FILES, vendored=False)

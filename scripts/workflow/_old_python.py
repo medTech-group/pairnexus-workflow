@@ -792,8 +792,8 @@ def _string_end(text, at, lenient=False):
     quotes, as TOML reads it: a basic string's escapes (`_ESCAPE`'s), and a
     multi-line string's last quotes (up to two) before the three; -1 when it
     doesn't end, a one-line string meets its line's end, or a basic string
-    holds an escape TOML doesn't know, which, with `lenient`, it keeps as
-    written instead, its backslash and the character after it. The one read
+    holds an escape TOML doesn't know, which, with `lenient`, it skips
+    instead, its backslash and the character after it. The one read
     of a string's end (#1144): `_value_end`, `_array_strings` and `_value`
     read through it."""
     c, n = text[at], len(text)
@@ -827,13 +827,16 @@ def _comment_end(text, at):
 
 
 def _array_strings(text, at):
-    """The strings in the TOML array whose `[` ends at `at`, read as TOML
-    reads them: `#` comments outside strings skipped (`_comment_end`), each
-    string ending where `_string_end` says, an escape TOML doesn't know kept
-    as written (its `lenient`), as `_lists_overview` read `project.rules`
-    before #1144, and the array ending at the first `]` outside a string.
-    None when it doesn't end, or a string in it doesn't, since the full
-    doctor can't read such a profile either."""
+    """The strings in the TOML array whose `[` ends at `at`: `#` comments
+    outside strings skipped (`_comment_end`), each string ending where
+    `_string_end` says, an escape TOML doesn't know skipped (its `lenient`),
+    and the array ending at the first `]` outside a string. A basic string's
+    escapes read as JSON reads them, the string kept as written when one
+    isn't JSON's (`_string`'s `lenient`), as `_lists_overview` read
+    `project.rules` before #1144; what changed is where a multi-line string
+    ends, now as TOML reads it: after an escaped quote, and after its last
+    quotes before the three. None when it doesn't end, or a string in it
+    doesn't, since the full doctor can't read such a profile either."""
     out = []
     i, n = at, len(text)
     while i < n:
@@ -846,23 +849,32 @@ def _array_strings(text, at):
             end = _string_end(text, i, lenient=True)
             if end < 0:
                 return None
-            out.append(_string(text, i, end))
+            out.append(_string(text, i, end, lenient=True))
             i = end
         else:
             i += 1
     return None
 
 
-def _string(text, at, end):
+def _string(text, at, end, lenient=False):
     """The text of the TOML string from its quote at `at` to `end`
     (`_string_end`'s): a multi-line one's first line break left out, a basic
-    one's escapes read (`_basic`)."""
+    one's escapes read (`_basic`); with `lenient` (`_array_strings`'), read
+    as JSON reads them instead, the string kept as written when one isn't
+    JSON's, as `_lists_overview` read `project.rules` before #1144."""
     c = text[at]
     three = text.startswith(c * 3, at)
     raw = text[at + 3:end - 3] if three else text[at + 1:end - 1]
     if three:
         raw = raw[2:] if raw.startswith("\r\n") else raw[1:] if raw.startswith("\n") else raw
-    return _basic(raw) if c == '"' else raw
+    if c != '"':
+        return raw
+    if not lenient:
+        return _basic(raw)
+    try:
+        return json.loads('"' + raw + '"', strict=False)
+    except ValueError:
+        return raw
 
 
 def _basic(raw):
