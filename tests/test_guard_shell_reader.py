@@ -469,5 +469,5 @@ def test_on_a_prototype_branch_a_qualifier_only_zsh_s_reading_shows_keeps_no_exc
 
 def test_the_changelog_notes_it():
     text = entry("#422")
-    assert "#417" in text and "#418" in text, text
+    assert "#417" in text and "#418" in text and "#1124" in text and "#1125" in text, text
     assert "asked in an attended session" in text and "asked in a planning session" not in text, text
