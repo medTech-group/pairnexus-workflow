@@ -1067,14 +1067,24 @@ def test_a_prototype_push_beside_what_may_change_the_shell_is_judged(tmp_path, m
         assert d == "deny" and "carries the code path" in reason and why in reason, (command, reason)
 
 
+# Where the guard's shell reader can't be sure how the shell splits the text (#422): asked, whatever the part.
+SHELL_STATE_UNSURE = {": $\\\n{ cd src; }; {act}"}
+
+
 @pytest.mark.parametrize("command", [c for c, _ in SHELL_STATE])
 @pytest.mark.parametrize("act", ["git commit -am x", "echo x > src/app.py"])
 def test_a_prototype_write_or_commit_beside_what_may_change_the_shell_goes_through(tmp_path, monkeypatch, capsys, command, act):
     """A write or commit keeps the exception: at most it leaves a code
-    commit on another branch, locally, and that branch's push is judged."""
+    commit on another branch, locally, and that branch's push is judged.
+    Where the reader can't be sure how the shell splits the text, the
+    command is unsure, so asked."""
     root = _prototype(tmp_path)
     _change(root, CODE)
-    assert hook(monkeypatch, capsys, root, command.replace("{act}", act)) == ("allow", ""), command
+    d, why = hook(monkeypatch, capsys, root, command.replace("{act}", act))
+    if command in SHELL_STATE_UNSURE:
+        assert d == "ask" and "can't be sure where a comment starts" in why, (command, why)
+    else:
+        assert (d, why) == ("allow", ""), command
 
 
 def test_a_commit_left_on_another_branch_by_the_shell_is_judged_at_its_push(tmp_path, monkeypatch, capsys):
