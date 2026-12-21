@@ -42,13 +42,21 @@ def _gated(monkeypatch, capsys, root, command):
             assert d == "deny", (role, command, why)
 
 
+# Refused in one session by another rule, on purpose: the role, and words of that rule's reason.
+OTHER_RULE = {"git push -u origin feature": ("ticket", "may only push branches matching `claude/build-*`")}
+
+
 def _allowed(monkeypatch, capsys, root, command):
-    """The gate places all of it: allowed in an attended session, and in every session never unsure (a ticket
-    session's own rules, such as which branch it may push, still apply)."""
+    """The gate places all of it, and it is allowed in every session, but where `OTHER_RULE` names another rule's
+    refusal."""
     assert guard_mod._gate(command) is None, command
     for role in ROLES:
         d, why = hook(monkeypatch, capsys, root, command, role)
-        assert d == "allow" or role is not None and UNSURE not in why, (role, command, why)
+        other = OTHER_RULE.get(command)
+        if other and other[0] == role:
+            assert d == "deny" and other[1] in why and UNSURE not in why, (role, command, why)
+        else:
+            assert d == "allow", (role, command, why)
 
 
 # ---------- the forms on the list stay allowed ----------
@@ -77,8 +85,9 @@ LISTED = [
     "while false; do echo x; done",
     "case \"$1\" in a|b) echo ab;; *) echo other;; esac",
     "for i in 1 2 3; do echo $i; done # loop",
-    "[ -n \"$x\" ] && [[ -z $y && $z == a* ]]",
+    "[ -n \"$x\" ] && [[ -z $y ]] && [[ $z == a* ]]",
     "echo $(( 1 << 2 )); (( i = 1 << 3 )); echo $[1+2]",
+    "echo $(( 2 * 8 )); x=$(( 2 * 8 )); echo $x",
     "# a comment line\ngit status # a comment after a blank",
     'git commit -m "fix(scope): x"',
     "python3 -m pytest tests/test_app.py -q",
@@ -125,6 +134,8 @@ EXPLORER = [
 def test_each_form_on_the_list_stays_allowed(tmp_path, monkeypatch, capsys, command):
     root = _clone(tmp_path)
     (root / "docs" / "x.json").write_text("[]\n")
+    (root / ".workflow").mkdir()
+    (root / ".workflow" / "comment.md").write_text("Done.\n\n<!-- workflow:agent -->\n")
     _allowed(monkeypatch, capsys, root, command)
 
 
@@ -156,6 +167,10 @@ OFF_LIST = [
     ("case x in esac", "no arm", "arm"),
     ("echo \"$(case x in x) echo y;; esac)\"", "`case` inside", "outside"),
     ("[[ a < b ]]", "`<` inside `[[", "`[ … ]`"),
+    ("[[ -z $y && $z == a* ]]", "`&&` or `||` inside `[[", "its own `[[ … ]]`"),
+    ("echo $((2*8))", "`*` or `?` in arithmetic", "blank on each side"),
+    ("x=$((2*8)); echo $x", "`*` or `?` in arithmetic", "blank on each side"),
+    ("echo $(( $n + 1 ))", "`$` in arithmetic", "without `$`"),
     ("env -iS'git status'", "`env`", "apart"),
     ("bash -c \"git status $x\"", "`bash`", "literally"),
     ("cat <<EOF\nEO\\\nF\nEOF", "backslash", "backslash"),

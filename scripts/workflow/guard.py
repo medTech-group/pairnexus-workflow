@@ -6210,8 +6210,8 @@ def _split_differs(text: str, g: "shellgate.Gated") -> "shellgate.Unsure | None"
     or None. Each simple command the gate reads must be one the lexer reads,
     in the same order: its words alike, where a word the shell may change
     stands for one or more of the lexer's. Each other command the lexer reads
-    must be a part the gate knows holds no command (`Gated.regions`: every
-    word of it in one such part), and never one that moves the shell. Each
+    must be in the parts the gate knows hold no command (`Gated.regions`:
+    every word of it in one of them), and never one that moves the shell. Each
     text the gate reads again (`Gated.inner`: `eval`, `bash -c`, `env -S`, a
     heredoc fed to a shell) must be split alike too."""
     lexed = [_unkeyed(c.words) for c in _simple(_lex(text)[0]) if isinstance(c, _Cmd)]
@@ -6222,17 +6222,25 @@ def _split_differs(text: str, g: "shellgate.Gated") -> "shellgate.Unsure | None"
             "Split the command into simpler ones.",
         )
 
+    regions = "\0".join(g.regions)
+
+    def junk(words: list[str]) -> bool:
+        return not words or words[0] not in _CHANGES_DIR and all(w in regions for w in words)
+
     k = 0
-    extra: list[list[str]] = []
     for cmd in g.commands:
-        while k < len(lexed) and not _same_words(cmd, lexed[k]):
-            extra.append(lexed[k])
+        # a command of words the shell may change only (`x=$(( n + 1 ))`) matches anything: the parts holding no
+        # command the lexer reads before it are passed first
+        loose = all(w is None for w in cmd)
+        while k < len(lexed) and (not _same_words(cmd, lexed[k]) or loose and junk(lexed[k]) and k + 1 < len(lexed)):
+            if not junk(lexed[k]):
+                return differs(lexed[k])
             k += 1
         if k == len(lexed):
             return differs(cmd)
         k += 1
-    for words in extra + lexed[k:]:
-        if words and (words[0] in _CHANGES_DIR or not any(all(w in r for w in words) for r in g.regions)):
+    for words in lexed[k:]:
+        if not junk(words):
             return differs(words)
     for _owner, again, reading, _runs in g.inner:
         if again is not None:

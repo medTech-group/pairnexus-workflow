@@ -18,13 +18,14 @@ The forms, and their limits (anything outside them is unsure):
   `N>&M` and `N>&-` (a literal target), and heredocs;
 - `( … )`, `{ …; }`, `if`, `for … in`, `for (( … ))`, `while`, `case … esac`
   with at least one arm (never inside a `$( … )`), `[[ … ]]` without `<`, `>`,
-  `=~` or `( … )`, `(( … ))`, `! …` and `time …`;
+  `=~`, `( … )`, `&&` or `||`, `(( … ))`, `! …` and `time …`;
 - `$NAME`, `${NAME}`, `${#NAME}`, the special parameters `$# $$ $? $@ $* $! $0`
   to `$9`, `${NAME[sub]}`, and `${NAME op word}` with `op` one of `:- - :+ + :=
   = :? ? # ## % %% / // /# /%` and a word of plain characters and quotes,
   never a blank, `$`, brace, bracket, parenthesis or `<`;
 - `$( … )` whose text passes the gate on its own, `$(( … ))`, `$[ … ]` and
-  `(( … ))` holding names, numbers, blanks and operators only;
+  `(( … ))` holding names (never `$NAME`), numbers, blanks and operators
+  only, a `*` or `?` with a blank on each side;
 - `NAME=value`, `NAME[sub]=value`, `export NAME=value`, and arrays
   `NAME=( … )`, one line or several, with no comment inside;
 - a comment after a blank, at a line's start or right after `$(`.
@@ -786,9 +787,8 @@ class _Reader:
                 self.i += 2
                 break
             if self.starts("&&") or self.starts("||"):
-                self.i += 2
-                words.append(_W("&&", "&&", []))
-                continue
+                # the guard's lexer splits the test there, and reads what follows as a command
+                raise Unsure("`&&` or `||` inside `[[ … ]]`", "Write each test in its own `[[ … ]]`, joined with `&&` or `||`.")
             if self.at() in "()<>;|&#":
                 raise Unsure(f"`{self.at()}` inside `[[ … ]]`", "Use `[ … ]`, or write the test without it.")
             words.append(self.word())
@@ -829,18 +829,17 @@ class _Reader:
             elif c == ";" and parts > 1 and depth == 0:
                 seps += 1
             elif c == "$":
-                m = _NAME.match(self.s, self.i + 1)
-                if not m or m.end() > self.n:
-                    raise Unsure("a `$` in arithmetic that isn't `$NAME`", "Use names and numbers in arithmetic.")
-                names.append(m.group(0))
-                self.i = m.end()
-                continue
+                # the guard's lexer reads arithmetic's words as commands, and `$n` as a variable command word
+                raise Unsure("a `$` in arithmetic", "Write the name without `$` in arithmetic: `$(( n + 1 ))`.")
             elif c not in _ARITH:
                 raise Unsure(f"`{c}` in arithmetic", "Use names, numbers, blanks and operators in arithmetic.")
             self.i += 1
         if seps != parts - 1:
             raise Unsure("a `for (( … ))` without its two `;`", "Write `for (( i = 0; i < n; i++ ))`.")
         text = self.s[start : self.i]
+        if any(set(t) - set("*?=") for t in text.split() if "*" in t or "?" in t):
+            # the guard's lexer reads arithmetic's words as commands, and `2*8` as a glob
+            raise Unsure("a `*` or `?` in arithmetic without a blank on each side", "Put a blank on each side of `*` and `?` in arithmetic: `$(( 2 * 8 ))`.")
         self.regions.append(text)
         self.i += len(end)
         for m in re.finditer(r"[0-9][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*", text):
