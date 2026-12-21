@@ -13,6 +13,7 @@ comparison with the shell, which runs generated commands in real bash (and zsh
 where it is installed) with every command they name stubbed."""
 
 import random
+import re
 import shutil
 import subprocess
 
@@ -370,8 +371,9 @@ def test_each_case_is_judged(tmp_path, monkeypatch, capsys, command):
 
 # ---------- measured against the shell ----------
 
-STUBS = ("s1", "s2", "s3", "echo", "cat", "printf")
-# Fragments the generated commands are built from: each a form on the list, `{F}` a smaller fragment.
+STUBS = ("s1", "s2", "s3", "echo", "cat", "printf", "git")
+# Fragments the generated commands are built from: each a form on the list, `{F}` a smaller fragment. Each runs
+# each command it names once, so the commands the shell runs, in order, are the gate's.
 LEAVES = [
     "s1 a",
     "s1 'a b' \"c d\" e\\ f",
@@ -381,18 +383,61 @@ LEAVES = [
     "echo \"${v:-'d'}\" \"${v:-\"e\"}\"",
     "cat <<'EOF'\n$(s3 quoted)\nEOF\n:",
     "cat <<EOF\n$(s3 unquoted) $v\nEOF\n:",
+    "cat <<-EOF\n\tx $v\n\tEOF\n:",
+    "echo $(cat <<EOF\nx\nEOF)\n:",
     "s2 one \\\n  two",
     "(( n = 1 << 2 ))",
     "arr=(a b)",
+    "arr2=(\n  a\n  b\n)",
     "echo $(( 1 + 2 )) $[ 3 ]",
     'echo "$(echo a "$(s1 b)")"',
     "printf '%s\\n' x",
+    "s1 p | s2 q",
+    "! s1 n || s2 o",
+    "s1 r > out.txt 2>&1",
+    "s1 r 2>/dev/null 3>&-",
+    '[ -z "$v" ] && s1 t',
+    "[[ -z $v ]] && s1 tt",
+    'for f in g*.txt; do echo "$f"; done',
+    "v1=1 s1 pre",
+    'export w=2; echo "$w"',
+    'u=prefix-x; echo ${u#pre} ${u##*-} ${#u} $$ "$$" ${u/x/y}',
+    'arr3=(a b); j=1; echo "${arr3[$j]}"',
+    "git commit -m \"$(cat <<'EOF'\nfix(scope): x\n\nBody with # and it's.\nEOF\n)\"",
+    "git commit -m \"$(cat <<'EOF'\nfix(scope): x\nEOF)\"",
+    "cd sub && s1 here && cd ..",
+    "# a comment line\ns1 c",
+    "time s1 t",
+    "eval s1 ev",
+    "bash -c 's1 bc'",
+    "env -S 's1 es' x",
+    "sh <<'EOF'\ns1 sh\nEOF\n:",
+    "timeout 5 s1 w",
+    "nice -n 1 s1 w",
+    "command s1 w",
+    "env NAME=value s1 w",
 ]
-SHAPES = ["{F} # note\n{F}", "{F}; {F}", "{F} && {F}", "{F}\n{F}", "( {F} )", "{ {F}; }", "if s1 c; then {F}; fi", "case k in k) {F};; esac", "for i in 1; do {F}; done"]
+SHAPES = [
+    "{F} # note\n{F}",
+    "{F}; {F}",
+    "{F} && {F}",
+    "{F}\n{F}",
+    "( {F} )",
+    "{ {F}; }",
+    "if s1 c; then {F}; fi",
+    "case k in k) {F};; esac",
+    "for i in 1; do {F}; done",
+    "while s1 c; do {F}; break; done",
+    "! s1 n || {F}",
+    "{F} | s2 pipe",
+    "{ {F}; } > out.txt 2>&1",
+    'if [ -z "$v" ]; then {F}; fi',
+]
 SHELLS = [s for s in ("bash", "zsh") if shutil.which(s)]
 
 
 def _generated(n, seed=422):
+    """Each leaf alone, each shape around a leaf, then `n` random commands up to three shapes deep."""
     rng = random.Random(seed)
 
     def make(depth):
@@ -403,24 +448,58 @@ def _generated(n, seed=422):
             shape = shape.replace("{F}", make(depth - 1), 1)
         return shape
 
-    return [make(3) for _ in range(n)]
+    return [*LEAVES, *(shape.replace("{F}", "s3 f") for shape in SHAPES), *(make(3) for _ in range(n))]
 
 
 def _traced(shell, command, tmp_path):
-    """The simple commands `shell` runs, each a tuple of its words, with every command the generator names stubbed."""
+    """The simple commands `shell` runs, in order, each a tuple of its words, with every command the generator names
+    stubbed. A stub reads all its input before it logs, so a pipe's commands log in the order the gate reads them."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
+    (tmp_path / "sub").mkdir(exist_ok=True)
+    (tmp_path / "g1.txt").write_text("")
     log = tmp_path / "log"
     log.write_bytes(b"")
+    cat = shutil.which("cat", path="/usr/bin:/bin")
     for name in STUBS:
         stub = bin_dir / name
-        stub.write_text('#!/bin/sh\n{ printf \'%s\\037\' "${0##*/}" "$@"; printf \'\\036\'; } >> "$GATE_LOG"\n')
+        stub.write_text(f'#!/bin/sh\n{cat} >/dev/null\n{{ printf \'%s\\037\' "${{0##*/}}" "$@"; printf \'\\036\'; }} >> "$GATE_LOG"\n')
         stub.chmod(0o755)
     disable = "enable -n echo printf" if shell == "bash" else "disable echo printf"
     env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "GATE_LOG": str(log), "HOME": str(tmp_path)}
-    subprocess.run([shell, "-c", f"{disable}\n{command}\n"], env=env, cwd=tmp_path, capture_output=True, timeout=30)
+    subprocess.run([shell, "-c", f"{disable}\n{command}\n"], env=env, cwd=tmp_path, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
     runs = [r for r in log.read_bytes().decode().split("\036") if r]
-    return {tuple(r.split("\037")[:-1]) for r in runs}
+    return [tuple(r.split("\037")[:-1]) for r in runs]
+
+
+def _expected(g):
+    """The stubbed commands the gate reads, in order, with what each runs in turn (`Gated.inner`) before it, and the
+    assignments before a command word left out."""
+    out = []
+    for c in g.commands:
+        for owner, _text, reading, runs in g.inner:
+            if owner is c and runs:
+                out += _expected(reading)
+        k = 0
+        while k < len(c) and (c[k] is None or re.match(r"[A-Za-z_][A-Za-z0-9_]*\+?=", c[k])):
+            k += 1
+        if k < len(c) and c[k] in STUBS:
+            out.append(c[k:])
+        if k == len(c) and c and c[0] in STUBS:
+            out.append(c)
+    return out
+
+
+def _matches(gated, ran):
+    """The words the shell ran are the gate's: each literal word the same, a word the shell may change (None) any
+    number of them, none included."""
+    ends = {0}
+    for w in gated:
+        if w is None:
+            ends = set(range(min(ends), len(ran) + 1)) if ends else set()
+        else:
+            ends = {e + 1 for e in ends if e < len(ran) and ran[e] == w}
+    return len(ran) in ends
 
 
 @pytest.mark.parametrize("shell", SHELLS)
@@ -430,11 +509,8 @@ def test_the_commands_the_guard_reads_are_those_the_shell_runs(tmp_path, shell):
         assert g.unsure is None, (command, g.reason())
         assert guard_mod._gate(command) is None, command
         ran = _traced(shell, command, tmp_path)
-        names = {c[0] for c in g.commands if c and c[0] in STUBS}
-        assert names == {r[0] for r in ran}, (command, g.commands, ran)
-        for c in g.commands:
-            if c and c[0] in STUBS and None not in c:
-                assert c in ran, (command, c, ran)
+        expected = _expected(g)
+        assert len(expected) == len(ran) and all(_matches(e, r) for e, r in zip(expected, ran)), (command, expected, ran)
 
 
 def test_the_changelog_notes_it():

@@ -150,10 +150,17 @@ class Gated:
     """What `read` gives: `unsure` (the form it couldn't place, or None), and
     the simple commands the shell runs, in the order the guard's lexer puts
     them: each a tuple of its words, each word its text as the shell builds
-    it, or None for a word the shell may change."""
+    it, or None for a word the shell may change. `inner` holds what a command
+    runs in turn: `(command, text, reading, runs)`, the command one of
+    `commands` (the same object), `text` the text it reads again (`eval`,
+    `bash -c`, `env -S`, a heredoc fed to a shell) or None for the command a
+    wrapper runs, `reading` its own `Gated`, and `runs` whether the shell runs
+    that reading as it is (`env -S`'s split text is run with the words after
+    it, given apart)."""
 
     unsure: Unsure | None = None
     commands: list[tuple] = field(default_factory=list)
+    inner: list[tuple] = field(default_factory=list)
 
     def reason(self) -> str:
         u = self.unsure
@@ -189,6 +196,7 @@ class _Heredoc:
     nest: int  # the nesting of the line it is on: its body is read at a line break there
     short: bool = False  # it feeds a command on the short list: an unquoted body may hold expansions
     code: bool = False  # it feeds a shell, which runs it
+    owner: tuple | None = None  # the command it feeds
 
 
 # The options whose value the kit's commit form may be (`git commit`'s message, `gh`'s body and title), and the flags
@@ -277,6 +285,8 @@ class _Reader:
         self.start = 0  # where this text starts: a `#` there starts a comment
         self.kinds: dict[str, str] = {}  # name -> "num" or "text": how the command sets it
         self.piped = 0  # how many pipes feed the command being read: its input may be another command's output
+        self.inner: list[tuple] = []  # `Gated.inner`
+        self.waiting: list[tuple] = []  # what the command being read runs in turn, until it is put in `cmds`
         self.arith_names: set[str] = set()
 
     # ---------- characters ----------
@@ -376,7 +386,7 @@ class _Reader:
             if hd.code:
                 if not hd.quoted and re.search(r"[$`\\]", self.s[start:body_end]):
                     raise Unsure("an unquoted heredoc fed to a shell", "Quote the heredoc's delimiter (`<<'EOF'`).")
-                self.again(self.s[start:body_end], "the shell fed the heredoc")
+                self.again(self.s[start:body_end], "the shell fed the heredoc", owner=hd.owner)
             elif not hd.quoted:
                 self.body_expansions(start, body_end, hd.short)
 
@@ -933,12 +943,16 @@ class _Reader:
         self.check_command(words, assigns)
         self.heredoc_given = self.stdin_given = False
         values = [w.value for w in words]
+        cmd = tuple([a.value for a in assigns] + [None if w.commit_form else w.value for w in words])
         for hd in self.pending[mark:]:
             hd.short = self.on_short_list(values)
             hd.code = any(v is not None and v.rsplit("/", 1)[-1] in _SHELLS for v in values)
+            hd.owner = cmd
         if words or assigns:
             self.line_cmd = len(self.cmds)
-            self.cmds.append(tuple([a.value for a in assigns] + [None if w.commit_form else w.value for w in words]))
+            self.cmds.append(cmd)
+            self.inner += [(cmd, *w) for w in self.waiting]
+        self.waiting = []
 
     def array(self, name: str) -> None:
         self.i += 1
@@ -979,6 +993,7 @@ class _Reader:
         end = self.commit_form()
         if end is not None:
             self.i = end
+            self.cmds.append(("cat",))  # the substitution's own command
             return _W(None, "\0", [], commit_form=True, raw=self.s[start:end])
         while not self.eof():
             c = self.at()
@@ -1179,6 +1194,7 @@ class _Reader:
         if self.pending and "\n" in self.s[start : inner.i]:
             raise Unsure("a line break inside a construct on a heredoc's line", "Close every quote, group and expansion on the heredoc's own line.")
         self.cmds += inner.cmds
+        self.inner += inner.inner
         self.i = inner.i + 1
 
     def param(self, names: list[str]) -> None:
@@ -1398,6 +1414,8 @@ class _Reader:
                     raise Unsure(f"`{base}` with the option `{v}`", f"Run the command without `{base}`, or write its options apart (`-n 5`).")
             k += positionals
             if k < len(values):
+                if not (base == "command" and {"-v", "-V"} & set(values[1:k])):
+                    self.waiting.append((None, Gated(None, [tuple(values[k:])]), True))
                 self.check_run(values[k:], words[k:], depth + 1)
             return
 
@@ -1411,13 +1429,19 @@ class _Reader:
         inner.piped = self.piped
         return inner
 
-    def again(self, text: str, what: str) -> None:
-        """Text the shell reads a second time: it passes the gate on its own."""
+    def again(self, text: str, what: str, owner: tuple | None = None, runs: bool = True) -> None:
+        """Text the shell reads a second time: it passes the gate on its own. Its reading goes in `inner`, with the
+        command that reads it (`owner`, or the command being read)."""
         inner = self.child(text)
         try:
             inner.program()
         except Unsure as u:
             raise Unsure(f"{u.form}, in the text `{what}` runs", u.plainer) from None
+        entry = (text, Gated(None, inner.cmds, inner.inner), runs)
+        if owner is None:
+            self.waiting.append(entry)
+        else:
+            self.inner.append((owner, *entry))
 
     def shell(self, values: list) -> None:
         k = 1
@@ -1465,7 +1489,7 @@ class _Reader:
                 if any(ch not in _ENV_S for ch in text):
                     raise Unsure("`env -S` text holding more than plain characters and blanks", "Write the command after `env` as words of its own.")
                 split = text.split()
-                self.again(text, "env -S")
+                self.again(text, "env -S", runs=False)
             elif v == "--":
                 k += 1
                 break
@@ -1483,6 +1507,7 @@ class _Reader:
                 self.set_kind(name, "text")
         rest = split + values[k:]
         if rest:
+            self.waiting.append((None, Gated(None, [tuple(rest)]), True))
             self.check_run(rest, [], depth + 1)
 
 
@@ -1511,9 +1536,9 @@ def read(command: str) -> Gated:
     try:
         r.program()
     except Unsure as u:
-        return Gated(u, r.cmds)
+        return Gated(u, r.cmds, r.inner)
     except RecursionError:
         return Gated(Unsure("nesting too deep", "Split the command into simpler ones."), [])
     except Exception as e:  # anything the gate didn't foresee fails closed
         return Gated(Unsure(f"a form the gate failed to read ({type(e).__name__})", "Write the command more simply."), [])
-    return Gated(None, r.cmds)
+    return Gated(None, r.cmds, r.inner)
