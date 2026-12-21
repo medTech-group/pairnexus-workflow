@@ -229,6 +229,20 @@ def test_a_substitution_in_arithmetic_is_read(tmp_path, monkeypatch, capsys):
         _judged(monkeypatch, capsys, root, command)
 
 
+@pytest.mark.parametrize(
+    "command",
+    ["echo $[ a[1] <<true ]\n{c}\ntrue", "echo \"$[ a[1] \"'\" ]\"; {c}; echo \"'\""],
+)
+def test_a_bracket_nested_in_arithmetic_is_read(tmp_path, monkeypatch, capsys, command):
+    """A `[` inside `$[ … ]` opens a bracket its `]` closes, so the `$[` is
+    still open after it: a `<<` there is a shift, a quote there unsure."""
+    root = _clone(tmp_path)
+    _judged(monkeypatch, capsys, root, command.replace("{c}", COMMIT))
+    for role in ("ticket", "conductor"):
+        d, why = hook(monkeypatch, capsys, root, command.replace("{c}", PUSH), role)
+        assert d == "deny", (command, role, why)
+
+
 def test_a_redirect_after_arithmetic_is_read(tmp_path, monkeypatch, capsys):
     root = _clone(tmp_path)
     d, why = hook(monkeypatch, capsys, root, "(( x = 1 )) > .claude/settings.json", "ticket")
