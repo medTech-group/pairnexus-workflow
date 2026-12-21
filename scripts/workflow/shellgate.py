@@ -22,8 +22,8 @@ The forms, and their limits (anything outside them is unsure):
   with at least one arm (never inside a `$( … )`), `[[ … ]]` without `<`, `>`,
   `=~`, `( … )`, `&&` or `||`, `(( … ))`, `! …` and `time …`;
 - `$NAME`, `${NAME}`, `${#NAME}`, the special parameters `$# $$ $? $@ $* $! $0`
-  to `$9`, `${NAME[sub]}`, and `${NAME op word}` with `op` one of `:- - :+ + :=
-  = :? ? # ## % %% / // /# /%` and a word of plain characters and quotes,
+  to `$9`, `${NAME[sub]}`, and `${NAME op word}` with `op` one of `:- - :+ + :? ?
+  # ## % %% / // /# /%` and a word of plain characters and quotes,
   never a blank, `$`, brace, bracket, parenthesis or `<`;
 - `$( … )` whose text passes the gate on its own, `$(( … ))`, `$[ … ]` and
   `(( … ))` holding names (never `$NAME`), numbers, blanks and operators
@@ -158,7 +158,7 @@ _WRAPPERS: dict[str, tuple[frozenset, frozenset, int]] = {
     "ionice": (frozenset({"-c", "-n"}), frozenset({"-t"}), 0),
 }
 _RESERVED = frozenset({"if", "then", "elif", "else", "fi", "for", "while", "do", "done", "case", "esac", "in", "{", "}", "!", "[[", "]]", "time", "function", "until", "select", "coproc"})
-_PARAM_OPS = (":-", ":+", ":=", ":?", "##", "%%", "//", "/#", "/%", "-", "+", "=", "?", "#", "%", "/")
+_PARAM_OPS = (":-", ":+", ":?", "##", "%%", "//", "/#", "/%", "-", "+", "?", "#", "%", "/")
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _PLAIN = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./,:=+@%^!-]#~")
 _OPWORD = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./,:=+@%^*?#!-")
@@ -1308,6 +1308,8 @@ class _Reader:
         if self.at() == "}":
             self.i += 1
             return
+        if self.starts(":=") or self.at() == "=":
+            raise Unsure("`${NAME:=word}` or `${NAME=word}`, which sets a variable", "Set it with `NAME=${NAME:-word}`.")
         op = next((o for o in _PARAM_OPS if self.starts(o)), None)
         if op is None:
             raise Unsure("the expansion `${NAME" + self.at() + "…}`", "Use `$NAME`, `${NAME}`, `${NAME:-default}`, `${NAME#prefix}` or `${NAME%suffix}`.")

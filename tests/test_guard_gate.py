@@ -160,6 +160,7 @@ OFF_LIST = [
     ("echo $'a\\tb'", "`$'…'`", "single quotes"),
     ('echo "${x@P}"', "expansion", "${NAME}"),
     ("echo ${!x}", "expansion", "${NAME}"),
+    ('echo "${n:=x}"', "`${NAME:=word}`", "`NAME=${NAME:-word}`"),
     ("diff <(ls) <(ls docs)", "process substitution", "file"),
     ("sleep 1 &", "background", "foreground"),
     ("git status &> /dev/null", "`&>`", "`>file 2>&1`"),
@@ -482,6 +483,10 @@ CASES = [
     "bash <<'X' 3<docs/x.sh <&3\necho hi\nX",
     "bash <docs/x.sh <<'X'\necho hi\nX",
     "bash 3<<'X'\necho hi\nX",
+    "x=$(cat docs/x.sh); echo ${n:=x}; [[ $n -eq 1 ]]",
+    "x=$(cat docs/x.sh); echo \"${n:=x}\"; arr=(a b); echo ${arr[$n]}",
+    "x=$(cat docs/x.sh); echo ${n=x}; (( n ))",
+    "x=$(cat docs/x.sh); echo ${n[0]:=x}; echo $(( n + 1 ))",
 ]
 
 
