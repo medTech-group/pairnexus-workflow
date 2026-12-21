@@ -15,7 +15,7 @@ The forms, and their limits (anything outside them is unsure):
   double-quoted text; backslash escapes (never a backslash-newline inside a
   word); a backslash-newline only between words; braces holding no comma,
   `..`, brace, quote or expansion, which neither shell expands (`stash@{0}`,
-  `{}`), never in the command word;
+  `{}`), never in the command word nor right before `<` or `>`;
 - pipes, `&&`, `||`, `;`, line breaks, and the redirects `>`, `>>`, `<`,
   `N>&M` and `N>&-` (a literal target), and heredocs;
 - `( … )`, `{ …; }`, `if`, `for … in`, `for (( … ))`, `while`, `case … esac`
@@ -1011,6 +1011,7 @@ class _Reader:
         first = True
         arith_only = False
         splits = False
+        braces = False
         end = self.commit_form()
         if end is not None:
             self.i = end
@@ -1078,9 +1079,10 @@ class _Reader:
                 out.append(m.group(0))  # no comma and no `..`: neither bash nor zsh expands it (`stash@{0}`)
                 static.append(m.group(0))
                 bare = False
+                braces = True
                 self.i = m.end()
             elif c in "{}":
-                changes = splits = True
+                changes = splits = braces = True
                 bare = False
                 static.append(c)
                 self.i += 1
@@ -1101,6 +1103,8 @@ class _Reader:
         if self.i == start:
             raise Unsure(f"`{self.at() or 'the end'}` where a word should be", "Write the command more simply.")
         raw = self.s[start : self.i]
+        if braces and self.at() in ("<", ">"):
+            raise Unsure("a word with braces right before `<` or `>`", "Put a blank before the redirect, or quote the braces.")
         if raw in ("{", "}"):
             raise Unsure("a lone brace, which zsh may read as a group's end", "Quote it: `'}'`.")
         if raw.startswith("="):

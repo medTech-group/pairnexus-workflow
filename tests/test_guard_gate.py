@@ -417,6 +417,8 @@ CASES = [
     "x=$(cat docs/x.sh); test $x",
     "o=-v; x=$(cat docs/x.sh); [ $o \"$x\" ]",
     "x=$(cat docs/x.sh); [ $x = b ]",
+    "git -c {x}>/dev/null a.b=c push origin HEAD:main",
+    "git -c {x}<docs/guide.md a.b=c push origin HEAD:main",
 ]
 
 
