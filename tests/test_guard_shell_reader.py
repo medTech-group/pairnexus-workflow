@@ -112,6 +112,7 @@ HIDDEN = {
         "echo \"$[ \"'\" ]\"; {c}; echo \"'\"",
         'echo "$\\\n({c})"',
         "echo $\\\n{x:-a #}; {c}",
+        "echo $$(a #); {c}",
     ],
 }
 
@@ -149,6 +150,7 @@ def test_a_push_hidden_after_a_comment_in_a_group_is_judged_as_any(tmp_path, mon
         "echo \"${x:-'\"'}\"; " + PUSH + "; echo \"'\"",
         "echo \"$[ \"'\" ]\"; " + PUSH + "; echo \"'\"",
         "echo \"$\\\n(" + PUSH + ')"',
+        "echo $(( 1 \\+ 1 )); " + PUSH,
     ],
 )
 def test_where_the_reader_cant_be_sure_the_command_is_unsure(tmp_path, monkeypatch, capsys, command):
@@ -277,6 +279,8 @@ EVERYDAY = [
     "printf '%s\\n' \"#\"",
     'echo "${NAME:-\'anon\'}"',
     "echo \"${x//\\'/}\" $$ \"$$\"",
+    "echo $${x # note\ngit status",
+    'echo "$[ 1 + 2 ]" "it\'s"',
     'echo "${x:-"default"}"',
     "{ (echo x); }",
     "{ (cd docs && ls); }",
