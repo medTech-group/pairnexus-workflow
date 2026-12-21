@@ -488,6 +488,12 @@ CASES = [
     "x=$(cat docs/x.sh); echo \"${n:=x}\"; arr=(a b); echo ${arr[$n]}",
     "x=$(cat docs/x.sh); echo ${n=x}; (( n ))",
     "x=$(cat docs/x.sh); echo ${n[0]:=x}; echo $(( n + 1 ))",
+    "pushd docs; DIRSTACK=(x ../.claude); popd; echo x > settings.json",
+    "pushd docs; DIRSTACK[1]=../.claude; popd; echo x > settings.json",
+    "pushd docs; dirstack=(../.claude); popd; echo x > settings.json",
+    "pushd docs; dirstack[1]=../.claude; popd; echo x > settings.json",
+    "pushd docs; DIRSTACK+=(../.claude); popd; echo x > settings.json",
+    "pushd docs; export DIRSTACK=../.claude; popd; echo x > settings.json",
 ]
 
 

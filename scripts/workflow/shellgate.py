@@ -101,7 +101,7 @@ _UNSURE_COMMANDS = {
     "autoload": "zsh's `autoload`",
 }
 # Variables that change how the shell itself runs, reads or moves: never set in a command the gate allows.
-_SHELL_STATE = frozenset({"BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "CDPATH", "cdpath", "OLDPWD", "PS4", "PROMPT_COMMAND", "BASH_XTRACEFD"})
+_SHELL_STATE = frozenset({"BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "CDPATH", "cdpath", "OLDPWD", "PS4", "PROMPT_COMMAND", "BASH_XTRACEFD", "DIRSTACK", "dirstack"})
 # … and these, set for the rest of the command, or for `cd` or a shell (as a prefix, `HOME=x git …`, they reach
 # only that program, after the shell has read its words).
 _SHELL_LATER = frozenset({"GLOBIGNORE", "IFS", "HOME", "PATH", "FPATH", "ZDOTDIR"})
