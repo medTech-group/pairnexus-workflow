@@ -585,10 +585,29 @@ def _read_delim(s: str, i: int) -> tuple[str, bool, int]:
     return "".join(out), quoted, i
 
 
+def _join_lines(text: str) -> str:
+    """Text with its backslash-newlines taken out, an escaped backslash
+    kept (#1125)."""
+    if "\\\n" not in text:
+        return text
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        if text[i] == "\\" and i + 1 < n:
+            if text[i + 1] != "\n":
+                out.append(text[i : i + 2])
+            i += 2
+            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
 def _expansions(text: str, hashes: list[int] | None = None, zsh: bool = False) -> list[list]:
     """Command substitutions in text the shell expands (an unquoted heredoc),
     `hashes` and `zsh` as `_lex` takes them."""
     out: list[list] = []
+    text = _join_lines(text)
     i, n = 0, len(text)
     while i < n:
         c = text[i]

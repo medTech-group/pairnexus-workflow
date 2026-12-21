@@ -299,6 +299,27 @@ def test_1124_is_judged(tmp_path, monkeypatch, capsys, command):
         assert d == "deny", (command, role, why)
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat <<EOF\n$\\\n({c})\nEOF",
+        "cat <<EOF\n$\\\n\\\n({c})\nEOF",
+        "cat <<EOF\n$\\\n(\\\n({c}) )\nEOF",
+        "cat <<EOF\n$\\\n(( $({c}) ))\nEOF",
+        "cat <<EOF\n`git \\\n{c-}`\nEOF",
+        "cat <<-EOF\n\t$\\\n({c})\n\tEOF",
+    ],
+)
+def test_1125_is_judged(tmp_path, monkeypatch, capsys, command):
+    """#1125: the guard's shell reader judges the command, in every
+    session."""
+    root = _clone(tmp_path)
+    _judged(monkeypatch, capsys, root, command.replace("{c}", COMMIT).replace("{c-}", COMMIT[4:]))
+    for role in ("ticket", "conductor"):
+        d, why = hook(monkeypatch, capsys, root, command.replace("{c}", PUSH).replace("{c-}", PUSH[4:]), role)
+        assert d == "deny", (command, role, why)
+
+
 def test_a_substitution_in_arithmetic_is_read(tmp_path, monkeypatch, capsys):
     root = _clone(tmp_path)
     for command in ("(( $(" + COMMIT + ") ))", "echo $(( `" + COMMIT + "` + 1 ))", "echo $[ $(" + COMMIT + ") ]"):
