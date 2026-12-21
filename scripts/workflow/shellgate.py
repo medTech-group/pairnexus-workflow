@@ -520,6 +520,8 @@ class _Reader:
             if self.at() == "\n":
                 self.newline()
                 continue
+            if self.starts("&>"):
+                raise Unsure("`&>` or `&>>` (both outputs to one file)", "Write `>file 2>&1`, or `>>file 2>&1` to add to the file.")
             if self.at() == "&":
                 raise Unsure("`&` (running a command in the background)", "Run it in the foreground, or with the tool's own way to run in the background.")
             return count
