@@ -4,7 +4,7 @@ command from every rule.
 Where the reader can't be sure how the shell splits the text (a `#` the
 shell may read as part of a word, a quote inside a double-quoted `${…}` or
 inside `$[…]`, a `$` before a backslash-newline), the command is unsure:
-asked in a planning session, refused in a ticket or conductor session, unless
+asked in an attended session, refused in a ticket or conductor session, unless
 a reading refuses it. Where it can be sure, it reads as the shell does: a `"…"`
 inside a double-quoted `${…}`, `$$`, a backslash in `${…}`, a substitution's
 own text (which moves nothing outside it), a substitution in a later `case`
@@ -36,7 +36,7 @@ UNSURE = "the guard can't be sure where a comment starts"
 
 def _judged(monkeypatch, capsys, root, command, role=None):
     """The commit in `command` is seen: refused, or the whole command unsure
-    (asked in a planning session); never let through."""
+    (asked in an attended session); never let through."""
     _change(root, CODE)
     d, why = hook(monkeypatch, capsys, root, command, role)
     assert d == "deny" and CARRIES in why or d in ("ask", "deny") and UNSURE in why, (command, d, why)
@@ -152,7 +152,7 @@ def test_a_push_hidden_after_a_comment_in_a_group_is_judged_as_any(tmp_path, mon
     ],
 )
 def test_where_the_reader_cant_be_sure_the_command_is_unsure(tmp_path, monkeypatch, capsys, command):
-    """Asked in a planning session (saying why), refused in a ticket or
+    """Asked in an attended session (saying why), refused in a ticket or
     conductor session."""
     root = _clone(tmp_path)
     d, why = hook(monkeypatch, capsys, root, command)
@@ -332,3 +332,4 @@ def test_on_a_prototype_branch_a_qualifier_only_zsh_s_reading_shows_keeps_no_exc
 def test_the_changelog_notes_it():
     text = entry("#422")
     assert "#417" in text and "#418" in text, text
+    assert "asked in an attended session" in text and "asked in a planning session" not in text, text
