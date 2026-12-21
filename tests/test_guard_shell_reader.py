@@ -337,6 +337,21 @@ def test_arithmetic_is_read_in_one_pass(tmp_path, monkeypatch, capsys):
     assert time.monotonic() - started < 10
 
 
+@pytest.mark.parametrize(
+    "command",
+    ['echo "' + "$[" * 20000 + '"; {c}', "if " * 10000 + "x" + " (a)" * 10000 + "; {c}"],
+)
+def test_a_long_command_is_read_in_time(tmp_path, monkeypatch, capsys, command):
+    """Each `$[` in a double-quoted string and each `(` is read once, never
+    by reading the rest of the command or of its words again."""
+    import time
+
+    root = _clone(tmp_path)
+    started = time.monotonic()
+    _judged(monkeypatch, capsys, root, command.replace("{c}", COMMIT))
+    assert time.monotonic() - started < 5
+
+
 def test_on_a_prototype_branch_a_qualifier_only_zsh_s_reading_shows_keeps_no_exception(tmp_path, monkeypatch, capsys):
     """On a `prototype/*` branch, a `#` zsh may read as a word's leaves the
     command unsure, whatever the first reading shows."""

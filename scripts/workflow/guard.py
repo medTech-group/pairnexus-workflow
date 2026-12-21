@@ -647,6 +647,8 @@ def _lex(
     braces = 0  # unquoted `${` not yet closed: the shell reads a blank or `#` inside one as the word's
     ariths: list[int] = []  # the depths of the open `((` (or `$((`) that may be arithmetic
     brackets = 0  # unquoted `$[` (and `[` inside one) not yet closed: arithmetic too
+    # `_leads_subshell` of the command's tokens, each read once: the command's start, the tokens read, the result.
+    lead_start, lead_upto, lead_ok = 0, 0, True
     n = len(s)
 
     def end_word() -> None:
@@ -662,12 +664,24 @@ def _lex(
         word, in_word, quoted, unquoted, odd, unsure = [], False, False, [], False, False
 
     def hoist(inner: list) -> None:
-        nonlocal cmd_start
+        nonlocal cmd_start, lead_start, lead_upto
         opens, closes = Op("("), Op(")")
         opens.hoisted = closes.hoisted = True
         block = [opens, *inner, closes]
         out[cmd_start:cmd_start] = block
+        if lead_start == cmd_start:
+            lead_start, lead_upto = lead_start + len(block), lead_upto + len(block)
         cmd_start += len(block)
+
+    def leads_subshell() -> bool:
+        """`_leads_subshell(out, cmd_start)`, reading only the tokens added since it last did."""
+        nonlocal lead_start, lead_upto, lead_ok
+        if lead_start != cmd_start:
+            lead_start, lead_upto, lead_ok = cmd_start, cmd_start, True
+        if lead_ok:
+            lead_ok = _leads_subshell(out, lead_upto)
+        lead_upto = len(out)
+        return lead_ok
 
     def substitution(start: int, inner_from: int) -> int:
         arith = s[start] == "$" and _opens_paren(s, inner_from)  # `$((`, maybe arithmetic
@@ -692,8 +706,11 @@ def _lex(
         differently, a `$[…]` holding a quote, a `$` before a
         backslash-newline."""
         params = 0  # `${` opened in this string, not yet closed
+        sums = 0  # `$[` (and `[` inside one) opened in this string, not yet closed
         while i < n:
             ch = s[i]
+            if sums and hashes is not None and (ch in "\"'`" or s.startswith("$(", i) or ch == "\\" and s[i + 1 : i + 2] in "\"'"):
+                hashes.append(i)  # bash reads a `"` in `$[…]` as a string of its own, zsh as a character
             if ch == '"':
                 if not params:
                     return i + 1
@@ -716,8 +733,11 @@ def _lex(
                 continue
             if s.startswith("$\\\n", i) and hashes is not None:  # `$\⏎(` is `$(` to bash
                 hashes.append(i)
-            if s.startswith("$[", i) and hashes is not None and _quote_in_brackets(s, i + 2):
-                hashes.append(i)  # bash reads a `"` there as a string of its own, zsh as a character
+            if s.startswith("$[", i):
+                sums += 1
+                word.append("$[")
+                i += 2
+                continue
             if s.startswith("$(", i):
                 i = substitution(i, i + 2)
                 continue
@@ -731,6 +751,10 @@ def _lex(
                 word.append("${")
                 i += 2
                 continue
+            if ch == "[" and sums:
+                sums += 1
+            elif ch == "]" and sums:
+                sums -= 1
             if ch == "}" and params:
                 params -= 1
             elif ch == "'" and params:
@@ -874,7 +898,7 @@ def _lex(
             # A `((` outside a word, or the `(` a `$((` opens with, may be arithmetic (`(( … ))`, `for ((`, `f() ((`).
             opens_arith = c == "(" and not in_word and (i == arith_at or _opens_paren(s, i + 1))
             glued = not opens_arith and (
-                c == "(" and (in_word or close_end == i or len(out) > cmd_start and not _leads_subshell(out, cmd_start))
+                c == "(" and (in_word or close_end == i or len(out) > cmd_start and not leads_subshell())
                 or c == "<" and bool(re.match(r"<\d*-\d*>\(", s[i : i + 64]))
             )
             fd = ""
@@ -975,22 +999,6 @@ def _leads_subshell(toks: list, start: int = 0) -> bool:
     return all(
         type(toks[k]) is Word and not toks[k].quoted and toks[k] in _SUBSHELL_LEADERS for k in range(start, len(toks))
     )
-
-
-def _quote_in_brackets(s: str, i: int) -> bool:
-    """A quote inside the `$[…]` whose text starts at s[i] (to its matching
-    `]`, or the end)."""
-    depth = 1
-    for ch in s[i:]:
-        if ch in "\"'":
-            return True
-        if ch == "[":
-            depth += 1
-        elif ch == "]":
-            depth -= 1
-            if not depth:
-                return False
-    return False
 
 
 def _skip_joins(s: str, i: int) -> int:
