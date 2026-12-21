@@ -1383,7 +1383,7 @@ def segments(command: str, root: Path, cwd: str | None = "", depth: int = 0) -> 
 _COMMENT_UNSURE: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("_COMMENT_UNSURE", default=None)
 
 
-_CHANGES_DIR = ("cd", "pushd", "popd", "chdir")  # the words that move the shell, which the parser follows
+_CHANGES_DIR = shellgate.MOVERS  # the words that move the shell, which the parser follows
 
 
 def _segments_of(toks: list, root: Path, cwd: str | None, depth: int) -> list[Seg]:

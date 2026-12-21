@@ -95,7 +95,8 @@ _SHELL_STATE = frozenset({"BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "CDPATH", 
 # … and these, set for the rest of the command, or for `cd` or a shell (as a prefix, `HOME=x git …`, they reach
 # only that program, after the shell has read its words).
 _SHELL_LATER = frozenset({"GLOBIGNORE", "IFS", "HOME", "PATH", "FPATH", "ZDOTDIR"})
-_MOVERS = frozenset({"cd", "pushd", "popd"})
+# The words that move the shell: one list, the guard's too (`guard._CHANGES_DIR`).
+MOVERS = frozenset({"cd", "pushd", "popd", "chdir"})
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "mksh", "ash"})
 # Wrappers the gate follows: the options taking the next word, the flags, and the words before the command.
 _WRAPPERS: dict[str, tuple[frozenset, frozenset, int]] = {
@@ -838,7 +839,7 @@ class _Reader:
             raise Unsure(f"`{self.at() or 'the end'}` where a command should start", "Write the command more simply.")
         self.heredoc_given = len(self.pending) > mark
         first = words[0].value if words else None
-        if not words or first is None or first.rsplit("/", 1)[-1] in _MOVERS | _SHELLS:
+        if not words or first is None or first.rsplit("/", 1)[-1] in MOVERS | _SHELLS:
             for name in prefixed:
                 self.set_kind(name, "text" if self.kinds.get(name) == "text" else "num")
         self.check_command(words, assigns)
@@ -1368,7 +1369,7 @@ class _Reader:
             names.append(values[k].partition("=")[0])
             self.set_kind(names[-1], "text", prefix=True)
             k += 1
-        if names and (k >= len(values) or values[k].rsplit("/", 1)[-1] in _MOVERS | _SHELLS):
+        if names and (k >= len(values) or values[k].rsplit("/", 1)[-1] in MOVERS | _SHELLS):
             for name in names:
                 self.set_kind(name, "text")
         rest = split + values[k:]

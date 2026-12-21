@@ -134,6 +134,7 @@ OFF_LIST = [
     ('git push origin "$BRANCH"', "`git`", "literally"),
     ('gh api "repos/$R/pulls"', "`gh`", "literally"),
     ('cd "$d"', "`cd`", "literally"),
+    ("HOME=/tmp chdir", "`HOME`", "as it is"),
     ("ls docs | xargs grep x", "`xargs`", "by name"),
     ("find docs -name '*.md' -exec cat {} +", "`find", "find"),
     ("find . -exec grep x '{}' ';'", "`find -exec`", "by name"),
