@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import copy_kit_package
+from conftest import copy_kit_package, stub_git
 from workflow import _old_python, cli, fallback, vendor
 from workflow.profile import plain_code_writers
 
@@ -383,19 +383,11 @@ def test_the_base_is_read_where_the_profile_names_it(tmp_path, base_line, refs, 
     assert (_shell_rule(root).stdout == "ticket\n") is want
 
 
-def _fake_git(tmp_path, body):
-    bindir = tmp_path / "fakebin"
-    bindir.mkdir()
-    (bindir / "git").write_text("#!/bin/sh\n" + body)
-    (bindir / "git").chmod(0o755)
-    return str(bindir) + os.pathsep + os.environ["PATH"]
-
-
 def test_the_rule_spends_at_most_its_git_seconds_in_all(tmp_path, monkeypatch):
     root = tmp_path / "proj"
     (root / ".claude/workflow").mkdir(parents=True)
     (root / ".claude/workflow/profile.toml").write_text(VALID)
-    monkeypatch.setenv("PATH", _fake_git(tmp_path, "exec sleep 5\n"))  # every git call hangs
+    monkeypatch.setenv("PATH", stub_git(tmp_path, "exec sleep 5\n"))  # every git call hangs
     started = time.monotonic()
     assert fallback.ticket_rule(root) is False
     assert time.monotonic() - started < fallback.GIT_SECONDS + 1.5
@@ -407,7 +399,7 @@ def test_the_base_is_never_fetched(tmp_path, monkeypatch):
     (root / ".claude/workflow").mkdir(parents=True)
     (root / ".claude/workflow/profile.toml").write_text(VALID)
     log = tmp_path / "git.log"
-    path = _fake_git(tmp_path, f'case "$*" in *show*) echo "lazy=$GIT_NO_LAZY_FETCH" >> "{log}";; esac\nexit 0\n')
+    path = stub_git(tmp_path, f'case "$*" in *show*) echo "lazy=$GIT_NO_LAZY_FETCH" >> "{log}";; esac\nexit 0\n')
     monkeypatch.setenv("PATH", path)
     fallback.ticket_rule(root)
     subprocess.run(["sh", str(KIT / "scripts/workflow/fallback.sh"), "--ticket-rule"], stdin=subprocess.DEVNULL,

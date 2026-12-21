@@ -103,7 +103,9 @@ def dashed(name: str) -> str:
     return out[:WORKER_NAME_MAX].rstrip("-")
 
 
-def _toml_string(value: str) -> str:
+def toml_string(value: str) -> str:
+    """A TOML basic string holding `value`: its quotes and backslashes
+    escaped. Doctor quotes a TOML key that isn't bare through it (#1121)."""
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
@@ -132,7 +134,7 @@ def _set_key(lines, start: int, stop: int, key: str, value: str) -> bool:
         if m:
             # A value already right, in either quoting, is left as it is.
             if tomllib.loads(f"v = {m.group('value')}")["v"] != value:
-                lines[i] = (m.group("lead") + _toml_string(value) + m.group("rest"), end)
+                lines[i] = (m.group("lead") + toml_string(value) + m.group("rest"), end)
             return True
         if bare.match(body):
             raise AdoptError(f"line {i + 1} sets {key} in a form this can't rewrite line by line: {body.strip()}")
@@ -155,7 +157,7 @@ def _profile(text: str, owner: str, repo: str, name: str) -> str:
         unterminated = not lines[at][1]  # repo is the last line, with no newline after it
         if unterminated:
             lines[at] = (lines[at][0], ending)
-        lines.insert(at + 1, (f"owner = {_toml_string(owner)}", "" if unterminated else ending))
+        lines.insert(at + 1, (f"owner = {toml_string(owner)}", "" if unterminated else ending))
     return _join(lines)
 
 

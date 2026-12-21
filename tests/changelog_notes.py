@@ -46,3 +46,12 @@ def entry(ticket: str, notes: str | None = None) -> str:
         raise ValueError(f"no note headed ({ticket}).")
     start = heading.start()
     return notes[start:notes.index("\n\n**", start)]
+
+
+def updating(ticket: str, notes: str | None = None) -> str:
+    """The one "For projects updating" line of `ticket`'s note, as `entry`
+    reads the note (#1085)."""
+    lines = [l for l in entry(ticket, notes).splitlines() if l.startswith("- **For projects updating:**")]
+    if len(lines) != 1:
+        raise ValueError(f"({ticket})'s note has {len(lines)} 'For projects updating' lines, not one")
+    return lines[0]

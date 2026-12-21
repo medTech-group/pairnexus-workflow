@@ -394,10 +394,12 @@ def test_a_cloud_session_gathers_the_base_branchs_checks_every_page_in_one_file(
     assert "leave `--checks` out" in cloud
 
 
-def test_the_checks_file_is_looked_at_before_doctor_since_a_wrong_one_is_silent():
+def test_the_checks_file_is_looked_at_before_doctor_since_doctor_doesnt_always_name_it():
     cloud = _section(_text(), "In a cloud session", "###")
-    assert "a wrong one is silent" in cloud
-    # What makes it wrong without a word from doctor.
+    # #1061: doctor names a checks file it couldn't use, but only where it reads one (#329).
+    assert "a wrong one is silent" not in cloud
+    assert "Doctor names a file it couldn't use only on a protected base branch outside solo mode, and never sees check runs and statuses of different commits." in cloud
+    # What makes it wrong.
     assert "`app`" in cloud and "`slug`" in cloud
     assert "`total_count`" in cloud
     assert "`head_sha`" in cloud and "`sha`" in cloud
@@ -408,7 +410,8 @@ def test_the_checks_file_is_looked_at_before_doctor_since_a_wrong_one_is_silent(
     assert "[0][\"sha\"]" in cloud
     # And a checks file doctor couldn't use is the exception to "a `cant_check` line".
     failed = _section(_text(), "When something goes wrong", "###")
-    assert "`--checks` is the exception" in failed and "can read `fine`" in failed
+    assert "doctor says nothing about a checks file it couldn't use" not in failed and "can read `fine`" not in failed
+    assert "`--checks` is the exception: doctor names a checks file it couldn't use only where `github.ruleset` is `fine`, in `github.required_checks`, which is then never `fine`. Elsewhere it says nothing about the file, and it never sees check runs and statuses of different commits." in failed
 
 
 def test_a_cloud_session_gathers_the_open_pull_requests_in_full():
@@ -434,15 +437,59 @@ def test_a_local_session_leaves_the_checks_and_pull_requests_to_doctors_own_gh()
     assert "--checks" not in local_cmd and "--prs" not in local_cmd
 
 
-def test_checks_not_handed_to_doctor_are_said_once_only_where_doctor_would_offer():
-    # Doctor makes no offer and says nothing when the checks can't be read. It would
-    # offer only with the base branch protected and not in solo mode: `github.ruleset` fine.
+def test_checks_that_couldnt_be_read_are_doctors_own_line_to_say_where_it_reads_them():
+    # #1061: since #329, doctor's `github.required_checks` says when the checks that ran
+    # couldn't be read, where it reads them (`github.ruleset` fine), so the skill adds no
+    # note of its own that would repeat it, or be wrong where `gh` read them.
     text = _text()
-    assert "couldn't be read from this session, so if some aren't required yet, \"Require these checks\" can't be offered here." in text
-    # With the next step, as upgrade-setup gives it when it can't read the checks.
-    assert "To see them, ask Claude to check the set-up again where GitHub's command-line tool (`gh`) is signed in." in text
-    assert "- you left `--checks` out;\n- `github.ruleset` is `fine`;\n- `github.required_checks` has no `offer`;" in text
-    assert "Otherwise say nothing about it." in text
+    assert "couldn't be read from this session, so if some aren't required yet" not in text
+    assert "- you left `--checks` out;\n- `github.ruleset` is `fine`;" not in text
+    cloud = _section(text, "In a cloud session", "###")
+    assert "When it can't, it makes no \"Require these checks\" offer and no line says so." not in cloud
+    assert ("Given or not, doctor reads them for `github.required_checks` only where it could make the \"Require these checks\" offer: "
+            "where the report's `github.ruleset` line is `fine` (the base branch protected, not in solo mode).") in cloud
+    assert ("There, when it can't read them, that line says why and how to read them: `cant_check` "
+            "where the profile lists checks and GitHub requires them all, else its gap or note with that sentence added. "
+            "Show it as it is. Elsewhere it reads none for that line, and no line says so: say nothing about it.") in cloud
+
+
+def test_a_file_left_out_names_the_checks_beside_the_runs_as_exceptions_to_a_cant_check_line():
+    # #1061: a checks file left out isn't always a line that can't be checked: doctor reads
+    # the checks only on a protected base branch outside solo mode, so the promise of a
+    # `cant_check` line for any file left out names them as an exception beside the runs.
+    cloud = _section(_text(), "In a cloud session", "###")
+    para = _skill_command(r"^Use `gh api` where it works in this session;.*$")
+    assert "(the runs are the exception: see \"When something goes wrong\")" not in para
+    assert "else says that line can't be checked, with how to check it (the runs and the checks are the exceptions: see below and \"When something goes wrong\")" in para
+    assert para in cloud
+
+
+def test_doctor_names_checks_it_couldnt_read_only_where_the_skill_says(tmp_path):
+    # What the skill's words rest on, through the CLI (#329): an unusable --checks file is named,
+    # and the line `cant_check`, only on a protected base branch outside solo mode. In solo mode
+    # or on an unprotected base branch the file isn't read, so no line names it.
+    bad = {"message": "Not Found"}
+    states = {
+        "protected": (PROTECTED, [RULESET], bad),
+        "solo mode, protected": (_prof('experience = "new"\nruleset = false\n', CHECKS), [RULESET], bad),
+        "unprotected": (PROTECTED, [], bad),
+        # Check runs and statuses of different commits read as one commit's: doctor never compares them.
+        "different commits": (PROTECTED, [RULESET], [_runs(_run("tests"), _run("lint", n=2)), {**_combined(_status("deploy")), "sha": "b" * 40}]),
+    }
+    calls = [(_project(tmp_path / str(k), profile=prof), _given(tmp_path / str(k), checks=checks, rulesets=rulesets), {})
+             for k, (prof, rulesets, checks) in enumerate(states.values())]
+    got = dict(zip(states, (_lines(r)["github.required_checks"] for r in _each_at_once(tmp_path, _report, calls))))
+    assert got["protected"]["status"] == "cant_check", got["protected"]
+    assert "the --checks file (" in got["protected"]["message"] and "checks.json" in got["protected"]["message"], got["protected"]
+    for name in ("solo mode, protected", "unprotected"):
+        assert got[name]["status"] != "cant_check" and "checks.json" not in got[name]["message"], (name, got[name])
+        assert "couldn't be read" not in got[name]["message"], (name, got[name])
+    assert (got["different commits"]["status"], got["different commits"]["offer"]) == ("note", "require_checks"), got["different commits"]
+    assert "`deploy`" in got["different commits"]["message"], got["different commits"]
+
+
+def test_changelog_notes_1061_under_unreleased():
+    assert "(#1061). Split out of #329's pull request #1054." in since_0110()
 
 
 def test_doctor_offers_require_checks_exactly_where_github_ruleset_is_fine(tmp_path):

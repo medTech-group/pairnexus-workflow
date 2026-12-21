@@ -243,7 +243,7 @@ def test_a_push_after_merging_a_pushed_prototype_branch_is_refused(tmp_path, mon
     for command in ("git push origin feature", "git push origin HEAD", "git push -u origin feature"):
         d, why = hook(monkeypatch, capsys, root, command)
         assert d == "deny" and f"commit {sha}" in why and "src/app.py" in why, (command, why)
-    assert "is on `origin/prototype/x`, a `prototype/*` branch's tracking ref, which doesn't count as on the remote" in why, why
+    assert "is on `prototype/x` (its tracking ref `origin/prototype/x`), and a `prototype/*` branch's tracking ref doesn't count as on the remote" in why, why
 
 
 def test_a_prototype_branch_fetched_under_another_name_isnt_on_the_remote(tmp_path, monkeypatch, capsys):
@@ -707,8 +707,11 @@ def test_a_push_to_the_base_from_a_source_holding_a_colon(tmp_path, monkeypatch,
         ("git push --no-recurse-submodules --recurse-submodules=on-demand origin prototype/x", None),
         ("git push origin prototype/x", ("push.recurseSubmodules", "no", "submodule.recurse", "true")),
         ("git push origin prototype/x", ("submodule.recurse", "true", "push.recurseSubmodules", "no")),
-        ("git push origin prototype/x", ("submodule.recurse", "")),
-        ("git push origin prototype/x", ("push.recurseSubmodules", "")),
+        # #1090, round 2: the push rule.
+        ("git push -{-recurse-submodules=on-demand,v} origin prototype/x", ("submodule.recurse", "")),
+        ("git push -{-recurse-submodules=on-demand,v} origin prototype/x", ("push.recurseSubmodules", "")),
+        # #1090, round 3: the push rule.
+        ("git push $'--recurse-submodules\\u3don-demand' origin prototype/x", ("submodule.recurse", "")),
     ],
 )
 def test_a_push_that_may_push_submodules_too_is_judged(tmp_path, monkeypatch, capsys, command, setting):
@@ -733,6 +736,9 @@ def test_a_push_that_may_push_submodules_too_is_judged(tmp_path, monkeypatch, ca
         ("git push origin prototype/x", ("push.recurseSubmodules", "check")),
         ("git push origin prototype/x", ("push.recurseSubmodules", "no")),
         ("git push origin prototype/x", ("submodule.recurse", "false")),
+        # #1090: an empty value is false for both keys, as git reads it.
+        ("git push origin prototype/x", ("submodule.recurse", "")),
+        ("git push origin prototype/x", ("push.recurseSubmodules", "")),
     ],
 )
 def test_a_push_that_checks_submodules_or_pushes_none_goes_through(tmp_path, monkeypatch, capsys, command, setting):
@@ -744,13 +750,18 @@ def test_a_push_that_checks_submodules_or_pushes_none_goes_through(tmp_path, mon
 
 
 def test_a_submodule_recurse_with_no_value_is_judged(tmp_path, monkeypatch, capsys):
-    """git reads `[submodule] recurse`, with no `=`, as true."""
+    """git reads `[submodule] recurse`, with no `=`, as true; with an empty
+    value (`recurse =`), as false (#1090)."""
     root = _prototype(tmp_path)
     _code_commit(root)
     with open(root / ".git" / "config", "a") as f:
         f.write("[submodule]\n\trecurse\n")
     d, why = hook(monkeypatch, capsys, root, "git push origin prototype/x")
     assert d == "deny" and "git may push submodules too" in why, why
+    git(root, "config", "--unset-all", "submodule.recurse")
+    with open(root / ".git" / "config", "a") as f:
+        f.write("[submodule]\n\trecurse =\n")
+    assert hook(monkeypatch, capsys, root, "git push origin prototype/x") == ("allow", "")
 
 
 def test_the_refusal_names_where_the_prototype_code_is(tmp_path, monkeypatch, capsys):
@@ -763,7 +774,7 @@ def test_the_refusal_names_where_the_prototype_code_is(tmp_path, monkeypatch, ca
     assert d == "deny" and f"commit {sha} is on `prototype/x`, a `prototype/*` branch, and isn't on the remote yet" in why, why
     git(root, "push", "-q", "origin", "prototype/x")  # pushed, and kept here
     d, why = hook(monkeypatch, capsys, root, "git push origin feature")
-    assert d == "deny" and f"commit {sha} is on `origin/prototype/x`, a `prototype/*` branch's tracking ref" in why, why
+    assert d == "deny" and f"commit {sha} is on `prototype/x` (its tracking ref `origin/prototype/x`)" in why, why
     git(root, "config", "submodule.recurse", "true")  # on `feature`: the branch is the reason given first
     d, why = hook(monkeypatch, capsys, root, "git push origin feature:refs/heads/prototype/z")
     assert d == "deny" and "it isn't run on a `prototype/*` branch" in why and "submodules" not in why, why

@@ -44,7 +44,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import _old_python, issues, proc
+from . import _old_python, gitnames, issues, proc
 
 LOCK = Path(".claude/workflow/lock.json")
 SETTINGS = Path(".claude/settings.json")
@@ -642,10 +642,6 @@ def plan(kit: Path, mattpocock: Path | None, symlinks: list[str] | None = None) 
 GIT_TIMEOUT = 30  # seconds, for `git rev-parse HEAD` in a checkout
 
 
-_COMMIT_ID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")  # SHA-1, or SHA-256
-_GIT_REPO_ENV = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"}  # which repository git reads
-
-
 def _git_commit(path: Path) -> tuple[str | None, str | None]:
     """(the checkout's commit, None), or (None, why it is unknown), from what
     running `git -C <path> rev-parse HEAD` reported: it couldn't start (none
@@ -654,12 +650,12 @@ def _git_commit(path: Path) -> tuple[str | None, str | None]:
     line), or printed nothing or no commit id.
     The folder is given with `-C`, not as the working directory, so a folder
     git can't enter is git's failure, never a `git` missing (#1058). Only the
-    folder's own `.git` is read (`--git-dir=.git`, and no `_GIT_REPO_ENV`
+    folder's own `.git` is read (`--git-dir=.git`, and no `gitnames.GIT_REPO_ENV`
     variable passed on), so a folder inside another checkout, or a run inside
     a git hook, never gets another repository's commit. The lock records the
     commit as unknown rather than ending in a traceback (#333)."""
     cmd = "`git rev-parse HEAD`"
-    env = {k: v for k, v in os.environ.items() if k not in _GIT_REPO_ENV}
+    env = {k: v for k, v in os.environ.items() if k not in gitnames.GIT_REPO_ENV}
     env["LC_ALL"] = "C"  # git's own words untranslated, so "not a git repository" reads in any locale
     argv = ["git", "-C", str(path), "--git-dir=.git", "rev-parse", "HEAD"]
     done = proc.run(argv, env=env, timeout=GIT_TIMEOUT, stderr=True)
@@ -676,7 +672,7 @@ def _git_commit(path: Path) -> tuple[str | None, str | None]:
         return None, f"{cmd} failed (exit {done.code})" + (f": {_shown(first)}" if first else "")
     if not out:
         return None, f"{cmd} printed nothing"
-    if not _COMMIT_ID.fullmatch(out):
+    if not gitnames.is_commit_id(out, sha256=True):  # SHA-1 or SHA-256, as git prints it
         return None, f"{cmd} printed no commit id: {_shown(out)}"
     return out, None
 

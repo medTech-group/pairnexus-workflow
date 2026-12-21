@@ -14,6 +14,8 @@ from pathlib import Path
 import pytest
 
 from changelog_notes import entry
+from kit_text import _read
+from conftest import shown_whole
 from test_doctor import RULESET, _bin, _each_at_once, _lines, _prof, _project, _report, gh_routes
 from test_doctor_checkout_paths import _checks, _layout, _rulesets, _shown_both
 from test_doctor_github import _files
@@ -24,15 +26,6 @@ SIBLINGS = ("proj2", "proj-old", "proj+x", "proj x", "proj.", "proj (1)", "proj~
 DEVELOPER = {"WORKFLOW_EXPERIENCE": "developer"}
 
 
-def _whole(path):
-    """A given path as doctor names it, nothing taken out of it: whole, or
-    cut in its middle within 120 characters (`_shown_middle`), however long
-    pytest's tmp_path is."""
-    from workflow import doctor
-
-    return doctor._shown_middle(str(path), 120)
-
-
 # A folder beside the checkout whose name starts with the checkout's
 
 
@@ -41,7 +34,7 @@ def test_a_file_in_a_sibling_folder_is_named_whole_with_home_beside_or_above(tmp
     shown = _shown_both(tmp_path, lambda root: root.parent / name / "c.json")
     for flag in ("--checks", "--rulesets"):
         assert shown[(flag, "above")] == f"~/{name}/c.json", shown
-        assert shown[(flag, "beside")] == _whole(tmp_path / f"{flag[2:]}-beside" / "alex" / name / "c.json"), shown
+        assert shown[(flag, "beside")] == shown_whole(tmp_path / f"{flag[2:]}-beside" / "alex" / name / "c.json"), shown
 
 
 @pytest.mark.parametrize("name", ("proj-old", "proj x", "proj."))
@@ -51,7 +44,7 @@ def test_a_sibling_folder_given_itself_is_named_whole(tmp_path, name):
     (root.parent / name).mkdir()
     r = _report(tmp_path / "self", root, "--rulesets", str(root.parent / name), home=home)
     msgs = [ln["message"] for ln in r["lines"] if "the --rulesets file (" in ln["message"]]
-    assert msgs and all(f"the --rulesets file ({_whole(root.parent / name)})" in m for m in msgs), msgs
+    assert msgs and all(f"the --rulesets file ({shown_whole(root.parent / name)})" in m for m in msgs), msgs
 
 
 # A path that holds the checkout's path inside it
@@ -63,7 +56,7 @@ def test_a_given_path_around_the_checkouts_is_named_whole_with_home_above(tmp_pa
     root, home = _layout(tmp_path, "m", True)
     given = Path(f"{root.parent}/mirror{root}") / "c.json"
     r = _report(tmp_path / "m", root, "--rulesets", str(given), home=home)
-    assert _rulesets(r) == _whole(f"~/mirror{root}/c.json"), _rulesets(r)
+    assert _rulesets(r) == shown_whole(f"~/mirror{root}/c.json"), _rulesets(r)
 
 
 def _helpers(tmp_path, root, home):
@@ -112,7 +105,7 @@ def test_a_runs_file_in_a_sibling_folder_is_named_whole(tmp_path):
     root = _project(tmp_path)
     given = root.parent / "proj- x" / "runs.json"
     ln = _environments_line(tmp_path, root, "--runs", str(given), envs=_envs("Default"), path=_no_gh(tmp_path), env=DEV)
-    assert f"--runs {_whole(given)}: it isn't there" in ln["message"], ln
+    assert f"--runs {shown_whole(given)}: it isn't there" in ln["message"], ln
 
 
 # A given file's name, in the lines on checks, pull requests or runs that
@@ -313,7 +306,7 @@ def test_a_sibling_file_with_claude_project_dir_dot_is_named_whole(tmp_path):
     root, home = _layout(tmp_path, "dot", False)
     sibling = root.parent / "proj." / "c.json"
     r = _report(tmp_path / "dot", root, "--rulesets", str(sibling), home=home, env={"CLAUDE_PROJECT_DIR": "."})
-    assert _rulesets(r) == _whole(sibling), _rulesets(r)
+    assert _rulesets(r) == shown_whole(sibling), _rulesets(r)
 
 
 # `gh`'s error text
@@ -375,3 +368,22 @@ def test_the_changelog_has_a_note_under_unreleased():
     note = entry("#1062")
     for word in ("proj-old", "`proj x`", "`proj.`", "mirror", "`gh`", "`.`", "CLAUDE_PROJECT_DIR=."):
         assert word in note, (word, note)
+
+
+def test_the_architecture_page_names_where_the_path_ends_after_a_bare_separator():
+    # #1111: the page's `_relative` line names the end `_ENDS_SEP` gives after
+    # a separator with no name after it, the checkout shown as `.`, and keeps
+    # "never punctuation and a space mid-text" to the path with no separator
+    # after it (`_ENDS_BARE`), as the code does.
+    line, = [ln for ln in _read("docs/architecture/scripts--workflow.md").splitlines() if ln.startswith("- `_relative`")]
+    assert "`_ENDS_SEP`" in line and "`open /w/proj/, then` gives `open ., then`" in line, line
+    assert "#1111" in line, line
+    never = "never punctuation and a space mid-text"
+    assert line.count(never) == 1, line
+    clause = line.split(never)[0].rsplit(";", 1)[-1]  # the clause it ends
+    assert "no separator" in clause and "`_ENDS_BARE`" in clause and "`_ENDS_SEP`" not in clause, clause
+
+
+def test_the_changelog_has_a_note_for_the_page_line_under_unreleased():
+    note = entry("#1111")
+    assert "`_ENDS_SEP`" in note and "`open ., then`" in note and "scripts--workflow.md" in note, note

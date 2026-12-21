@@ -45,6 +45,7 @@ from pathlib import Path
 from typing import Any
 
 from . import charter as charter_mod
+from . import gitnames
 from . import issues as issues_mod
 from . import profile as profile_mod
 
@@ -91,8 +92,6 @@ def _iso(v) -> bool:
     return charter_mod._time(v) is not None
 
 
-_HEAD = re.compile(r"[0-9a-f]{40}")  # as merge-check reads a head
-
 # What `drop` takes: GitHub's answer to `PUT pulls/<n>/merge-async` with
 # `merge_action: merge_queue`, as #243 names them, and what it prints.
 DROP_ANSWERS = ("202-enqueued", "202-pending", "200-waiting", "200-merged", "409", "failed", "refused")
@@ -101,8 +100,8 @@ FAILED_LIMIT = 3
 
 
 def is_head(v) -> bool:
-    """A full commit SHA in lower case."""
-    return isinstance(v, str) and bool(_HEAD.fullmatch(v))
+    """A full commit SHA in lower case: SHA-1 only, as merge-check reads a head."""
+    return gitnames.is_commit_id(v)
 
 
 def _counts(v) -> bool:

@@ -8,6 +8,7 @@ relative to it. Through `workflow doctor --json`, as doctor's existing tests
 do (#69's files and fake `gh`)."""
 
 from changelog_notes import entry
+from conftest import shown_whole
 from kit_text import _read
 from test_doctor import RULESET, _each_at_once, _project, _report
 from test_doctor_github import _files
@@ -97,8 +98,7 @@ def test_a_file_in_a_sibling_folder_starting_with_the_checkouts_name_is_never_na
     shown = _shown_both(tmp_path, lambda root: root.parent / "proj2" / "c.json")
     for flag in ("--checks", "--rulesets"):
         assert shown[(flag, "above")] == "~/proj2/c.json", shown
-        beside = shown[(flag, "beside")]
-        assert beside.endswith("/alex/proj2/c.json") and beside.startswith(str(tmp_path)), shown
+        assert shown[(flag, "beside")] == shown_whole(tmp_path / f"{flag[2:]}-beside" / "alex" / "proj2" / "c.json"), shown
 
 
 def test_a_long_path_in_a_sibling_folder_is_cut_but_never_named_relative_to_the_checkout(tmp_path):

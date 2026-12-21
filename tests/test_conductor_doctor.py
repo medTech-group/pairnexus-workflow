@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from changelog_notes import since_0110
-from test_doctor import _project, _report
+from test_doctor import _line, _project, _report
 from test_doctor_github import _files
 from test_doctor_require_checks import MARKER, PROTECTED, SHA, _combined, _pr, _requiring, _run, _status
 from workflow import doctor
@@ -268,17 +268,21 @@ def test_preflight_gathers_the_base_branchs_check_runs_and_statuses_into_one_fil
     assert "gh api --paginate --slurp 'repos/<repo>/commits/<sha>/check-runs?per_page=100' > .workflow/check-runs.json" in checks
     # Side by side in one JSON list, as doctor's --checks takes them.
     assert "one JSON list" in checks and "> .workflow/checks.json" in checks
-    # A wrong checks file is silent, so the conductor looks at it first.
-    assert "a wrong one is silent" in checks
+    # Doctor names a checks file it couldn't use only where it reads one, and never sees
+    # check runs and statuses of different commits (#1061), so the conductor looks at it first.
+    assert "a wrong one is silent" not in checks
+    assert "Doctor names a file it couldn't use only on a protected base branch outside solo mode, and never sees check runs and statuses of different commits." in checks
     assert "`app`" in checks and "`slug`" in checks and "`total_count`" in checks
     assert "error body" in checks and "`head_sha`" in checks
 
 
-def test_without_the_checks_the_offer_cant_be_made_and_the_kickoff_says_so():
+def test_without_the_checks_the_offer_cant_be_made_and_doctors_line_says_so():
     checks = _checks_bullet()
     assert "leave `--checks` out" in checks
+    # #1061: doctor's `github.required_checks` says so itself (#329), so the kick-off adds no note.
+    assert "Either way, note that you left it out" not in checks
     kick = _require_checks_bullet()
-    assert "couldn't be read from this session" in kick and "a note, not a safety gap" in kick
+    assert "couldn't be read from this session" not in kick and "a note, not a safety gap" not in kick
 
 
 def test_preflight_gathers_the_open_pull_requests_in_full():
@@ -303,6 +307,8 @@ def test_the_redo_rule_covers_the_two_new_files():
     assert "`checks.json`" in redo and "`prs.json`" in redo
     # The checks file has its own one redo: once left out, it isn't fetched a third time.
     assert "once you've left `--checks` out, don't fetch it again" in redo
+    # Doctor names it only where it reads it (#1061).
+    assert "since doctor never names it" not in redo and "since doctor doesn't always name it" in redo
 
 
 def test_the_kickoff_offers_require_these_checks_first_or_go_ahead_without_them():
@@ -355,9 +361,24 @@ def test_upgrade_setup_agrees_that_the_conductor_never_requires_the_checks():
     assert "A conductor session never gets here" in which
 
 
-def test_the_note_when_the_checks_couldnt_be_read_is_given_in_words():
+def test_checks_that_couldnt_be_read_are_a_safety_gap_like_any_other_cant_check_line():
+    # #1061: the note that repeated doctor's line is gone; the pre-flight says how it reads that line.
     kick = _require_checks_bullet()
-    assert "> Which checks have run on `<base>` couldn't be read from this session, so if some aren't required yet" in kick
+    assert "> Which checks have run on `<base>` couldn't be read from this session" not in kick
+    gaps = _section(_doctor_block(), r"^- \*\*Every `gap` and every `cant_check` line is a safety gap\*\*", r"^- \*\*Notes\*\*")
+    assert ("Where doctor couldn't read the checks that ran on the base branch, `github.required_checks` says so: "
+            "`cant_check` where the profile lists checks and GitHub requires them all, a safety gap like any other, or a gap or note that keeps its status. "
+            "Doctor reads them for that line only on a protected base branch outside solo mode.") in gaps
+
+
+def test_doctor_makes_the_unread_checks_line_cant_check_only_where_the_pre_flight_says(tmp_path):
+    # What the pre-flight's words rest on, through the CLI (#329): a checks file doctor can't use
+    # makes the line `cant_check` on a protected base branch with every listed check required.
+    (tmp_path / "checks.json").write_text(json.dumps({"message": "Not Found"}))
+    root = _project(tmp_path / "p", profile=PROTECTED)
+    args = _files(tmp_path / "p", [_requiring("tests")]) + ["--checks", str(tmp_path / "checks.json")]
+    line = _line(tmp_path / "p", root, "github.required_checks", *args)
+    assert line["status"] == "cant_check" and "the --checks file (" in line["message"], line
 
 
 def test_the_conductor_never_changes_the_ruleset_or_merges_the_profile_pull_request():

@@ -57,3 +57,38 @@ def test_at_once_raises_what_a_call_raised():
 
     with pytest.raises(ValueError, match="call 2"):
         at_once([lambda: 1, bad, lambda: 3])
+
+
+# #1101: the one stub `git` and the one `vendor` runner the tests share.
+
+from conftest import run_vendor, stub_git  # noqa: E402
+
+
+def test_the_stub_git_comes_first_on_the_path_and_runs_its_body(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    path = stub_git(tmp_path, "echo stub \"$@\"")
+    assert path == f"{tmp_path / 'stub-bin'}:/usr/bin:/bin"
+    assert (tmp_path / "stub-bin/git").read_text() == "#!/bin/sh\necho stub \"$@\"\n"
+    got = subprocess.run(["git", "rev-parse", "HEAD"], env={"PATH": path}, capture_output=True, text=True)
+    assert (got.returncode, got.stdout) == (0, "stub rev-parse HEAD\n")
+
+
+def test_the_stub_git_keeps_a_body_that_ends_its_own_line(tmp_path):
+    stub_git(tmp_path, "exit 3\n")
+    assert (tmp_path / "stub-bin/git").read_text() == "#!/bin/sh\nexit 3\n"
+
+
+def test_the_stub_git_alone_on_the_path_with_its_own_first_line(tmp_path):
+    path = stub_git(tmp_path, "", shebang="#!/nonexistent/interp", rest_of_path=False)
+    assert path == str(tmp_path / "stub-bin")
+    assert (tmp_path / "stub-bin/git").read_text() == "#!/nonexistent/interp\n"
+    assert sorted(p.name for p in (tmp_path / "stub-bin").iterdir()) == ["git"]
+
+
+def test_run_vendor_names_the_project_last(tmp_path, monkeypatch):
+    from workflow import cli
+
+    seen = []
+    monkeypatch.setattr(cli, "main", lambda argv: seen.append(argv) or 7)
+    assert run_vendor("verify", "--json", project=tmp_path) == 7
+    assert seen == [["vendor", "verify", "--json", "--project", str(tmp_path)]]
