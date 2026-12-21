@@ -49,6 +49,22 @@ def _fresh_guard_budget(monkeypatch):
 
 
 @pytest.fixture
+def below_the_gate(monkeypatch):
+    """The guard's rules beneath its gate (#422). A test using this pins what
+    the rules decide for commands that hold forms off the gate's list (a word
+    the shell may change in a command not on its short list, `xargs`,
+    `find -exec … {}`, a variable read from text, …): through the hook such a
+    command is unsure, asked in an attended session and refused in a ticket
+    or conductor session whatever the rules decide, as
+    `tests/test_guard_gate.py` shows. Here the gate is read and its answer
+    set aside, so the rules' own decision is what the test sees."""
+    from workflow import guard
+
+    real = guard._gate
+    monkeypatch.setattr(guard, "_gate", lambda command: real(command) and None)
+
+
+@pytest.fixture
 def _no_user_git_config(monkeypatch, tmp_path):
     """The developer's global and system git configuration, and their own
     git files (`~/.config/git/ignore` and `attributes`), never reach the

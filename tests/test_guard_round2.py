@@ -88,6 +88,7 @@ def test_subshell_restores_the_directory(profile, tmp_path):
 
 
 @pytest.mark.parametrize("cd", ["cd -", "cd ~", "cd $X", "cd", "cd ~/x", "cd ${HOME}"])
+@pytest.mark.usefixtures("below_the_gate")
 def test_unknown_directory_refuses_relative_writes(cd, profile, tmp_path):
     d = ticket(profile, tmp_path, f"{cd} && echo {{}} > out.txt")
     assert d.action == "deny" and "directory can't be followed" in d.reason
@@ -95,6 +96,7 @@ def test_unknown_directory_refuses_relative_writes(cd, profile, tmp_path):
     assert ticket(profile, tmp_path, f"{cd} && ls").action == "allow"
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_known_ways_back_to_the_root(profile, tmp_path):
     for cd in ('cd "$(git rev-parse --show-toplevel)"', 'cd "$CLAUDE_PROJECT_DIR"', "cd /tmp"):
         assert ticket(profile, tmp_path, f"{cd} && echo x > out.txt").action == "allow", cd
@@ -104,6 +106,7 @@ def test_known_ways_back_to_the_root(profile, tmp_path):
 # ---------- 4. heredocs ----------
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_heredoc_delimiters_and_bodies(profile, tmp_path):
     assert ticket(profile, tmp_path, 'cat <<E"O"F > notes.md\ngit push origin main\nEOF').action == "allow"
     assert ticket(profile, tmp_path, "cat <<-'EOF' > n.md\n\tgit push origin main\n\tEOF").action == "allow"
@@ -401,6 +404,7 @@ def test_ticket_graphql_mutations(q, ok, profile, tmp_path):
     assert (d.action == "allow") is ok, (q, d.reason)
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_api_base_rename_default_branch_and_other_repos(profile, tmp_path):
     for role in ("ticket", "conductor"):
         assert denied(profile, tmp_path, "gh api -X POST repos/acme/demo/branches/main/rename -f new_name=x", role=role)
@@ -615,6 +619,7 @@ ORDINARY = [
 
 
 @pytest.mark.parametrize("cmd", ORDINARY)
+@pytest.mark.usefixtures("below_the_gate")
 def test_ordinary_work_allowed(cmd, profile, tmp_path):
     d = ticket(profile, tmp_path, cmd)
     assert d.action == "allow", (cmd, d.reason)

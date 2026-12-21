@@ -37,6 +37,7 @@ def ticket(profile, tmp_path, cmd):
         "gh api -X POST /repos/acme/demo/pulls/12/ccr/ready_for_review",
     ],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_a_ticket_session_may_mark_a_pull_request_ready_for_review(profile, tmp_path, cmd):
     d = ticket(profile, tmp_path, cmd)
     assert d.action == "allow", d.reason

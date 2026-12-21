@@ -139,6 +139,7 @@ def test_a_git_add_of_docs_beside_an_unrelated_code_change_goes_through(tmp_path
         "GIT_LITERAL_PATHSPECS=1 git add docs && git commit -m x",
     ],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_a_git_add_it_cant_read_plainly_counts_every_change(tmp_path, monkeypatch, capsys, command):
     """It counts as carrying every changed and untracked file: refused with
     a code change, through with docs only."""
@@ -287,6 +288,7 @@ def test_a_git_add_after_the_commit_that_may_run_first(proj, monkeypatch, capsys
         ("xargs", ""),
     ],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_xargs_add_with_its_own_options_and_docs_only_goes_through(proj, monkeypatch, capsys, xargs, tail):
     """xargs's options read as GNU's getopt reads them: its replace word stands in its paths, not its subcommand, and
     the rest are ordinary: no push, and docs only."""
@@ -549,6 +551,7 @@ def test_a_push_beside_xargs_git_is_refused(proj, monkeypatch, capsys):
         "git commit -m d && echo push | xargs --frobnicate git log",
     ],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_a_git_command_that_may_itself_be_the_push_beside_a_commit_is_refused(proj, monkeypatch, capsys, command):
     for role in (None, "conductor"):
         d, why = hook(monkeypatch, capsys, proj, command, role)
@@ -727,6 +730,7 @@ def test_under_any_or_absent_a_prototype_branch_decides_as_today(tmp_path, monke
 
 @pytest.mark.parametrize("code_writers", ["any", None])
 @pytest.mark.parametrize("role", [None, "conductor"])
+@pytest.mark.usefixtures("below_the_gate")
 def test_under_any_or_absent_every_case_decides_as_today(tmp_path, monkeypatch, capsys, code_writers, role):
     root = _clone(tmp_path, code_writers)
     git(root, "config", "branch.feature.remote", "origin")

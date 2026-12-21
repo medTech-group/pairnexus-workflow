@@ -79,6 +79,8 @@ The guard also recognises ticket sessions by their branch (`run.ticket_branch`) 
 
 **Release gate (item 10):** the release gate runs this step at every release, after the ruleset's refusal (the kit's own `release-gate` skill, from #36's ticket #92). It compares Claude Code's tools reference with the list above. A tool that runs commands or programs and is missing from the list above is a finding that fails the gate: it is added to the guard's matcher and checks in a fix release. Any other missing tool is a note in the gate's report. A test keeps the list above the same as the matcher, in a vendored project's settings and in the plugin's hooks file. So comparing with the list is comparing with the guard.
 
+**The gate in front of it** (#422): a command is allowed only when a strict reader of its own (`shellgate.py`) reads all of it as forms on a short list, and splits it into the same simple commands as the reader below. Anything else is unsure: asked in an attended session, refused in a ticket or conductor session unless a reading refuses it, with the form it couldn't place and a plainer way to write it. A word the shell may change (a variable, a glob, a brace list) stands only in the arguments of commands that never run them (`ls`, `cat`, `grep`, `rm`, `cp`, `pytest` and the like) and in a loop's word list; `xargs` and `find -exec … {}` are unsure, and text the shell reads a second time passes the gate itself.
+
 It reads each command the way a shell would, well enough to catch a well-meaning session's mistakes and the obvious tricks:
 - operators and subshells wherever they sit (`;(`, `&&(`, `$(…)`, backticks, `<(…)`, function bodies);
 - heredocs (scanned when they feed a shell, or when their delimiter can't be read);

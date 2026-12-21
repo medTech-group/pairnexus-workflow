@@ -270,6 +270,7 @@ def test_recursion_off_decides_as_today(tmp_path, monkeypatch, capsys, command, 
 
 
 @pytest.mark.parametrize("command, settings", ON)
+@pytest.mark.usefixtures("below_the_gate")
 def test_no_submodules_decides_as_today(tmp_path, monkeypatch, capsys, command, settings):
     root = _clone(tmp_path)
     _set(root, settings)
@@ -678,6 +679,7 @@ def test_other_parts_with_recursion_off_decide_as_today(subs, monkeypatch, capsy
 
 @pytest.mark.parametrize("settings", [(), ("push.recurseSubmodules", "no"), ("submodule.recurse", "false")])
 @pytest.mark.parametrize("before", UNSURE)
+@pytest.mark.usefixtures("below_the_gate")
 def test_other_parts_the_guard_cant_be_sure_of_fail_closed(subs, monkeypatch, capsys, before, settings):
     """Beside a part the guard can't be sure leaves what git reads unchanged,
     a push without `--no-recurse-submodules` is one it can't tell about,
@@ -891,6 +893,7 @@ def test_the_guard_round_3_f(tmp_path, monkeypatch, capsys):
         "find docs -name '*.md' | xargs wc -l && ",
     ],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_the_guard_round_3_g(tmp_path, monkeypatch, capsys, before):
     """The guard (round 3)."""
     root = _clone(tmp_path)

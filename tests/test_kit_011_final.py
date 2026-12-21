@@ -313,6 +313,7 @@ def test_ticket_never_prints_the_token(cmd, profile, tmp_path):
         "git log -1 --format=%H",
     ],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_ordinary_ticket_commands_still_run(cmd, profile, tmp_path):
     assert act(profile, tmp_path, cmd, role="ticket").action == "allow", cmd
 

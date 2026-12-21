@@ -78,6 +78,7 @@ def test_attended_posts_are_left_alone(bare, marked, profile, tmp_path):
     assert act(profile, tmp_path, bare, role="attended", branch="main").action == "allow", bare
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_marker_found_in_body_files_and_reads(profile, tmp_path):
     (tmp_path / "marked.md").write_text(f"Notes for #201\n\n{M}\n")
     (tmp_path / "bare.md").write_text("Notes for #201\n")

@@ -80,7 +80,22 @@ _UNSURE_COMMANDS = {
     "runuser": "`runuser`, which runs its command as the gate doesn't follow",
     "fish": "`fish`",
     "busybox": "`busybox`",
+    "hash": "`hash`, which changes what a later command word runs",
+    "-": "`-`, which zsh runs as a precommand",
+    "repeat": "zsh's `repeat`",
+    "foreach": "zsh's `foreach`",
+    "setopt": "zsh's `setopt`, which changes how the shell reads later text",
+    "unsetopt": "zsh's `unsetopt`, which changes how the shell reads later text",
+    "emulate": "zsh's `emulate`, which changes how the shell reads later text",
+    "zmodload": "zsh's `zmodload`",
+    "autoload": "zsh's `autoload`",
 }
+# Variables that change how the shell itself runs, reads or moves: never set in a command the gate allows.
+_SHELL_STATE = frozenset({"BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "CDPATH", "OLDPWD", "PS4", "PROMPT_COMMAND", "BASH_XTRACEFD"})
+# … and these, set for the rest of the command, or for `cd` or a shell (as a prefix, `HOME=x git …`, they reach
+# only that program, after the shell has read its words).
+_SHELL_LATER = frozenset({"GLOBIGNORE", "IFS", "HOME", "PATH", "FPATH", "ZDOTDIR"})
+_MOVERS = frozenset({"cd", "pushd", "popd"})
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "mksh", "ash"})
 # Wrappers the gate follows: the options taking the next word, the flags, and the words before the command.
 _WRAPPERS: dict[str, tuple[frozenset, frozenset, int]] = {
@@ -95,6 +110,8 @@ _WRAPPERS: dict[str, tuple[frozenset, frozenset, int]] = {
     "unbuffer": (frozenset(), frozenset(), 0),
     "stdbuf": (frozenset({"-i", "-o", "-e"}), frozenset(), 0),
     "ionice": (frozenset({"-c", "-n"}), frozenset({"-t"}), 0),
+    "noglob": (frozenset(), frozenset(), 0),
+    "nocorrect": (frozenset(), frozenset(), 0),
 }
 _RESERVED = frozenset({"if", "then", "elif", "else", "fi", "for", "while", "do", "done", "case", "esac", "in", "{", "}", "!", "[[", "]]", "time", "function", "until", "select", "coproc"})
 _PARAM_OPS = (":-", ":+", ":=", ":?", "##", "%%", "//", "/#", "/%", "-", "+", "=", "?", "#", "%", "/")
@@ -105,7 +122,7 @@ _ARITH = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01234567
 _ENV_S = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./,:=+@%^- ")
 _WORD_END = frozenset(" \t\n;&|()<>")
 _MAX_DEPTH = 40
-_COMMIT_START = re.compile(r"\"\$\(cat <<'([A-Za-z_][A-Za-z0-9_]*)'\n")
+_COMMIT_START = re.compile(r"\"\$\(cat <<(-?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2\n")
 
 
 class Unsure(Exception):
@@ -132,8 +149,8 @@ class Gated:
         if u is None:
             return ""
         return (
-            f"the guard can't be sure how the shell reads this command: it can't place {u.form}, which isn't one of the "
-            f"forms it reads exactly. {u.plainer}"
+            f"the guard can't be sure how the shell reads this command: it can't place {u.form} among the forms it reads "
+            f"exactly. {u.plainer}"
         )
 
 
@@ -724,8 +741,11 @@ class _Reader:
             if not self.redirect():
                 return
 
+    last_redirect = 0  # where the last redirect read started
+
     def redirect(self) -> bool:
         """A redirect at self.i, read; False when there is none."""
+        self.last_redirect = self.i
         m = re.compile(r"[0-9]*(?=[<>])").match(self.s, self.i)
         if not m or m.end() >= self.n:
             return False
@@ -737,6 +757,8 @@ class _Reader:
             self.i = j + (3 if strip else 2)
             self.heredoc(strip)
             return True
+        if re.compile(r"<[0-9]*-[0-9]*>").match(self.s, j):
+            raise Unsure("`<…-…>`, which zsh reads as a numeric glob", "Quote it, or put blanks around a redirect.")
         if self.s.startswith(">(", j) or self.s.startswith("<(", j):
             raise Unsure("a process substitution (`<( … )` or `>( … )`)", "Write the output to a file first, and read the file.")
         for op in (">&", "<&"):
@@ -760,8 +782,12 @@ class _Reader:
                 return True
         return False
 
+    heredoc_given = False  # the simple command being read has a heredoc
+    stdin_given = False  # … or a heredoc, or a `<` file
+
     def simple(self) -> None:
         mark = len(self.pending)
+        prefixed: list[str] = []  # the names assigned before the command word
         words: list[_W] = []
         assigns: list[_W] = []
         array = False
@@ -777,6 +803,7 @@ class _Reader:
             if self.at() == "(":
                 raise Unsure("a `(` glued to a word, or after a command's words", "Put the group at the start of a command, or quote the `(`.")
             if self.redirect():
+                self.stdin_given = self.stdin_given or bool(re.match(r"[0-9]*<", self.s[self.last_redirect : self.last_redirect + 4]))
                 continue
             if not words:
                 m = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)(\[[A-Za-z0-9_]*\])?\+?=").match(self.s, self.i)
@@ -798,7 +825,8 @@ class _Reader:
                         v.value = ""
                     else:
                         v = self.word()
-                    self.set_kind(name, "num" if (v.value is not None and re.fullmatch(r"-?[0-9]+", v.value)) or v.arith_only else "text")
+                    self.set_kind(name, "num" if (v.value is not None and re.fullmatch(r"-?[0-9]+", v.value)) or v.arith_only else "text", prefix=True)
+                    prefixed.append(name)
                     self.check_values([v])
                     v.value = None if v.value is None else m.group(0) + v.value
                     assigns.append(v)
@@ -808,7 +836,13 @@ class _Reader:
             if self.pending:
                 return
             raise Unsure(f"`{self.at() or 'the end'}` where a command should start", "Write the command more simply.")
+        self.heredoc_given = len(self.pending) > mark
+        first = words[0].value if words else None
+        if not words or first is None or first.rsplit("/", 1)[-1] in _MOVERS | _SHELLS:
+            for name in prefixed:
+                self.set_kind(name, "text" if self.kinds.get(name) == "text" else "num")
         self.check_command(words, assigns)
+        self.heredoc_given = self.stdin_given = False
         values = [w.value for w in words]
         for hd in self.pending[mark:]:
             hd.short = self.on_short_list(values)
@@ -934,6 +968,10 @@ class _Reader:
         if self.i == start:
             raise Unsure(f"`{self.at() or 'the end'}` where a word should be", "Write the command more simply.")
         raw = self.s[start : self.i]
+        if raw in ("{", "}"):
+            raise Unsure("a lone brace, which zsh may read as a group's end", "Quote it: `'}'`.")
+        if raw.startswith("="):
+            changes = True  # zsh's `=cmd`, the path of `cmd`
         w = _W(None if changes else "".join(out), "".join(static), names, bare=bare and not changes, raw=raw)
         w.arith_only = arith_only and raw.startswith("$") and (raw.startswith("$((") or raw.startswith("$["))
         return w
@@ -942,13 +980,15 @@ class _Reader:
         """The kit's commit form at self.i, `"$(cat <<'EOF'⏎…⏎EOF⏎)"`: the index after it, or None when it isn't
         there. Its body is fixed text, ended by the first line that is its delimiter (or the delimiter and `)"`)."""
         m = _COMMIT_START.match(self.s, self.i)
-        if not m or m.end() > self.n:
+        if not m or m.end() > self.n or not m.group(2):
             return None
-        delim, k = m.group(1), m.end()
+        strip, delim, k = bool(m.group(1)), m.group(3), m.end()
         while k < self.n:
             e = self.s.find("\n", k)
             e = self.n if e < 0 or e > self.n else e
-            line = self.s[k:e]
+            full = self.s[k:e]
+            line = full.lstrip("\t") if strip else full
+            k += len(full) - len(line)
             if line == delim:
                 end = e + 3
                 if self.s.startswith(')"', e + 1) and end <= self.n and (end == self.n or self.s[end] in _WORD_END):
@@ -1116,7 +1156,9 @@ class _Reader:
 
     # ---------- variables ----------
 
-    def set_kind(self, name: str, kind: str) -> None:
+    def set_kind(self, name: str, kind: str, prefix: bool = False) -> None:
+        if name in _SHELL_STATE or name in _SHELL_LATER and not prefix:
+            raise Unsure(f"setting `{name}`, which changes how the shell runs", f"Leave `{name}` as it is.")
         if self.kinds.get(name) != "text":
             self.kinds[name] = kind
         if kind == "text" and name in self.arith_names:
@@ -1145,7 +1187,7 @@ class _Reader:
         name = values[0]
         if name in SHORT_LIST:
             return True
-        return name == "python3" and values[1:3] == ["-m", "pytest"]
+        return name in ("python3", "python") and values[1:3] == ["-m", "pytest"]
 
     def check_command(self, words: list[_W], assigns: list[_W]) -> None:
         if not words:
@@ -1167,9 +1209,13 @@ class _Reader:
         for a in assigns:
             if a.value is None:
                 raise _plain_word(f"an assignment the shell may change before `{name}`")
-        for w in words:
+        for k, w in enumerate(words):
+            if w.commit_form and name not in ("git", "gh"):
+                raise _plain_word("the commit form (`\"$(cat <<'EOF' … EOF)\"`) in a command other than `git` or `gh`")
             if w.value is None and not w.commit_form:
-                raise _plain_word(f"a word the shell may change (`{w.raw[:40]}`) in `{name}`, which isn't on the gate's short list")
+                raise _plain_word(f"a word the shell may change (`{w.raw[:40]}`) in `{name}`, a command not on the gate's short list")
+        if any(w.commit_form for w in words):
+            return
         self.check_run(values, words)
 
     def check_run(self, values: list, words: list[_W], depth: int = 0) -> None:
@@ -1202,6 +1248,20 @@ class _Reader:
         if base == "find":
             if any(v in ("-exec", "-execdir", "-ok", "-okdir") for v in values) and any("{}" in (v or "") for v in values):
                 raise Unsure("`find -exec` with `{}`, which builds a command from the files it finds", "List the files with `find`, then run the command on them by name.")
+            k = 0
+            while k < len(values):
+                if values[k] in ("-exec", "-execdir", "-ok", "-okdir"):
+                    j = k + 1
+                    while j < len(values) and values[j] not in (";", "+"):
+                        j += 1
+                    if j > k + 1:
+                        self.check_run(values[k + 1 : j], [], depth + 1)
+                    k = j
+                k += 1
+            return
+        if base in (".", "source"):
+            if self.stdin_given or any(v.startswith(("/dev/", "/proc/")) for v in values[1:]):
+                raise Unsure(f"`{base}` reading its commands from its input", "Write the commands in the command itself.")
             return
         if base == "eval":
             self.again(" ".join(values[1:]), "eval")
@@ -1252,7 +1312,7 @@ class _Reader:
 
     def shell(self, values: list) -> None:
         k = 1
-        code = False
+        code = stdin = False
         while k < len(values) and values[k].startswith("-") and values[k] != "-":
             v = values[k]
             if v in ("--login", "--norc", "--noprofile", "--posix"):
@@ -1267,11 +1327,16 @@ class _Reader:
             if not re.fullmatch(r"-[cexulisv]+", v):
                 raise Unsure(f"`{values[0]}` with the option `{v}`", f"Run `{values[0]} -c '…'` with its options apart.")
             code = code or "c" in v
+            stdin = stdin or "s" in v
             k += 1
         if code:
             if k >= len(values):
                 raise Unsure(f"`{values[0]} -c` with no command", "Give the command after `-c`.")
             self.again(values[k], f"{values[0]} -c")
+            return
+        script = values[k] if k < len(values) else None
+        if script is not None and script.startswith(("/dev/", "/proc/")) or (script is None or stdin) and not self.heredoc_given:
+            raise Unsure(f"`{values[0]}` reading its commands from its input", f"Run `{values[0]} -c '…'` with the commands written out.")
 
     def env(self, values: list, depth: int) -> None:
         k = 1
@@ -1298,8 +1363,14 @@ class _Reader:
                 raise Unsure(f"`env` with the option `{v}`", "Write `env`'s options apart and in full, or run the command without `env`.")
             else:
                 break
+        names = []
         while k < len(values) and re.match(r"[A-Za-z_][A-Za-z0-9_]*=", values[k]):
+            names.append(values[k].partition("=")[0])
+            self.set_kind(names[-1], "text", prefix=True)
             k += 1
+        if names and (k >= len(values) or values[k].rsplit("/", 1)[-1] in _MOVERS | _SHELLS):
+            for name in names:
+                self.set_kind(name, "text")
         rest = split + values[k:]
         if rest:
             self.check_run(rest, [], depth + 1)
@@ -1332,4 +1403,6 @@ def read(command: str) -> Gated:
         return Gated(u, r.cmds)
     except RecursionError:
         return Gated(Unsure("nesting too deep", "Split the command into simpler ones."), [])
+    except Exception as e:  # anything the gate didn't foresee fails closed
+        return Gated(Unsure(f"a form the gate failed to read ({type(e).__name__})", "Write the command more simply."), [])
     return Gated(None, r.cmds)

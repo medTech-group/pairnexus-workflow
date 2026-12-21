@@ -125,6 +125,7 @@ def test_a_revert_of_a_plain_commit_on_the_base_goes_through(proj, monkeypatch, 
     assert hook(monkeypatch, capsys, proj, PUSH) == ("allow", "")
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_a_revert_in_progress_is_judged_by_the_revert_rule(proj, monkeypatch, capsys):
     """`git revert --no-commit` leaves `REVERT_HEAD`: finishing it is judged
     by the revert rule, the commit's own message aside."""
@@ -219,6 +220,7 @@ def test_finishing_a_revert_other_than_as_it_stands_is_refused(proj, monkeypatch
         "GIT_EDITOR=true git revert --continue", "EDITOR=: git commit --no-edit", "GIT_LITERAL_PATHSPECS=1 git commit --no-edit",
     ],
 )  # fmt: skip
+@pytest.mark.usefixtures("below_the_gate")
 def test_reads_before_finishing_a_revert_change_nothing(proj, monkeypatch, capsys, command):
     merge = _merge_pr(proj)
     _feature(proj)

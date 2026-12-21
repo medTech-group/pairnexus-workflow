@@ -421,30 +421,65 @@ def test_the_command_is_read_in_one_pass(tmp_path, monkeypatch, capsys):
     assert 0 < len(whole) < 20, len(whole)
 
 
-def test_arithmetic_is_read_in_one_pass(tmp_path, monkeypatch, capsys):
-    """Many arithmetic expansions in one line read in time, each once."""
-    import time
+def _lines_read(command):
+    """How many lines of the guard's readers (its lexer and the gate) run to
+    read `command`: a count, never a time, so it can't fail by chance."""
+    import sys
+    from pathlib import Path as _P
 
+    from workflow import guard as guard_mod
+
+    count = [0]
+
+    def tracer(frame, event, arg):
+        if not frame.f_code.co_filename.endswith(("guard.py", "shellgate.py")):
+            return None
+
+        def local(frame, event, arg):
+            if event == "line":
+                count[0] += 1
+            return local
+
+        return local
+
+    sys.settrace(tracer)
+    try:
+        guard_mod._gate(command)
+        guard_mod.segments(command, _P("."))
+    finally:
+        sys.settrace(None)
+    return count[0]
+
+
+def _linear(unit, n, *, head="", tail=""):
+    """Reading `unit` four times as often takes at most about four times the lines: never a rescan per unit."""
+    small = _lines_read(head + unit * n + tail)
+    large = _lines_read(head + unit * (4 * n) + tail)
+    assert large <= 6 * small, (unit[:20], small, large)
+
+
+def test_arithmetic_is_read_in_one_pass(tmp_path, monkeypatch, capsys):
+    """Many arithmetic expansions in one line are read, each once."""
     root = _clone(tmp_path)
-    command = "echo " + "$(( 1 << 2 )) $[ 3 ] " * 2000 + "; " + COMMIT
-    started = time.monotonic()
-    _judged(monkeypatch, capsys, root, command)
-    assert time.monotonic() - started < 10
+    _judged(monkeypatch, capsys, root, "echo " + "$(( 1 << 2 )) $[ 3 ] " * 2000 + "; " + COMMIT)
+    _linear("$(( 1 << 2 )) $[ 3 ] ", 100, head="echo ", tail="; " + COMMIT)
 
 
 @pytest.mark.parametrize(
-    "command",
-    ['echo "' + "$[" * 20000 + '"; {c}', "if " * 10000 + "x" + " (a)" * 10000 + "; {c}"],
+    "command,unit",
+    [('echo "' + "$[" * 20000 + '"; {c}', "$["), ("if " * 10000 + "x" + " (a)" * 10000 + "; {c}", None)],
 )
-def test_a_long_command_is_read_in_time(tmp_path, monkeypatch, capsys, command):
+def test_a_long_command_is_read_in_time(tmp_path, monkeypatch, capsys, command, unit):
     """Each `$[` in a double-quoted string and each `(` is read once, never
     by reading the rest of the command or of its words again."""
-    import time
-
     root = _clone(tmp_path)
-    started = time.monotonic()
     _judged(monkeypatch, capsys, root, command.replace("{c}", COMMIT))
-    assert time.monotonic() - started < 5
+    if unit:
+        _linear(unit, 200, head='echo "', tail='"; ' + COMMIT)
+    else:
+        small = _lines_read("if " * 200 + "x" + " (a)" * 200 + "; " + COMMIT)
+        large = _lines_read("if " * 800 + "x" + " (a)" * 800 + "; " + COMMIT)
+        assert large <= 6 * small, (small, large)
 
 
 def test_strings_nested_deep_in_a_double_quoted_parameter_are_read(tmp_path, monkeypatch, capsys):

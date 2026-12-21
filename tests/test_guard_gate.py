@@ -158,6 +158,10 @@ OFF_LIST = [
     ("bash -c \"git status $x\"", "`bash`", "literally"),
     ("cat <<EOF\nEO\\\nF\nEOF", "backslash", "backslash"),
     ("alias g=git", "`alias`", "in full"),
+    ("printf 'git status' | bash", "`bash` reading its commands", "-c"),
+    ("bash /dev/stdin <<'EOF'\ngit status\nEOF", "`bash` reading its commands", "-c"),
+    ("eval \"$(cat <<'EOF'\ngit status\nEOF\n)\"", "commit form", "literally"),
+    ("find docs -exec bash -c 'git status \"$x\"' ';'", "`bash -c`", "literally"),
 ]
 
 
@@ -386,4 +390,4 @@ def test_the_commands_the_guard_reads_are_those_the_shell_runs(tmp_path, shell):
 
 def test_the_changelog_notes_it():
     text = entry("#422")
-    assert "gate" in text and "short list" in text, text
+    assert "shellgate.py" in text and "short list" in text and "#1185" in text, text

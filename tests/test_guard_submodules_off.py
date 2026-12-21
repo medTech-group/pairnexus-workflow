@@ -71,6 +71,7 @@ def _plain(tmp_path):
 
 
 @pytest.mark.parametrize("command, settings", OFF)
+@pytest.mark.usefixtures("below_the_gate")
 def test_recursion_turned_off_decides_as_on_the_base(tmp_path, monkeypatch, capsys, command, settings):
     """The same push with recursion off decides as today: as the same push
     in a repository with no submodules decides, by what it sends."""

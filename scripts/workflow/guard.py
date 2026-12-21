@@ -5,7 +5,10 @@ cloud environment for ticket sessions, and CODEOWNERS on protected paths
 (docs/enforcement.md). The guard catches a well-meaning session's mistakes and
 the obvious tricks, says plainly why, and never blocks ordinary work.
 
-**How it reads a command.** Its own shell lexer: quotes, escapes, `$'…'`,
+**How it reads a command.** First the gate (`shellgate`, #422): a strict
+reader of a short list of forms reads the whole command, and anything it can't
+place, or a split into simple commands that differs from the lexer's, makes
+the command unsure (`_gate`). Then its own shell lexer: quotes, escapes, `$'…'`,
 comments, line continuations, fd redirects (`2>&1` is one redirect), glued
 operators (`);`, `&&(`), heredocs (the delimiter read whole, quotes removed;
 the body kept as data unless a shell reads it, or its delimiter can't be
@@ -586,8 +589,9 @@ def _read_delim(s: str, i: int) -> tuple[str, bool, int]:
 
 
 def _join_lines(text: str) -> str:
-    """Text with its backslash-newlines taken out, an escaped backslash
-    kept (#1125)."""
+    """Text with its backslash-newlines taken out, as bash joins them before
+    it reads anything, an escaped backslash kept (#1125): the one join the
+    guard makes (`_expansions`, `_unfollowed`)."""
     if "\\\n" not in text:
         return text
     out: list[str] = []
@@ -6167,10 +6171,11 @@ def check_bash(
     cwd: str | os.PathLike | None = None,
     code: "_Code | None" = None,
 ) -> Decision:
-    """`_check_bash`'s decision, and where the guard can't be sure where a
-    comment starts (a `#` that zsh, or bash inside `${…}`, may read as part
-    of a word, so what follows it may run): a refusal it reached stands;
-    else asked in an attended session, refused in a ticket or conductor's."""
+    """`_check_bash`'s decision, and where the gate leaves the command unsure
+    (`_gate`, #422), or the guard can't be sure where a comment starts (a `#`
+    that zsh, or bash inside `${…}`, may read as part of a word, so what
+    follows it may run): a refusal it reached stands; else asked in an
+    attended session, refused in a ticket or conductor's."""
     unsure: list[str] = []
     gate = _gate(command)
     token = _COMMENT_UNSURE.set(unsure)
@@ -8476,7 +8481,7 @@ def _unfollowed(segs: list[Seg], command: str) -> str | None:
     assigned = next((s.assigns[0].partition("=")[0].removesuffix("+") for s in segs if not s.words and s.assigns), None)
     if assigned:
         return f"it sets `{_brief(assigned)}` for the rest of the command{alone}"
-    joined = command.replace("\\\n", "")  # bash joins a backslash-newline before it reads anything
+    joined = _join_lines(command)  # bash joins a backslash-newline before it reads anything
     if _CURRENT_SHELL_SUB.search(joined):
         return f"it runs a command substitution in the shell itself (`${{ …; }}`){alone}"
     # zsh reads a `(` after a word as glob qualifiers, some of which run code in the shell (`*(e:…:)`): where it
