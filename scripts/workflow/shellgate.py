@@ -178,6 +178,7 @@ class _W:
     bare: bool = False  # unquoted plain characters only
     raw: str = ""
     arith_only: bool = False  # nothing but one `$(( … ))` or `$[ … ]`
+    splits: bool = False  # the shell may make it more words, or none: an unquoted expansion, glob or brace, or `"$@"`
 
 
 @dataclass
@@ -225,6 +226,32 @@ def _system_path(path: str) -> bool:
     if p.startswith("//"):
         p = "/" + p.lstrip("/")
     return p in ("/dev", "/proc") or p.startswith(("/dev/", "/proc/"))
+
+
+# `[`'s and `test`'s operators: one taking one operand, and one taking two.
+_UNARY = frozenset("! -a -b -c -d -e -f -g -h -k -n -p -r -s -t -u -w -x -z -G -L -N -O -S".split())
+_BINARY = frozenset("= == != < > -eq -ne -lt -le -gt -ge -nt -ot -ef".split())
+
+
+def _test_v() -> Unsure:
+    return Unsure("`-v` or `-R` in a test, which reads its operand again as a subscript", "Test the variable with `[ -n \"${NAME+x}\" ]`.")
+
+
+def _test(values: list, splits: list) -> None:
+    """`[`'s and `test`'s words: never `-v` or `-R`; and a word the shell may change only as an operand whose place a
+    literal operator fixes (`[ "$x" ]`, `[ -n "$x" ]`, `[ "$a" = "$b" ]`), never one the shell may split."""
+    args, sp = values[1:], splits[1:]
+    if values[0].rsplit("/", 1)[-1] == "[" and args and args[-1] == "]":
+        args, sp = args[:-1], sp[:-1]
+    if any(a in ("-v", "-R") for a in args):
+        raise _test_v()
+    if all(a is not None for a in args):
+        return
+    if any(sp):
+        raise Unsure("a word the shell may split in a test", 'Quote the variable in the test: `"$x"`.')
+    n = len(args)
+    if not (n == 1 or n == 2 and args[0] in _UNARY or n == 3 and args[1] in _BINARY):
+        raise Unsure("a test whose operator the shell may change", 'Write the test\'s operator literally, with one quoted variable on each side: `[ -n "$x" ]`, `[ "$a" = "$b" ]`.')
 
 
 def _printf(values: list) -> None:
@@ -747,6 +774,8 @@ class _Reader:
         for k, w in enumerate(words):
             if w.raw in ("=~",):
                 raise Unsure("`=~` inside `[[ … ]]`", "Match with `grep`, or `case`.")
+            if w.raw in ("-v", "-R"):
+                raise _test_v()
             if w.raw in ("-eq", "-ne", "-lt", "-le", "-gt", "-ge"):
                 for o in (words[k - 1] if k else None, words[k + 1] if k + 1 < len(words) else None):
                     if o is not None:
@@ -946,6 +975,7 @@ class _Reader:
         bare = True
         first = True
         arith_only = False
+        splits = False
         end = self.commit_form()
         if end is not None:
             self.i = end
@@ -982,9 +1012,11 @@ class _Reader:
                 raise Unsure("`$\"…\"` quoting", "Use double quotes.")
             elif c == '"':
                 bare = False
+                q = self.i
                 v = self.dquoted(names, static)
                 if v is None:
                     changes = True
+                    splits = splits or "@" in self.s[q : self.i]
                 else:
                     out.append(v)
             elif c == "`":
@@ -992,7 +1024,7 @@ class _Reader:
             elif c == "$":
                 bare = False
                 arith_only = first and (self.starts("$((") or self.starts("$["))
-                changes = True
+                changes = splits = True
                 static.append("\0")
                 self.dollar(names, quoted=False)
                 if arith_only and not (self.eof() or self.at() in _WORD_END):
@@ -1002,17 +1034,17 @@ class _Reader:
                 static.append(c)
                 self.i += 1
             elif c in "*?[":
-                changes = True
+                changes = splits = True
                 bare = False
                 static.append(c)
                 self.i += 1
             elif c in "{}":
-                changes = True
+                changes = splits = True
                 bare = False
                 static.append(c)
                 self.i += 1
             elif c == "~" and (not out or (self.s[self.i - 1] in "=:" and self.i - 1 >= start)):
-                changes = True
+                changes = splits = True
                 bare = False
                 static.append(c)
                 self.i += 1
@@ -1031,8 +1063,8 @@ class _Reader:
         if raw in ("{", "}"):
             raise Unsure("a lone brace, which zsh may read as a group's end", "Quote it: `'}'`.")
         if raw.startswith("="):
-            changes = True  # zsh's `=cmd`, the path of `cmd`
-        w = _W(None if changes else "".join(out), "".join(static), names, bare=bare and not changes, raw=raw)
+            changes = splits = True  # zsh's `=cmd`, the path of `cmd`
+        w = _W(None if changes else "".join(out), "".join(static), names, bare=bare and not changes, raw=raw, splits=splits)
         w.arith_only = arith_only and raw.startswith("$") and (raw.startswith("$((") or raw.startswith("$["))
         return w
 
@@ -1263,6 +1295,8 @@ class _Reader:
         if self.on_short_list(values):
             if name == "printf":
                 _printf(values)
+            if name in ("[", "test"):
+                _test(values, [w.splits for w in words])
             return
         for a in assigns:
             if a.value is None:
@@ -1295,6 +1329,13 @@ class _Reader:
             return
         if base == "printf":
             _printf(values)
+            return
+        if base in ("[", "test"):
+            _test(values, [False] * len(values))
+            return
+        if base == "unset":
+            if any("[" in v for v in values[1:]):
+                raise Unsure("`unset` with a subscript, which the shell reads again", "Unset the whole variable: `unset NAME`.")
             return
         if base == "set":
             for v in values[1:]:
