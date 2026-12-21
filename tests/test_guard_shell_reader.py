@@ -225,6 +225,42 @@ def test_a_shift_in_arithmetic_is_no_heredoc(tmp_path, monkeypatch, capsys, comm
     assert d == "ask" and TO_BASE in why, (command, why)
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "if((1<<EOF)); then :; fi\n{c}\nEOF",
+        "while((0<<EOF)); do :; done\n{c}\nEOF",
+        "until((1<<EOF)); do :; done\n{c}\nEOF",
+        "if true; then :; elif((1<<EOF)); then :; fi\n{c}\nEOF",
+        "!((0<<EOF))\n{c}\nEOF",
+        "while true; do((0<<EOF)); done\n{c}\nEOF",
+        "if true; then((1<<EOF)); fi\n{c}\nEOF",
+        "if true; then :; else((1<<EOF)); fi\n{c}\nEOF",
+        "time((1<<EOF))\n{c}\nEOF",
+        "{((1<<EOF)); }\n{c}\nEOF",
+        "echo((1<<EOF))\n{c}\nEOF",
+        '"if"((1<<EOF))\n{c}\nEOF',
+    ],
+)
+def test_arithmetic_glued_to_a_word_is_read(tmp_path, monkeypatch, capsys, command):
+    """A `((` right after a reserved word is arithmetic, as bash reads it;
+    after any other word, unsure: either way the lines after it are judged."""
+    root = _clone(tmp_path)
+    _judged(monkeypatch, capsys, root, command.replace("{c}", COMMIT))
+    for role in ("ticket", "conductor"):
+        d, why = hook(monkeypatch, capsys, root, command.replace("{c}", PUSH), role)
+        assert d == "deny", (command, role, why)
+
+
+def test_arithmetic_glued_to_a_reserved_word_stays_allowed_and_any_other_is_unsure(tmp_path, monkeypatch, capsys):
+    root = _clone(tmp_path)
+    for command in ("if((1 < 2)); then echo y; fi", "while((0)); do :; done"):
+        assert hook(monkeypatch, capsys, root, command, "ticket") == ("allow", ""), command
+    for command in ("echo((1 < 2))", "x=1 if((1 < 2)); then :; fi"):
+        d, why = hook(monkeypatch, capsys, root, command)
+        assert d == "ask" and UNSURE in why, (command, d, why)
+
+
 def test_a_substitution_in_arithmetic_is_read(tmp_path, monkeypatch, capsys):
     root = _clone(tmp_path)
     for command in ("(( $(" + COMMIT + ") ))", "echo $(( `" + COMMIT + "` + 1 ))", "echo $[ $(" + COMMIT + ") ]"):

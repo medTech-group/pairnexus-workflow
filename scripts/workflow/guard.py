@@ -902,7 +902,12 @@ def _lex(
             # A `(` inside a word, right after a `)`, or after a word of the command (zsh: `*(e:…:)`, `(src)(e:…:)`,
             # `echo (…)`), or zsh's numeric glob before one (`<->(…)`).
             # A `((` outside a word, or the `(` a `$((` opens with, may be arithmetic (`(( … ))`, `for ((`, `f() ((`).
-            opens_arith = c == "(" and not in_word and (i == arith_at or _opens_paren(s, i + 1))
+            # A `((` right after a word: after a reserved word that may lead a command (`if((`, `while((`), bash ends the
+            # word and reads arithmetic; after any other, the guard can't be sure, and reads it as arithmetic too.
+            opens_arith = c == "(" and (not in_word and i == arith_at or _opens_paren(s, i + 1))
+            if opens_arith and in_word and hashes is not None:
+                if odd or quoted or "".join(word) not in _SUBSHELL_LEADERS or not leads_subshell():
+                    hashes.append(i)
             glued = not opens_arith and (
                 c == "(" and (in_word or close_end == i or len(out) > cmd_start and not leads_subshell())
                 or c == "<" and bool(re.match(r"<\d*-\d*>\(", s[i : i + 64]))
