@@ -127,6 +127,8 @@ EXPLORER = [
     "wc -l scripts/workflow/*.py",
     'for f in tests/test_guard_*.py; do echo "$f"; done',
     "git checkout -B feature origin/feature",
+    "git stash show -p stash@{0}",
+    "git rev-parse --abbrev-ref HEAD@{upstream}",
 ]
 
 
@@ -165,7 +167,11 @@ OFF_LIST = [
     ("echo (a|b)", "`(`", "quote"),
     ("read x <docs/guide.md", "`read`", "NAME=$( … )"),
     ("declare -A a", "`declare`", "NAME=value"),
-    ("printf -v x '%s' y", "`printf`", "literally"),
+    ("printf -v x '%s' y", "`printf -v`", "NAME=$(printf …)"),
+    ("ls docs | xargs -I{} cat {}", "`xargs`", "by name"),
+    ("find . -exec grep x {} +", "`find -exec`", "by name"),
+    ("git show stash@{0}{,~1}", "`git`", "literally"),
+    ("{0} status", "command word", "literally"),
     ("n=$(cat docs/n); echo $(( n + 1 ))", "arithmetic", "number"),
     ("x='$(date)'; echo \"$x\"", "`$(`", "value"),
     ("case x in esac", "no arm", "arm"),
@@ -467,6 +473,7 @@ LEAVES = [
     "nice -n 1 s1 w",
     "command s1 w",
     "env NAME=value s1 w",
+    "s1 stash@{0} HEAD@{upstream} {} -I{} x{1.2}",
 ]
 SHAPES = [
     "{F} # note\n{F}",

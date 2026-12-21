@@ -13,7 +13,9 @@ the command the same way: two readers that must agree.
 The forms, and their limits (anything outside them is unsure):
 - words of plain characters, single-quoted text of any content, and
   double-quoted text; backslash escapes (never a backslash-newline inside a
-  word); a backslash-newline only between words;
+  word); a backslash-newline only between words; braces holding no comma,
+  `..`, brace, quote or expansion, which neither shell expands (`stash@{0}`,
+  `{}`), never in the command word;
 - pipes, `&&`, `||`, `;`, line breaks, and the redirects `>`, `>>`, `<`,
   `N>&M` and `N>&-` (a literal target), and heredocs;
 - `( … )`, `{ …; }`, `if`, `for … in`, `for (( … ))`, `while`, `case … esac`
@@ -134,6 +136,8 @@ _ARITH = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01234567
 _ENV_S = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./,:=+@%^- ")
 _WORD_END = frozenset(" \t\n;&|()<>")
 _MAX_DEPTH = 40
+# Braces bash and zsh leave as they are: no comma, no `..`, no other brace, quote or expansion inside.
+_LITERAL_BRACES = re.compile(r"\{(?:[A-Za-z0-9_+:-]|\.(?!\.))*\}")
 _COMMIT_START = re.compile(r"\"\$\(cat <<(-?)(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2\n")
 
 
@@ -270,6 +274,8 @@ def _printf(values: list) -> None:
     """`printf`'s words, behind a wrapper too: never an option (`-v`, which sets a variable), nor a format the shell
     may change."""
     rest = values[1:]
+    if rest and rest[0] == "-v":
+        raise Unsure("`printf -v`, which sets a variable", "Set the variable with `NAME=$(printf …)`.")
     if rest and rest[0] == "--":
         rest = rest[1:]
     if not rest or rest[0] is None or rest[0].startswith("-"):
@@ -1068,6 +1074,11 @@ class _Reader:
                 bare = False
                 static.append(c)
                 self.i += 1
+            elif c == "{" and (m := _LITERAL_BRACES.match(self.s, self.i)) and m.end() <= self.n:
+                out.append(m.group(0))  # no comma and no `..`: neither bash nor zsh expands it (`stash@{0}`)
+                static.append(m.group(0))
+                bare = False
+                self.i = m.end()
             elif c in "{}":
                 changes = splits = True
                 bare = False
@@ -1320,7 +1331,7 @@ class _Reader:
             return
         values = [w.value for w in words]
         name = values[0]
-        if name is None:
+        if name is None or "{" in words[0].raw or "}" in words[0].raw:
             raise _plain_word("a command word the shell may change")
         if name in _RESERVED:
             raise Unsure(f"`{name}` where a command should start", "Write the block in full, or the command more simply.")
