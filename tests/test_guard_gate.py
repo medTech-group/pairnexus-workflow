@@ -322,6 +322,13 @@ CASES = [
     "git commit -C -m \"$(cat <<'EOF'\n--amend\nEOF\n)\"",
     "git commit -m x -- -m \"$(cat <<'EOF'\n--amend\nEOF\n)\"",
     "gh pr merge 1 -R -b \"$(cat <<'EOF'\n--admin\nEOF\n)\"",
+    ": 'a[$(git push origin HEAD:main)]'; echo $(( _ + 1 ))",
+    ": 'a[$(git push origin HEAD:main)]'; arr=(x); echo \"${arr[$_]}\"",
+    ": 'a[$(git push origin HEAD:main)]'; [[ $_ -eq 1 ]]",
+    "getopts n: o -n 'a[$(git push origin HEAD:main)]'; echo $(( OPTARG + 1 ))",
+    "command printf -v n %s 'a[$(git push origin HEAD:main)]'; echo $(( n + 1 ))",
+    "builtin printf -v n %s 'a[$(git push origin HEAD:main)]'; echo $(( n + 1 ))",
+    "env printf -v n %s 'a[$(git push origin HEAD:main)]'; echo $(( n + 1 ))",
 ]
 
 

@@ -38,7 +38,8 @@ word the shell reads a second time (`eval`, `bash -c`, `sh -c`, `env -S`) is
 literal and passes the gate itself. A variable's value never holds an
 unexpanded `$(`, `${`, `$[` or backtick, and a name used in arithmetic, a
 subscript or a `[[ … -eq … ]]` operand is set in the command only from a
-number or arithmetic, or never.
+number or arithmetic, or never, and is never one the shell sets from text
+(`_SHELL_SET`).
 """
 
 from __future__ import annotations
@@ -58,6 +59,7 @@ _UNSURE_COMMANDS = {
     "read": "`read`, which sets a variable from its input",
     "mapfile": "`mapfile`, which sets a variable from its input",
     "readarray": "`readarray`, which sets a variable from its input",
+    "getopts": "`getopts`, which sets variables from its words",
     "declare": "`declare`, which sets variables the gate doesn't follow",
     "typeset": "`typeset`, which sets variables the gate doesn't follow",
     "local": "`local`, which sets variables the gate doesn't follow",
@@ -95,6 +97,13 @@ _SHELL_STATE = frozenset({"BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "CDPATH", 
 # … and these, set for the rest of the command, or for `cd` or a shell (as a prefix, `HOME=x git …`, they reach
 # only that program, after the shell has read its words).
 _SHELL_LATER = frozenset({"GLOBIGNORE", "IFS", "HOME", "PATH", "FPATH", "ZDOTDIR"})
+# Variables the shell itself sets from text (a command's last word, an option's value, a line read, a match, the
+# command being run): never read in arithmetic, a subscript or a `[[ … -eq … ]]` operand.
+_SHELL_SET = frozenset(
+    {"_", "OPTARG", "OPTIND", "REPLY", "MAPFILE", "BASH_REMATCH", "BASH_COMMAND", "BASH_EXECUTION_STRING", "BASH_ARGV",
+     "BASH_ARGV0", "BASH_SOURCE", "FUNCNAME", "COPROC", "PWD", "OLDPWD", "READLINE_LINE", "COMP_LINE", "COMP_WORDS",
+     "MATCH", "match", "reply", "argv", "TRY_BLOCK_ERROR"}
+)
 # The words that move the shell: one list, the guard's too (`guard._CHANGES_DIR`).
 MOVERS = frozenset({"cd", "pushd", "popd", "chdir"})
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "mksh", "ash"})
@@ -206,6 +215,16 @@ def _message_value(name: str, words: list["_W"], k: int) -> bool:
 
 def _plain_word(form: str) -> Unsure:
     return Unsure(form, "Write the word literally, with the value itself in place of the variable, glob or brace list.")
+
+
+def _printf(values: list) -> None:
+    """`printf`'s words, behind a wrapper too: never an option (`-v`, which sets a variable), nor a format the shell
+    may change."""
+    rest = values[1:]
+    if rest and rest[0] == "--":
+        rest = rest[1:]
+    if not rest or rest[0] is None or rest[0].startswith("-"):
+        raise _plain_word("`printf` with an option or a format the shell may change")
 
 
 class _Reader:
@@ -1195,6 +1214,8 @@ class _Reader:
                 if nm[1:] in ("@", "*") or nm[1:].isdigit():
                     raise Unsure("a positional parameter in arithmetic", "Write the number itself in the arithmetic.")
                 continue
+            if nm in _SHELL_SET:
+                raise Unsure(f"`{nm}`, which the shell sets from text, used in arithmetic, a subscript or a `[[ … -eq … ]]` test", "Write the value itself in the arithmetic.")
             self.arith_names.add(nm)
             if self.kinds.get(nm) == "text":
                 raise Unsure(f"`{nm}`, used in arithmetic, a subscript or a `[[ … -eq … ]]` test, and set in the command from text", f"Set `{nm}` from a number, or write the value itself in the arithmetic.")
@@ -1225,11 +1246,7 @@ class _Reader:
             raise Unsure(f"`{name}` where a command should start", "Write the block in full, or the command more simply.")
         if self.on_short_list(values):
             if name == "printf":
-                rest = words[1:]
-                if rest and rest[0].value == "--":
-                    rest = rest[1:]
-                if not rest or rest[0].value is None or rest[0].value.startswith("-"):
-                    raise _plain_word("`printf` with an option or a format the shell may change")
+                _printf(values)
             return
         for a in assigns:
             if a.value is None:
@@ -1259,6 +1276,9 @@ class _Reader:
         if base in _UNSURE_COMMANDS:
             raise Unsure(_UNSURE_COMMANDS[base], _UNSURE_PLAINER.get(base, "Write the command more simply."))
         if base in ("python3", "python") and values[1:3] == ["-m", "pytest"]:
+            return
+        if base == "printf":
+            _printf(values)
             return
         if base == "set":
             for v in values[1:]:
@@ -1412,6 +1432,7 @@ _UNSURE_PLAINER = {
     "read": "Set the variable with `NAME=$( … )`.",
     "mapfile": "Set the variable with `NAME=( … )`.",
     "readarray": "Set the variable with `NAME=( … )`.",
+    "getopts": "Set the variable with `NAME=value`.",
     "declare": "Set the variable with `NAME=value`.",
     "typeset": "Set the variable with `NAME=value`.",
     "local": "Set the variable with `NAME=value`.",
