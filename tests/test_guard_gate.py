@@ -81,6 +81,8 @@ LISTED = [
     "cd docs && ls",
     "( cd docs && ls )",
     "{ (cd docs && ls); }",
+    "( cd docs && git log --oneline ) | head -5",
+    "(cd docs; ls) | wc -l",
     "if [ -f docs/guide.md ]; then echo yes; elif true; then echo maybe; else echo no; fi",
     "while false; do echo x; done",
     "case \"$1\" in a|b) echo ab;; *) echo other;; esac",

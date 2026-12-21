@@ -621,7 +621,9 @@ class _Reader:
         elif self.at() == "(":
             self.i += 1
             self.deeper()
+            movers = self.movers  # a `cd` inside a `( … )` subshell never moves the calling shell
             self.list_(frozenset())
+            self.movers = movers
             self.gaps()
             if self.at() != ")":
                 raise Unsure("an unclosed `(`", "Close the group.")
