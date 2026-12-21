@@ -278,6 +278,27 @@ def test_arithmetic_glued_to_a_reserved_word_stays_allowed_and_any_other_is_unsu
         assert d == "ask" and UNSURE in why, (command, d, why)
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo ${x:0<<EOF }\n{c}\nEOF",
+        "echo ${x:-<<EOF}\n{c}\nEOF",
+        "echo ${x/<<EOF /}\n{c}\nEOF",
+        "echo ${a[1<<EOF ]}\n{c}\nEOF",
+        "echo $[ ${x:-<<EOF} ]\n{c}\nEOF",
+        "(( ${x:-<<EOF} ))\n{c}\nEOF",
+    ],
+)
+def test_1124_is_judged(tmp_path, monkeypatch, capsys, command):
+    """#1124: the guard's shell reader judges the later command, in every
+    session."""
+    root = _clone(tmp_path)
+    _judged(monkeypatch, capsys, root, command.replace("{c}", COMMIT))
+    for role in ("ticket", "conductor"):
+        d, why = hook(monkeypatch, capsys, root, command.replace("{c}", PUSH), role)
+        assert d == "deny", (command, role, why)
+
+
 def test_a_substitution_in_arithmetic_is_read(tmp_path, monkeypatch, capsys):
     root = _clone(tmp_path)
     for command in ("(( $(" + COMMIT + ") ))", "echo $(( `" + COMMIT + "` + 1 ))", "echo $[ $(" + COMMIT + ") ]"):

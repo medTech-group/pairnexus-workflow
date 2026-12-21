@@ -918,7 +918,9 @@ def _lex(
                 word, in_word, quoted, unquoted, odd, unsure = [], False, False, [], False, False
             else:
                 end_word()
-            if s.startswith("<<", i) and not s.startswith("<<<", i) and (ariths or brackets):
+            if s.startswith("<<", i) and not s.startswith("<<<", i) and (ariths or brackets or braces):
+                if braces and hashes is not None:
+                    hashes.append(i)  # #1124
                 out.append(Op(fd + "<<"))  # a shift in arithmetic: the lines after it are commands
                 i += 2
                 continue
