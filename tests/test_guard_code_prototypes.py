@@ -48,6 +48,7 @@ def _code_commit(root, path=CODE, text="changed\n"):
 
 
 @pytest.mark.parametrize("who", list(PLANNING))
+@pytest.mark.usefixtures("below_the_gate")
 def test_a_planning_session_writes_commits_and_pushes_code_on_a_prototype_branch(tmp_path, monkeypatch, capsys, who):
     role = PLANNING[who]
     root = _prototype(tmp_path)
@@ -558,6 +559,7 @@ def test_a_tracking_ref_of_a_prototype_branch_in_another_case_doesnt_count(tmp_p
     "command",
     ["grep -rl a . | xargs sed -i s/a/b/", "find . -name app.py -exec sed -i s/a/b/ {} +", "rm -rf src .claude/worktrees/side/src"],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_a_tree_write_from_a_prototype_checkout_into_a_worktree_on_another_branch(tmp_path, monkeypatch, capsys, command):
     root = _prototype(tmp_path)
     wt = root / ".claude/worktrees/side"
@@ -905,6 +907,7 @@ def test_a_prototype_push_with_settings_of_its_own_is_judged(tmp_path, monkeypat
     assert d == "deny" and "carries the code path" in why and f"it runs with {culprit}" in why, (command, why)
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_a_plain_prototype_push_goes_through(tmp_path, monkeypatch, capsys):
     root = _prototype(tmp_path)
     _code_commit(root)
@@ -1067,14 +1070,25 @@ def test_a_prototype_push_beside_what_may_change_the_shell_is_judged(tmp_path, m
         assert d == "deny" and "carries the code path" in reason and why in reason, (command, reason)
 
 
+# Where the guard's shell reader can't be sure how the shell splits the text (#422): asked, whatever the part.
+SHELL_STATE_UNSURE = {": $\\\n{ cd src; }; {act}"}
+
+
 @pytest.mark.parametrize("command", [c for c, _ in SHELL_STATE])
 @pytest.mark.parametrize("act", ["git commit -am x", "echo x > src/app.py"])
+@pytest.mark.usefixtures("below_the_gate")
 def test_a_prototype_write_or_commit_beside_what_may_change_the_shell_goes_through(tmp_path, monkeypatch, capsys, command, act):
     """A write or commit keeps the exception: at most it leaves a code
-    commit on another branch, locally, and that branch's push is judged."""
+    commit on another branch, locally, and that branch's push is judged.
+    Where the reader can't be sure how the shell splits the text, the
+    command is unsure, so asked."""
     root = _prototype(tmp_path)
     _change(root, CODE)
-    assert hook(monkeypatch, capsys, root, command.replace("{act}", act)) == ("allow", ""), command
+    d, why = hook(monkeypatch, capsys, root, command.replace("{act}", act))
+    if command in SHELL_STATE_UNSURE:
+        assert d == "ask" and "can't be sure where a comment starts" in why, (command, why)
+    else:
+        assert (d, why) == ("allow", ""), command
 
 
 def test_a_commit_left_on_another_branch_by_the_shell_is_judged_at_its_push(tmp_path, monkeypatch, capsys):
@@ -1246,6 +1260,7 @@ def test_the_can_t_tell_ask_names_a_prototype_push_only_while_prototyping(tmp_pa
     assert d == "ask" and "can't tell" in why and "prototype" not in why, why
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_ordinary_prototype_writes_and_commits_go_through(tmp_path, monkeypatch, capsys):
     """Writes and commits that once met the shell-state rules (passes 10 to
     30, now the push's alone): still plain allows."""

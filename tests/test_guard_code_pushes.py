@@ -306,6 +306,7 @@ def test_a_repository_made_in_the_same_command(proj, monkeypatch, capsys):
     assert d == "ask" and "can't tell" in why and "makes a repository" in why, why
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_ordinary_parts_beside_a_push_leave_it_judged(proj, monkeypatch, capsys):
     _docs_commit(proj)
     for command in (
@@ -349,6 +350,7 @@ def test_a_docs_only_bare_push(proj, monkeypatch, capsys):
     assert hook(monkeypatch, capsys, proj, "git push", "conductor") == ("allow", "")
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_the_shells_branch_in_another_repository(proj, tmp_path, monkeypatch, capsys):
     other = tmp_path / "elsewhere"
     git(tmp_path, "clone", "-q", str(tmp_path / "proj-remote/acme/demo.git"), str(other))
@@ -1058,6 +1060,7 @@ def test_a_repo_written_with_git_makes_the_profile_invalid_and_the_push_is_never
     assert d == "deny" and "project.repo must be owner/repo" in why, why
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_pushes_elsewhere_beside_other_settings_decide_as_today(proj, tmp_path, monkeypatch, capsys):
     other = _other_remote(tmp_path)
     git(proj, "remote", "add", "sandbox", str(other))
@@ -1177,6 +1180,7 @@ def test_a_remote_whose_url_cant_be_read_is_asked(proj, monkeypatch, capsys):
     assert hook(monkeypatch, capsys, proj, "git push legacy feature", "conductor")[0] == "deny"
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_a_url_to_another_repository_from_a_directory_the_guard_cant_follow(proj, monkeypatch, capsys):
     """Its commits can't be read, but its destination can: as today."""
     command = 'cd "$X" && git push https://github.com/acme/sandbox.git HEAD:refs/heads/x'

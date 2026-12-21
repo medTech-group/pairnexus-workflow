@@ -68,6 +68,7 @@ def test_reading_push_settings_and_other_config_is_fine(profile, tmp_path):
 # ---------- 2. find's start paths are trees ----------
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_find_start_paths_are_trees(profile, tmp_path):
     for cmd in (
         "find .github -name '*.yml' -exec sed -i 's/a/b/' {} +",
@@ -90,6 +91,7 @@ def test_find_start_paths_are_trees(profile, tmp_path):
 # ---------- 3. sensitive data by indirection ----------
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_sensitive_data_read_by_indirection(profile, tmp_path):
     (tmp_path / "body.md").write_text("Patient MRN-123456 failed")
     (tmp_path / "ok.md").write_text("Record 77fc6d9d failed <!-- workflow:agent -->")
@@ -128,6 +130,7 @@ def test_ticket_graphql_query_from_a_variable_counts_as_a_file(profile, tmp_path
         assert act(profile, tmp_path, cmd) == "deny", cmd  # no GraphQL in ticket sessions (0.1.1)
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_dangerous_mutation_found_in_the_whole_command_and_files_it_reads(profile, tmp_path):
     (tmp_path / "q.graphql").write_text('mutation { updateRef(input: {refId: "x", oid: "y", force: true}) { clientMutationId } }')
     (tmp_path / "ok.graphql").write_text("query { viewer { login } }")
@@ -310,6 +313,7 @@ def test_more_writers_of_protected_paths(profile, tmp_path):
         assert act(profile, tmp_path, cmd) == "allow", cmd
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_in_place_edits_of_files_a_search_finds(profile, tmp_path):
     for cmd in (
         "grep -rl foo . | xargs sed -i 's/foo/bar/'",
@@ -345,6 +349,7 @@ def test_in_place_edits_of_files_a_search_finds(profile, tmp_path):
 # ---------- 10. cd - ----------
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_cd_dash_goes_back_to_the_previous_directory(profile, tmp_path):
     (tmp_path / ".claude").mkdir()
     assert act(profile, tmp_path, "cd .claude && cd - && echo x > out.txt") == "allow"
@@ -388,6 +393,7 @@ def test_hook_takes_the_project_roots_branch_when_the_cwd_has_none(repo, tmp_pat
 # ---------- 13. skip markers: only what the writer itself adds ----------
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_skip_markers_counted_in_the_writers_own_text(profile, tmp_path):
     for cmd in (
         "sed -i 's/it.only(/it(/' src/app.spec.ts",
@@ -425,6 +431,7 @@ def test_gh_ticket_allow_list_additions(profile, tmp_path):
 # ---------- 15. the current branch by substitution ----------
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_current_branch_by_substitution_is_the_current_branch(profile, tmp_path):
     for cmd in (
         "git push origin $(git branch --show-current)",
@@ -472,6 +479,7 @@ def home(tmp_path, monkeypatch):
     return h
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_global_git_config_writes_are_denied(profile, tmp_path, home, monkeypatch):
     root = tmp_path / "proj"
     root.mkdir()

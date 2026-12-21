@@ -328,6 +328,7 @@ ALLOWED_BASH = [
 
 @pytest.mark.parametrize("command", ALLOWED_BASH)
 @pytest.mark.parametrize("who", ["attended", "conductor", "branch-only ticket session", "mistyped WORKFLOW_ROLE"])
+@pytest.mark.usefixtures("below_the_gate")
 def test_what_a_shell_command_does_without_writing_code_goes_through(proj, monkeypatch, capsys, command, who):
     role, branch = NOT_TICKET[who]
     _on(proj, branch)
@@ -453,6 +454,7 @@ def test_a_find_whose_start_matches_by_name(proj, monkeypatch, capsys):
     assert d == "deny" and "code path" in why, why
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_a_find_limited_by_name_reaches_code_in_a_matching_folder(proj, monkeypatch, capsys):
     (proj / "src/subpkg").mkdir()
     (proj / "src/subpkg/m.py").write_text("m = 1\n")

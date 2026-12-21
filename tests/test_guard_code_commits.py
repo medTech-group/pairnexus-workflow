@@ -348,6 +348,7 @@ def test_a_commit_in_another_clone_is_left_to_the_push_rule(proj, tmp_path, monk
     assert hook(monkeypatch, capsys, proj, "cd vendor/lib && git commit -m x")[0] == "allow"
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_a_ticket_session_commits_code_as_today(proj, monkeypatch, capsys):
     _on(proj, "claude/build-1")
     for setup, command in REFUSED:
@@ -393,6 +394,7 @@ def test_pathspecs_the_guard_cant_read_are_asked_when_code_could_be_carried(proj
 
 
 @pytest.mark.parametrize("command", UNREAD_SPECS)
+@pytest.mark.usefixtures("below_the_gate")
 def test_pathspecs_the_guard_cant_read_go_through_when_no_code_changed(proj, monkeypatch, capsys, command):
     _docs_with_untracked_code(proj)
     assert hook(monkeypatch, capsys, proj, command)[0] == "allow", command
@@ -789,6 +791,7 @@ def test_a_ticket_session_commits_what_it_cant_read_as_today(proj, monkeypatch, 
 
 
 @pytest.mark.parametrize("code_writers", ["any", None])
+@pytest.mark.usefixtures("below_the_gate")
 def test_any_and_unanswered_decide_as_today(tmp_path, monkeypatch, capsys, code_writers):
     root = _clone(tmp_path, code_writers)
     cases = REFUSED + [(_unreadable, "git commit -m x"), (_changed_code, "git commit -m x --pathspec-from-file=missing.txt")]

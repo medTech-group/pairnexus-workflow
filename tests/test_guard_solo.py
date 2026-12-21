@@ -536,6 +536,7 @@ TODAY = {  # attended, outside solo mode: today's decision, pinned
 
 
 @pytest.mark.parametrize("cmd,expected", list(TODAY.items()))
+@pytest.mark.usefixtures("below_the_gate")
 def test_todays_attended_decisions_pinned(cmd, expected, tmp_path):
     for ruleset in (True, None):
         prof = on_disk(tmp_path / str(ruleset), ruleset)

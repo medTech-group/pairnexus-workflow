@@ -55,6 +55,7 @@ def test_default_branch_on_stdin_from_a_file_or_pipe(profile, tmp_path):
 # ---------- 3. a writing find from the root or above ----------
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_find_from_the_root_is_checked_against_the_files_there(profile, tmp_path):
     (tmp_path / ".github" / "workflows").mkdir(parents=True)
     (tmp_path / ".github" / "workflows" / "ci.yml").write_text("on: push\n")
@@ -236,6 +237,7 @@ def test_fourth_pass_bypasses(cmd, profile, tmp_path):
     assert act(profile, tmp_path, cmd) == "deny", cmd
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_fourth_pass_ordinary_work(profile, tmp_path):
     _project(tmp_path)
     for cmd in (
@@ -292,6 +294,7 @@ def test_fifth_pass_bypasses(cmd, profile, tmp_path):
         "pytest | tee out.log",
     ],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_fifth_pass_ordinary_work(cmd, profile, tmp_path):
     _project(tmp_path)
     assert act(profile, tmp_path, cmd) == "allow", cmd
@@ -330,6 +333,7 @@ def test_sixth_pass_no_exception_with_deploy_commands(deploy_profile, tmp_path):
         assert act(deploy_profile, tmp_path, cmd) in ("allow", "deny"), cmd
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_sixth_pass_ordinary_work(profile, tmp_path):
     _project(tmp_path)
     for cmd in ("find . -name '*.pyc' -execdir rm -f {} +", "find . -name '*.pyc' -delete", "find src -name '*.orig' -delete"):
@@ -359,6 +363,7 @@ def test_a_searched_tree_holding_a_protected_file_anywhere(profile, tmp_path):
         assert act(profile, tmp_path, cmd) == "deny", cmd
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_searches_of_trees_without_protected_files(profile, tmp_path):
     (tmp_path / ".github").mkdir()
     (tmp_path / ".github" / "ci.yml").write_text("on: push\n")
@@ -403,6 +408,7 @@ def test_eighth_pass_bypasses(cmd, profile, tmp_path):
     assert act(profile, tmp_path, cmd.replace("ROOT", str(tmp_path))) == "deny", cmd
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_eighth_pass_ordinary_work(profile, tmp_path):
     (tmp_path / ".github").mkdir()
     (tmp_path / ".github" / "ci.yml").write_text("on: push\n")

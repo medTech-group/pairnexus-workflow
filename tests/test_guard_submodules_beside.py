@@ -178,6 +178,7 @@ def test_the_line_names_each_kind_of_part_and_both_ways_out():
 
 @pytest.mark.parametrize("submodules", [True, False])
 @pytest.mark.parametrize("phrase", list(UNSURE))
+@pytest.mark.usefixtures("below_the_gate")
 def test_a_part_the_guard_cant_be_sure_of_makes_it_asked(tmp_path, monkeypatch, capsys, phrase, submodules):
     """Recursion off, submodules or none: asked, refused in the conductor;
     with `--no-recurse-submodules`, as any other push."""

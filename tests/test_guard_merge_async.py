@@ -63,6 +63,7 @@ ROLES = ["ticket", "conductor", "attended"]
         "gh api -X PUT /repos/acme/demo/pulls/12/merge-async -f merge_action=merge_queue -f sha={sha} --jq .status",
     ],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_a_ticket_sessions_enqueue_pinned_to_its_head_is_allowed(ticket, form):
     d = run(ticket, form)
     assert d.action == "allow", d.reason
@@ -318,6 +319,7 @@ def test_a_sha_that_isnt_a_commit_is_refused(ticket, role, pin):
 
 @pytest.mark.parametrize("role", ["conductor", "attended"])
 @pytest.mark.parametrize("pin", ['-f sha="$SHA"', "-f sha=\"$(git rev-parse HEAD)\"", f"-f sha={OTHER.upper()}"])
+@pytest.mark.usefixtures("below_the_gate")
 def test_a_conductors_sha_the_shell_fills_in_is_allowed(ticket, role, pin):
     d = run(ticket, ROUTE + f" -f merge_action=merge_queue {pin}", role)
     assert d.action == "allow", (role, d.reason)
@@ -371,6 +373,7 @@ def test_a_quoted_expansion_that_may_be_a_flag_or_the_route_is_refused(ticket, r
         "gh api -X PUT repos/acme/demo/pulls/12/merge -f sha=\"$SHA\" -H \"$H\"",
     ],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_expansions_in_values_and_paths_are_fine(ticket, role, form):
     d = run(ticket, form, role)
     assert d.action == "allow", (role, d.reason)
@@ -398,6 +401,7 @@ def test_off_the_ticket_branch_the_refusal_names_queueing(ticket):
         "gh api -X PATCH \"$ISSUE_URL\" -f state=closed",
     ],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_other_routes_with_a_filled_in_part_are_left_alone(ticket, role, form):
     d = run(ticket, form, role)
     assert d.action == "allow", (role, d.reason)
@@ -448,6 +452,7 @@ def test_a_route_whose_start_the_shell_fills_in_is_still_checked(ticket, role, f
         "gh api repos/acme/demo/issues/12/comments -F body=@c.md -F bypass_rules_note=x",
     ],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_ordinary_calls_with_filled_in_parts_still_pass(ticket, role, form):
     (ticket / "c.md").write_text("Done <!-- workflow:agent -->")
     d = run(ticket, form, role)
@@ -518,6 +523,7 @@ def test_a_put_to_a_filled_in_path_whose_body_may_queue_it_is_refused(ticket, ro
         'gh api -X PUT "$URL" --input labels.json',
     ],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_ordinary_writes_that_mention_or_resemble_the_route_pass(ticket, role, form):
     (ticket / "note.md").write_text("The guard now refuses bypass_rules on merge-async. <!-- workflow:agent -->")
     (ticket / "labels.json").write_text('{"labels": ["ready"]}')
@@ -550,6 +556,7 @@ def test_more_attended_curl_enqueues_the_guard_cant_read_are_asked(ticket, form)
         "curl -X PUT -K missing.cfg https://example.com/upload -d x",
     ],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_attended_curl_writes_that_arent_queue_calls_are_left_alone(ticket, form):
     d = run(ticket, form, "attended")
     assert d.action == "allow", d.reason
@@ -564,6 +571,7 @@ def test_attended_curl_writes_that_arent_queue_calls_are_left_alone(ticket, form
         'gh api -X PUT "repos/$REPO/pulls/$N/$ACTION" -f sha="$SHA" -f merge_method=squash',
     ],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_other_puts_with_a_filled_in_path_pass(ticket, role, form):
     d = run(ticket, form, role)
     assert d.action == "allow", (role, d.reason)
@@ -658,6 +666,7 @@ def test_each_input_body_is_read_on_its_own(ticket, role):
         "gh api -X POST \"$TREES_URL\" --input tree.json",
     ],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_a_literal_other_method_to_a_filled_in_path_passes(ticket, role, form):
     (ticket / "tree.json").write_text('{"tree": [{"path": "a", "sha": "x"}]}')
     d = run(ticket, form, role)

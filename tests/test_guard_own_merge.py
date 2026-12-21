@@ -254,6 +254,7 @@ def test_a_merge_route_hidden_in_another_api_write_is_refused(ticket, form):
         "gh api -X PATCH -H \"$(printf 'x -X PUT repos/acme/demo/pulls/13/ccr/auto_merge -t')\" repos/acme/demo/pulls/12 -f title=t",
     ],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_ordinary_api_writes_still_pass(ticket, form):
     (ticket / "b").write_text("<!-- workflow:agent -->")
     d = run(ticket, bash(form.replace("/tmp/body.md", str(ticket / "b"))))
@@ -268,6 +269,7 @@ def test_ordinary_api_writes_still_pass(ticket, form):
         "gh pr merge 12 --merge --match-head-commit '{sha}' -t 'Readings: *all* of {a,b}'",
     ],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_a_quoted_subject_or_body_on_a_pinned_merge_is_fine(ticket, form):
     d = run(ticket, bash(form.replace("{sha}", head(ticket))))
     assert d.action == "allow", d.reason
@@ -445,6 +447,7 @@ def pr_heads(monkeypatch):
         bash("gh api -X PUT repos/{owner}/{repo}/pulls/12/ccr/auto_merge"),
     ],
 )
+@pytest.mark.usefixtures("below_the_gate")
 def test_arming_its_own_pull_request_is_allowed(ticket, pr_heads, event):
     pr_heads[12] = (BRANCH, head(ticket))
     d = run(ticket, event)

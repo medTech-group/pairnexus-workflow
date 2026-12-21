@@ -298,6 +298,7 @@ def _unsure_or_refused(monkeypatch, capsys, root, command):
     assert d == "deny", (command, why)
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_guard_1(tmp_path, monkeypatch, capsys):
     root, proto, main = _prepared(tmp_path, branch="feature")
     for command in (
@@ -321,6 +322,7 @@ def test_guard_1(tmp_path, monkeypatch, capsys):
         assert d == "allow", (role, why)
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_guard_2(tmp_path, monkeypatch, capsys):
     root, proto, main = _prepared(tmp_path)
     (root / "args.txt").write_text(f"-f base=feature -f head={proto}\n")
@@ -362,6 +364,7 @@ def test_guard_3(tmp_path, monkeypatch, capsys):
         assert d == "allow", (role, why)
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_guard_5(tmp_path, monkeypatch, capsys):
     root, proto, main = _prepared(tmp_path)
     for command in (
@@ -385,6 +388,7 @@ def test_guard_5(tmp_path, monkeypatch, capsys):
             assert d == "allow", (command, role, why)
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_guard_6(tmp_path, monkeypatch, capsys):
     root, proto, main = _prepared(tmp_path)
     for command in (
@@ -478,6 +482,7 @@ def test_guard_4(tmp_path, monkeypatch, capsys):
     assert "re.split" not in inspect.getsource(guard._powershell_ref_write)  # no statement splitter of its own
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_guard_9(tmp_path, monkeypatch, capsys):
     root, proto, main = _prepared(tmp_path)
     for command in (
@@ -795,6 +800,7 @@ def test_a_call_the_guard_cant_place_is_refused_in_the_conductor(tmp_path, monke
         assert d == "deny" and "the conductor writes no code" in why, (inp, why)
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_the_merge_async_call_the_guard_advises_goes_through_in_the_conductor(tmp_path, monkeypatch, capsys):
     """Written as the guard's advice says (the pull request's number written
     out, only `sha` filled in), a `merge-async` call goes through; with a

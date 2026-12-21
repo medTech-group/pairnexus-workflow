@@ -5,7 +5,10 @@ cloud environment for ticket sessions, and CODEOWNERS on protected paths
 (docs/enforcement.md). The guard catches a well-meaning session's mistakes and
 the obvious tricks, says plainly why, and never blocks ordinary work.
 
-**How it reads a command.** Its own shell lexer: quotes, escapes, `$'…'`,
+**How it reads a command.** First the gate (`shellgate`, #422): a strict
+reader of a short list of forms reads the whole command, and anything it can't
+place, or a split into simple commands that differs from the lexer's, makes
+the command unsure (`_gate`). Then its own shell lexer: quotes, escapes, `$'…'`,
 comments, line continuations, fd redirects (`2>&1` is one redirect), glued
 operators (`);`, `&&(`), heredocs (the delimiter read whole, quotes removed;
 the body kept as data unless a shell reads it, or its delimiter can't be
@@ -121,6 +124,7 @@ and the environment come first.
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import fnmatch
 import functools
 import glob as _glob
@@ -139,7 +143,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import fallback, gitnames, masks, modes
+from . import fallback, gitnames, masks, modes, shellgate
 from . import issues as issues_mod
 from . import profile as profile_mod
 from . import roles as roles_mod
@@ -471,6 +475,8 @@ def _start_cwd(root: Path, cwd: str | os.PathLike | None) -> str:
 class Op(str):
     """An unquoted shell operator; a quoted word that looks like one is a plain str."""
 
+    hoisted: bool = False  # the `(` or `)` around a substitution's commands put before their command
+
 
 class Word(str):
     """A word as the lexer read it. `splits`: outside quotes it holds what the
@@ -484,6 +490,7 @@ class Word(str):
     nothing either way."""
 
     splits: bool = False
+    quoted: bool = False  # any of it quoted or escaped (`"time"`, `\{`): never a reserved word
     plain: bool = False
     unsure: bool = False
 
@@ -581,9 +588,30 @@ def _read_delim(s: str, i: int) -> tuple[str, bool, int]:
     return "".join(out), quoted, i
 
 
-def _expansions(text: str) -> list[list]:
-    """Command substitutions in text the shell expands (an unquoted heredoc)."""
+def _join_lines(text: str) -> str:
+    """Text with its backslash-newlines taken out, as bash joins them before
+    it reads anything, an escaped backslash kept (#1125): the one join the
+    guard makes (`_expansions`, `_unfollowed`)."""
+    if "\\\n" not in text:
+        return text
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        if text[i] == "\\" and i + 1 < n:
+            if text[i + 1] != "\n":
+                out.append(text[i : i + 2])
+            i += 2
+            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
+def _expansions(text: str, hashes: list[int] | None = None, zsh: bool = False) -> list[list]:
+    """Command substitutions in text the shell expands (an unquoted heredoc),
+    `hashes` and `zsh` as `_lex` takes them."""
     out: list[list] = []
+    text = _join_lines(text)
     i, n = 0, len(text)
     while i < n:
         c = text[i]
@@ -591,34 +619,59 @@ def _expansions(text: str) -> list[list]:
             i += 2
             continue
         if text.startswith("$(", i):
-            toks, j = _lex(text, i + 2, stop_paren=True)
+            toks, j = _lex(text, i + 2, stop_paren=True, hashes=hashes, zsh=zsh, arith=_opens_paren(text, i + 2))
             out.append(toks)
             i = j + 1
             continue
         if c == "`":
             j = _backtick_end(text, i)
-            out.append(_lex(_unbacktick(text[i + 1 : j]))[0])
+            out.append(_lex(_unbacktick(text[i + 1 : j]), hashes=hashes, zsh=zsh)[0])
             i = j + 1
             continue
         i += 1
     return out
 
 
-def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
+def _lex(
+    s: str,
+    i: int = 0,
+    stop_paren: bool = False,
+    hashes: list[int] | None = None,
+    zsh: bool = False,
+    arith: bool = False,
+) -> tuple[list, int]:
     """Tokens of a shell command from s[i]: plain words (str), operators (Op)
     and heredocs (Heredoc). Command substitutions are lexed too and put, as a
     subshell, before the command they appear in; the word keeps their text.
-    With stop_paren, stops at the `)` closing a `$(`, returning its index."""
+    With stop_paren, stops at the `)` closing a `$(`, returning its index.
+    Into `hashes`, a `#` (its index in its own text) read as a comment while
+    a `(` glued to a word is open, which zsh reads as its pattern's; with
+    `zsh`, such a `#` is read so, as a word's (`segments` reads both).
+    Inside what may be arithmetic (an unquoted `((` outside a word, `$((`,
+    `$[`; with `arith`, the text after a `$(` opens with a `(`, read from it
+    to its `)`) a `<<` is a shift, never a heredoc, and a `#`, a quote or a
+    backslash is recorded in `hashes` too: bash and zsh may read it as
+    arithmetic or as nested subshells, and read a quote there differently
+    (#418). Backslash-newlines are skipped there as the shell joins them."""
     out: list = []
+    lex_start = i  # where this text starts (a substitution's, after its `$(`)
+    arith_at = _skip_joins(s, i) if arith else -1  # where the `(` of a `$((` stands
     cmd_start = 0
     word: list[str] = []
     unquoted: list[str] = []  # the word's text outside quotes ("\0" for an unquoted substitution)
     in_word = False
     quoted = False
+    close_end = -1  # where the last `)` operator ended (a backslash-newline after it skipped)
     odd = False  # the word holds more than ordinary characters (`Word.plain`)
     unsure = False  # `Word.unsure`
     pending: list[tuple[str, bool, Heredoc]] = []
     depth = 0
+    globs: list[int] = []  # the depths of the open `(` groups that are part of a word (zsh's, extglob's)
+    braces = 0  # unquoted `${` not yet closed: the shell reads a blank or `#` inside one as the word's
+    ariths: list[int] = []  # the depths of the open `((` (or `$((`) that may be arithmetic
+    brackets = 0  # unquoted `$[` (and `[` inside one) not yet closed: arithmetic too
+    # `_leads_subshell` of the command's tokens, each read once: the command's start, the tokens read, the result.
+    lead_start, lead_upto, lead_ok = 0, 0, True
     n = len(s)
 
     def end_word() -> None:
@@ -627,19 +680,35 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
             w = Word("".join(word))
             bare = "".join(unquoted)
             w.splits = "\0" in bare or bool(_UNQUOTED_SPLITS.search(bare)) or _brace_list(bare)
+            w.quoted = quoted
             w.plain = not odd
             w.unsure = unsure
             out.append(w)
         word, in_word, quoted, unquoted, odd, unsure = [], False, False, [], False, False
 
     def hoist(inner: list) -> None:
-        nonlocal cmd_start
-        block = [Op("("), *inner, Op(")")]
+        nonlocal cmd_start, lead_start, lead_upto
+        opens, closes = Op("("), Op(")")
+        opens.hoisted = closes.hoisted = True
+        block = [opens, *inner, closes]
         out[cmd_start:cmd_start] = block
+        if lead_start == cmd_start:
+            lead_start, lead_upto = lead_start + len(block), lead_upto + len(block)
         cmd_start += len(block)
 
+    def leads_subshell() -> bool:
+        """`_leads_subshell(out, cmd_start)`, reading only the tokens added since it last did."""
+        nonlocal lead_start, lead_upto, lead_ok
+        if lead_start != cmd_start:
+            lead_start, lead_upto, lead_ok = cmd_start, cmd_start, True
+        if lead_ok:
+            lead_ok = _leads_subshell(out, lead_upto)
+        lead_upto = len(out)
+        return lead_ok
+
     def substitution(start: int, inner_from: int) -> int:
-        toks, j = _lex(s, inner_from, stop_paren=True)
+        arith = s[start] == "$" and _opens_paren(s, inner_from)  # `$((`, maybe arithmetic
+        toks, j = _lex(s, inner_from, stop_paren=True, hashes=hashes, zsh=zsh, arith=arith)
         word.append(s[start : j + 1])
         hoist(toks)
         return j + 1
@@ -647,8 +716,88 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
     def backtick(start: int, in_dquotes: bool = False) -> int:
         j = _backtick_end(s, start)
         word.append(s[start : j + 1])
-        hoist(_lex(_unbacktick(s[start + 1 : j], in_dquotes))[0])
+        hoist(_lex(_unbacktick(s[start + 1 : j], in_dquotes), hashes=hashes, zsh=zsh)[0])
         return j + 1
+
+    def dquoted(i: int) -> int:
+        """A double-quoted string's text from s[i] into the word; the index
+        after its closing `"`. Inside it a `${…}` is read whole, as the shell
+        reads it: a `"…"` there is a string of its own (`"${x:-"a b"}"`), a
+        backslash escapes any character (`\\}`). What bash and zsh read
+        differently, or the guard doesn't follow, is recorded in `hashes`, as
+        where it can't be sure: a `'` there whose span the two may end
+        differently, a `$[…]` holding a quote, a `$` before a
+        backslash-newline."""
+        params = 0  # `${` opened in this string, not yet closed
+        sums = 0  # `$[` (and `[` inside one) opened in this string, not yet closed
+        outer: list[tuple[int, int]] = []  # the strings this one is nested in: their `params` and `sums`
+        while i < n:
+            ch = s[i]
+            if sums and hashes is not None and (ch in "\"'`" or s.startswith("$(", i) or ch == "\\" and s[i + 1 : i + 2] in "\"'"):
+                hashes.append(i)  # bash reads a `"` in `$[…]` as a string of its own, zsh as a character
+            if ch == '"':
+                if params:  # a string of its own inside the `${…}`
+                    outer.append((params, sums))
+                    params = sums = 0
+                elif outer:
+                    params, sums = outer.pop()
+                else:
+                    return i + 1
+                i += 1
+                continue
+            if ch == "\\" and i + 1 < n:
+                nx = s[i + 1]
+                if nx == "\n":
+                    i += 2
+                elif nx in '$`"\\' or params:
+                    word.append(nx)
+                    i += 2
+                else:
+                    word.append(ch)
+                    i += 1
+                continue
+            if s.startswith("$$", i):  # the shell's pid: the next `{` or `(` is text
+                word.append("$$")
+                i += 2
+                continue
+            if s.startswith("$\\\n", i) and hashes is not None:  # `$\⏎(` is `$(` to bash
+                hashes.append(i)
+            if s.startswith("$[", i):
+                sums += 1
+                word.append("$[")
+                i += 2
+                continue
+            if s.startswith("$(", i):
+                i = substitution(i, i + 2)
+                continue
+            if ch == "`":
+                i = backtick(i, in_dquotes=True)
+                continue
+            if ch == "$" and re.match(r"\$(?:@|\{!|\{[^}]*\[@\])", s[i : i + 256]):
+                unquoted.append("\0")  # "$@", "${A[@]}", "${!p@}": several words, quoted or not
+            if s.startswith("${", i):
+                params += 1
+                word.append("${")
+                i += 2
+                continue
+            if ch == "[" and sums:
+                sums += 1
+            elif ch == "]" and sums:
+                sums -= 1
+            if ch == "}" and params:
+                params -= 1
+            elif ch == "'" and params:
+                end = s.find("'", i + 1)
+                if end < 0 or any(c in s[i + 1 : end] for c in '"}\\`$'):
+                    if hashes is not None:
+                        hashes.append(i)  # bash and zsh may end the `${…}` at different places
+                else:  # plain text to its closing `'`, read alike by both
+                    word.append(s[i : end + 1])
+                    i = end + 1
+                    continue
+            word.append(ch)
+            i += 1
+        return n
 
     def read_heredocs(pos: int) -> int:
         """Bodies of the pending heredocs, from the line after pos."""
@@ -684,16 +833,20 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
                 pending.clear()
                 return pos + 1
             if not hd.quoted:
-                for inner in _expansions(hd.body):
+                for inner in _expansions(hd.body, hashes, zsh):
                     hoist(inner)
         pending.clear()
         return k
 
     while i < n:
         c = s[i]
+        if (ariths or brackets) and hashes is not None and (c in "'\"" or c == "\\" and not s.startswith("\\\n", i)):
+            hashes.append(i)  # a quote or backslash in arithmetic, which bash and zsh may read differently
         if c == "\\":
             odd = odd or in_word
             if i + 1 < n and s[i + 1] == "\n":
+                if close_end == i:
+                    close_end = i + 2
                 i += 2
                 continue
             if i + 1 < n:
@@ -717,32 +870,8 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
             i = j + 1
             continue
         if c == '"' or s.startswith('$"', i):
-            i += 1 if c == '"' else 2
             in_word = quoted = odd = True
-            while i < n and s[i] != '"':
-                ch = s[i]
-                if ch == "\\" and i + 1 < n:
-                    nx = s[i + 1]
-                    if nx == "\n":
-                        i += 2
-                    elif nx in '$`"\\':
-                        word.append(nx)
-                        i += 2
-                    else:
-                        word.append(ch)
-                        i += 1
-                    continue
-                if s.startswith("$(", i):
-                    i = substitution(i, i + 2)
-                    continue
-                if ch == "`":
-                    i = backtick(i, in_dquotes=True)
-                    continue
-                if ch == "$" and re.match(r"\$(?:@|\{!|\{[^}]*\[@\])", s[i : i + 256]):
-                    unquoted.append("\0")  # "$@", "${A[@]}", "${!p@}": several words, quoted or not
-                word.append(ch)
-                i += 1
-            i += 1
+            i = dquoted(i + (1 if c == '"' else 2))
             continue
         if s.startswith("$(", i):
             in_word = odd = True
@@ -759,10 +888,26 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
             in_word = odd = True
             i = substitution(i, i + 2)
             continue
+        # A `#` inside a `(` group glued to a word (`(src|#); git commit …`), right after anything but a blank (a
+        # backslash-newline skipped: `(src)#(N)`, zsh's `<->#`, `;#`), or inside `${…}` (`${x:-a #}`), the shell
+        # may read as part of a word, where the lexer starts a comment: recorded (`check_bash` asks), and read so
+        # in the reading `zsh` asks for.
         if c == "#" and not in_word:
-            j = s.find("\n", i)
-            i = n if j < 0 else j
-            continue
+            k = i - 1  # the character before it, backslash-newlines skipped (an odd run of backslashes)
+            while k > lex_start and s[k] == "\n":
+                m = k - 1
+                while m >= lex_start and s[m] == "\\":
+                    m -= 1
+                if (k - 1 - m) % 2 == 0:
+                    break
+                k -= 2
+            either = bool(globs or ariths) or braces > 0 or brackets > 0 or k >= lex_start and s[k] not in " \t\n"
+            if not (zsh and either):
+                if either and hashes is not None:
+                    hashes.append(i)
+                j = s.find("\n", i)
+                i = n if j < 0 else j
+                continue
         if c in " \t":
             end_word()
             i += 1
@@ -777,12 +922,31 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
             cmd_start = len(out)
             continue
         if c in ";&|()<>":
+            # A `(` inside a word, right after a `)`, or after a word of the command (zsh: `*(e:…:)`, `(src)(e:…:)`,
+            # `echo (…)`), or zsh's numeric glob before one (`<->(…)`).
+            # A `((` outside a word, or the `(` a `$((` opens with, may be arithmetic (`(( … ))`, `for ((`, `f() ((`).
+            # A `((` right after a word: after a reserved word that may lead a command (`if((`, `while((`), bash ends the
+            # word and reads arithmetic; after any other, the guard can't be sure, and reads it as arithmetic too.
+            opens_arith = c == "(" and (not in_word and i == arith_at or _opens_paren(s, i + 1))
+            if opens_arith and in_word and hashes is not None:
+                if odd or quoted or "".join(word) not in _SUBSHELL_LEADERS or not leads_subshell():
+                    hashes.append(i)
+            glued = not opens_arith and (
+                c == "(" and (in_word or close_end == i or len(out) > cmd_start and not leads_subshell())
+                or c == "<" and bool(re.match(r"<\d*-\d*>\(", s[i : i + 64]))
+            )
             fd = ""
             if c in "<>" and in_word and not quoted and word and "".join(word).isdigit():
                 fd = "".join(word)
                 word, in_word, quoted, unquoted, odd, unsure = [], False, False, [], False, False
             else:
                 end_word()
+            if s.startswith("<<", i) and not s.startswith("<<<", i) and (ariths or brackets or braces):
+                if braces and hashes is not None:
+                    hashes.append(i)  # #1124
+                out.append(Op(fd + "<<"))  # a shift in arithmetic: the lines after it are commands
+                i += 2
+                continue
             if s.startswith("<<", i) and not s.startswith("<<<", i):
                 strip_tabs = s.startswith("<<-", i)
                 j = i + (3 if strip_tabs else 2)
@@ -802,15 +966,53 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
             if op == ")" and stop_paren and depth == 0:
                 end_word()
                 return out, i
+            # A glob group's `(`, `|` and `)` are a word's (zsh's), so the command goes on: `echo (a|#) (b|#)`.
+            pattern = False
             if op == "(":
                 depth += 1
+                if opens_arith:
+                    ariths.append(depth)
+                if glued:  # an array's `A=(…)` too: zsh's reading of its comments only adds commands
+                    globs.append(depth)
+                    pattern = True
             elif op == ")":
+                if globs and globs[-1] == depth:
+                    globs.pop()
+                    pattern = True
+                if ariths and ariths[-1] == depth:
+                    ariths.pop()
                 depth -= 1
+            elif op == "|" and globs:
+                pattern = True
             out.append(Op(fd + op))
-            if op in _SEPARATORS:
+            if op in _SEPARATORS and not pattern:
                 cmd_start = len(out)
             i += len(op)
+            if op == ")":
+                close_end = i
             continue
+        if c == "$" and s.startswith("$\\\n", i) and hashes is not None:
+            hashes.append(i)  # `$\⏎{` is `${` to bash, which the guard doesn't follow
+        if c == "$" and s.startswith("$$", i):
+            word += ["$", "$"]
+            unquoted += ["$", "$"]
+            in_word = odd = True
+            i += 2
+            continue
+        if c == "$" and s.startswith("${", i):
+            braces += 1
+        elif c == "}" and braces:
+            braces -= 1
+        elif c == "$" and s.startswith("$[", i) or c == "[" and brackets:
+            brackets += 1
+            if c == "$":
+                word += ["$", "["]
+                unquoted += ["$", "["]
+                in_word = odd = True
+                i += 2
+                continue
+        elif c == "]" and brackets:
+            brackets -= 1
         word.append(c)
         unquoted.append(c)
         in_word = True
@@ -818,6 +1020,34 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
         i += 1
     end_word()
     return out, n
+
+
+# Words after which a `(` still opens a subshell, as at a command's start: `{ (…); }`, `! (…)`, `time (…)`.
+_SUBSHELL_LEADERS = {"{", "!", "if", "then", "else", "elif", "do", "while", "until", "time"}
+
+
+def _leads_subshell(toks: list, start: int = 0) -> bool:
+    """The tokens so far of a simple command are only unquoted words after
+    which a `(` opens a subshell: anything else there (another word, a
+    quoted `"time"`, `time -p`, whose `-p` zsh runs as the command, a
+    redirect, a heredoc) makes zsh read a `(` as part of a word, a pattern
+    with glob qualifiers. From toks[start], so nothing is copied."""
+    return all(
+        type(toks[k]) is Word and not toks[k].quoted and toks[k] in _SUBSHELL_LEADERS for k in range(start, len(toks))
+    )
+
+
+def _skip_joins(s: str, i: int) -> int:
+    """The index from s[i] past any backslash-newlines, which the shell
+    joins before it reads the text."""
+    while s.startswith("\\\n", i):
+        i += 2
+    return i
+
+
+def _opens_paren(s: str, i: int) -> bool:
+    """A `(` at s[i], backslash-newlines before it skipped."""
+    return s.startswith("(", _skip_joins(s, i))
 
 
 def _tokens(command: str) -> list:
@@ -1139,10 +1369,21 @@ def segments(command: str, root: Path, cwd: str | None = "", depth: int = 0) -> 
     that hold git/gh commands, and command words holding a whole command."""
     if cwd == "":
         cwd = os.path.realpath(str(root))
-    return _segments_of(_tokens(command), root, cwd, depth)
+    hashes: list[int] = []
+    segs = _segments_of(_lex(command, hashes=hashes)[0], root, cwd, depth)
+    if hashes:  # read as zsh reads it too, each reading from the same directory
+        segs += _segments_of(_lex(command, zsh=True)[0], root, cwd, depth)
+        unsure = _COMMENT_UNSURE.get()
+        if unsure is not None:
+            unsure.append(command)
+    return segs
 
 
-_CHANGES_DIR = ("cd", "pushd", "popd", "chdir")  # the words that move the shell, which the parser follows
+# The texts, read by `segments` during one `check_bash`, holding a `#` the shell may not read as a comment.
+_COMMENT_UNSURE: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("_COMMENT_UNSURE", default=None)
+
+
+_CHANGES_DIR = shellgate.MOVERS  # the words that move the shell, which the parser follows
 
 
 def _segments_of(toks: list, root: Path, cwd: str | None, depth: int) -> list[Seg]:
@@ -1153,32 +1394,45 @@ def _segments_of(toks: list, root: Path, cwd: str | None, depth: int) -> list[Se
     prev: Seg | None = None
     piped = False
     case_pattern = False  # between `case … in` / `;;` and the pattern's `)`
+    in_pattern = False  # after a pattern's `(` or `|`, where `esac` is a pattern (`(esac)`, `x|esac)`), not the end
+    held: list[tuple] = []  # the whole state at each substitution's start, which nothing inside it changes
     for item in _simple(toks):
+        if isinstance(item, Op) and item.hoisted:
+            if item == "(":
+                held.append((cwd, oldpwd, list(saved), list(dirs), case_pattern))
+                case_pattern = False  # a pattern's substitution runs as the shell tries the pattern
+            elif held:  # its `)`, whatever its own text opened or closed (`` `)` ``, `$(popd)`)
+                cwd, oldpwd, saved, dirs, case_pattern = held.pop()
+            piped, prev = False, None
+            continue
         if isinstance(item, Op):
             if case_pattern and item == ")":
-                case_pattern = False
-            elif case_pattern and item == "(":
-                pass
+                case_pattern = in_pattern = False
+            elif case_pattern and item in ("(", "|"):
+                in_pattern = True
             elif item == "(":
                 saved.append((cwd, oldpwd))
             elif item == ")":
                 if saved:
                     cwd, oldpwd = saved.pop()
             elif item in (";;", ";&", ";;&"):
-                case_pattern = True
+                case_pattern, in_pattern = True, False
             piped = item in ("|", "|&")
             if not piped:
                 prev = None
             continue
         words = item.words
         if case_pattern:
-            if "esac" in words:
-                case_pattern = False
-            continue
+            if in_pattern or "esac" not in words:
+                continue
+            # Its redirects and heredoc are the whole `case`'s (`case … esac > path`): kept as a part (#417).
+            case_pattern = False
+            words = words[words.index("esac") + 1 :]
+            item = replace(item, words=words)
         stripped: list[str] = []
         toks2, assigns, chdir = _strip_prefix(words, stripped)
         if toks2 and toks2[0] == "case":
-            case_pattern = True
+            case_pattern, in_pattern = True, False
             continue
         if toks2 and toks2[0] in _CHANGES_DIR:
             if toks2[0] == "popd":
@@ -5917,10 +6171,177 @@ def check_bash(
     cwd: str | os.PathLike | None = None,
     code: "_Code | None" = None,
 ) -> Decision:
+    """`_check_bash`'s decision, and where the gate leaves the command unsure
+    (`_gate`, #422), or the guard can't be sure where a comment starts (a `#`
+    that zsh, or bash inside `${…}`, may read as part of a word, so what
+    follows it may run): a refusal it reached stands; else asked in an
+    attended session, refused in a ticket or conductor's."""
+    unsure: list[str] = []
+    gate = _gate(command)
+    token = _COMMENT_UNSURE.set(unsure)
+    try:
+        d = _check_bash(command, profile, role, root, current_branch, role_from_env, cwd, code)
+    finally:
+        _COMMENT_UNSURE.reset(token)
+    if d.action == "deny" or not (unsure or gate):
+        return d
+    whys = [gate] if gate else []
+    if unsure:
+        whys.append(_COMMENT_WHY)
+    why = "\n".join(whys)
+    if role in ("ticket", "conductor"):
+        return Decision("deny", why, d.sensitive)
+    return Decision("ask", f"{d.reason}\n{why}" if d.action == "ask" else why, d.sensitive)
+
+
+def _gate(command: str) -> str | None:
+    """Why the gate (`shellgate`) leaves the command unsure, or None: a form it
+    can't place, or a split into simple commands that differs from the
+    lexer's (#422, `_split_differs`)."""
+    g = shellgate.read(command)
+    if g.unsure is not None:
+        return g.reason()
+    differs = _split_differs(command, g)
+    return None if differs is None else shellgate.Gated(differs).reason()
+
+
+def _split_differs(text: str, g: "shellgate.Gated") -> "shellgate.Unsure | None":
+    """Where the lexer's split of `text` differs from the gate's reading `g`,
+    or None. Each simple command the gate reads must be one the lexer reads,
+    in the same order: its words alike, where a word the shell may change
+    stands for one or more of the lexer's. Each other command the lexer reads
+    must be in the parts the gate knows hold no command (`Gated.regions`:
+    its words in them, in order), never one that moves the shell, and a
+    `case` only at the start of one the gate read (`Gated.cases`). Each
+    text the gate reads again (`Gated.inner`: `eval`, `bash -c`, `env -S`, a
+    heredoc fed to a shell) must be split alike too."""
+    lexed = [_unkeyed(c.words) for c in _simple(_lex(text)[0]) if isinstance(c, _Cmd)]
+
+    def differs(words) -> "shellgate.Unsure":
+        return shellgate.Unsure(
+            f"`{' '.join(w or '…' for w in words)[:60]}`, which the guard's two readings of the command split differently",
+            "Split the command into simpler ones.",
+        )
+
+    regions = "\0".join(g.regions)
+    starts, at = [], 0
+    for r in g.regions:
+        starts.append(at)
+        at += len(r) + 1
+    heads = [starts[k] for k in g.cases]  # where each `case` header the gate read starts, in order
+
+    def within(words: list[str], pos: int) -> bool:
+        """Each word in the parts holding no command, in order, from `pos`."""
+        for w in words:
+            pos = regions.find(w, pos)
+            if pos < 0:
+                return False
+            pos += len(w)
+        return True
+
+    def junk(words: list[str]) -> bool:
+        """A command only the lexer reads that is part of one holding none (above)."""
+        if not words:
+            return True
+        stripped: list[str] = []
+        toks, _assigns, chdir = _strip_prefix(list(words), stripped)
+        if chdir is not None or toks and toks[0] in _CHANGES_DIR:
+            return False
+        if toks and toks[0] == "case":
+            if stripped or words[0] != "case" or not heads:
+                return False
+            return within(words, heads.pop(0))
+        return within(words, 0)
+
+    for words in lexed:
+        stripped: list[str] = []
+        toks, _assigns, _chdir = _strip_prefix(list(words), stripped)
+        if stripped and toks and toks[0] in _CHANGES_DIR:
+            return shellgate.mover_unsure("run by a wrapper, by another shell, or by its path")
+    junks = [junk(words) for words in lexed]  # each read once, in order
+    k = 0
+    for cmd in g.commands:
+        # a command of words the shell may change only (`x=$(( n + 1 ))`) matches anything: the parts holding no
+        # command the lexer reads before it are passed first
+        loose = all(w is None for w in cmd)
+        while k < len(lexed) and (not _same_words(cmd, lexed[k]) or loose and junks[k] and k + 1 < len(lexed)):
+            if not junks[k]:
+                return differs(lexed[k])
+            k += 1
+        if k == len(lexed):
+            return differs(cmd)
+        k += 1
+    for j in range(k, len(lexed)):
+        if not junks[j]:
+            return differs(lexed[j])
+    for _owner, again, reading, _runs in g.inner:
+        if again is not None:
+            u = _split_differs(again, reading)
+            if u is not None:
+                return u
+    return None
+
+
+def _unkeyed(words: list[str]) -> list[str]:
+    """A simple command's words as the lexer read them, the reserved words that lead it left out."""
+    k = 0
+    while k < len(words) and words[k] in _LEADING_KEYWORDS:
+        k += 1
+    return words[k:]
+
+
+_LEADING_KEYWORDS = _KEYWORDS | {"time"}
+
+
+def _same_words(gated: tuple, lexed: list[str]) -> bool:
+    """The gate's words are the lexer's: a literal word the same, and a word
+    the shell may change (None) standing for one or more of the lexer's,
+    up to the next literal word. Read in one pass: where that reads two
+    alike commands as different, the command is only unsure."""
+    j, m = 0, len(lexed)
+    for i, w in enumerate(gated):
+        if j >= m:
+            return False
+        if w is not None:
+            if lexed[j] != w:
+                return False
+            j += 1
+            continue
+        j += 1
+        if i + 1 == len(gated):
+            j = m
+            continue
+        nxt = gated[i + 1]
+        if nxt is not None:
+            while j < m and lexed[j] != nxt:
+                j += 1
+    return j == m
+
+
+_COMMENT_WHY = (
+        "the guard can't be sure where a comment starts in this command, or where a quoted part ends: a `#` right after "
+        "`)`, `;`, `|` or another operator, inside a `(` group glued to a word (zsh's patterns, an array), inside "
+        "`${…}` or inside arithmetic (`(( … ))`, `$[…]`) may be read as part of a word, and a `'` inside a double-quoted "
+        "`${…}`, a quote inside `$[…]` or arithmetic or a `$` before a backslash-newline is read differently by bash and "
+        "zsh, so what follows may run. Put a comment after a blank, outside such a group, and write the expansion more "
+        "simply"
+)
+
+
+def _check_bash(
+    command: str,
+    profile: Profile,
+    role: str,
+    root: Path,
+    current_branch: str | None,
+    role_from_env: bool = True,
+    cwd: str | os.PathLike | None = None,
+    code: "_Code | None" = None,
+) -> Decision:
     start = _start_cwd(root, cwd)
     segs = segments(command, root, start)
     if code is not None:
-        if code.planning():  # the prototype exception holds only while no git command may move HEAD (#393)
+        if code.planning():  # the prototype exception holds only while nothing may change the branch (#393)
             code = _prototype_rule(code, segs, root, command)
         # Refused wherever it sits in the command: an ask earlier on never hides it.
         p = _shell_code(segs, code, root)
@@ -5938,7 +6359,7 @@ def check_bash(
         unsure = unsure or unsure_push
         if unsure or unsure_ref:
             # The rest of the command first: its refusal stands over this ask, and its ask joins it.
-            d = check_bash(command, profile, role, root, current_branch, role_from_env, cwd)
+            d = _check_bash(command, profile, role, root, current_branch, role_from_env, cwd)
             if d.action == "deny":
                 return d
             us = [u for u in (unsure and _unsure_code(unsure, role, code), unsure_ref and _unsure_ref(unsure_ref, role, code)) if u]
@@ -8125,7 +8546,7 @@ def _unfollowed(segs: list[Seg], command: str) -> str | None:
     assigned = next((s.assigns[0].partition("=")[0].removesuffix("+") for s in segs if not s.words and s.assigns), None)
     if assigned:
         return f"it sets `{_brief(assigned)}` for the rest of the command{alone}"
-    joined = command.replace("\\\n", "")  # bash joins a backslash-newline before it reads anything
+    joined = _join_lines(command)  # bash joins a backslash-newline before it reads anything
     if _CURRENT_SHELL_SUB.search(joined):
         return f"it runs a command substitution in the shell itself (`${{ …; }}`){alone}"
     # zsh reads a `(` after a word as glob qualifiers, some of which run code in the shell (`*(e:…:)`): where it
@@ -8140,18 +8561,7 @@ def _unfollowed(segs: list[Seg], command: str) -> str | None:
     return None
 
 
-# bash's builtins, and those that change nothing in the shell (its directory, variables, options, what words run).
-_BUILTINS = {
-    # zsh's too, where its precommand modifiers (`noglob cd …`) and option or variable builtins change the shell.
-    "noglob", "nocorrect", "-", "setopt", "unsetopt", "emulate", "zmodload", "autoload", "functions", "integer", "float",
-    "print", "chdir", "bindkey", "zstyle", "vared", "pushln", "rehash", "unhash", "zle", "zparseopts", "sched",
-    "getln", "zformat", "zregexparse", "strftime", "zstat", "sysread", "disable", "unfunction",
-    ".", ":", "[", "alias", "bg", "bind", "break", "builtin", "caller", "cd", "command", "compgen", "complete", "compopt",
-    "continue", "declare", "dirs", "disown", "echo", "enable", "eval", "exec", "exit", "export", "false", "fc", "fg",
-    "getopts", "hash", "help", "history", "jobs", "kill", "let", "local", "logout", "mapfile", "popd", "printf", "pushd",
-    "pwd", "read", "readarray", "readonly", "return", "set", "shift", "shopt", "source", "suspend", "test", "times",
-    "trap", "true", "type", "typeset", "ulimit", "umask", "unalias", "unset", "wait", "[[",
-}  # fmt: skip
+_BUILTINS = shellgate.BUILTINS  # bash's builtins, and zsh's that change the shell: one list, the gate's too
 # (Not `[[`, whose `-eq X=1` assigns; `printf`, `wait` and `jobs` only without the option that sets or runs.)
 _STATELESS_BUILTINS = {":", "echo", "pwd", "true", "false", "type", "help", "times", "dirs"}
 # `printf -v VAR`, `wait -p VAR`, `jobs -x CMD`, `test -v 'A[X=1]'` (an arithmetic subscript): stateless without them.
