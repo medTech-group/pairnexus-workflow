@@ -317,6 +317,11 @@ CASES = [
     "env -S 'git -c user.name=a\u00a0-c\u00a0submodule.recurse=false push origin feature'",
     "Y=\"' --match-head-commit '\"; bash -c \"gh pr merge 1 --squash --match-head-commit abc --subject \\$'x$Y'\"",
     "Y=\"' --match-head-commit '\"; eval \"gh pr merge 1 --squash --match-head-commit abc --subject \\$'x$Y'\"",
+    "git \"$(cat <<'EOF'\npush\nEOF\n)\" origin HEAD:main",
+    "gh pr merge 1 --squash \"$(cat <<'EOF'\n--admin\nEOF\n)\"",
+    "git commit -C -m \"$(cat <<'EOF'\n--amend\nEOF\n)\"",
+    "git commit -m x -- -m \"$(cat <<'EOF'\n--amend\nEOF\n)\"",
+    "gh pr merge 1 -R -b \"$(cat <<'EOF'\n--admin\nEOF\n)\"",
 ]
 
 

@@ -180,6 +180,30 @@ class _Heredoc:
     code: bool = False  # it feeds a shell, which runs it
 
 
+# The options whose value the kit's commit form may be (`git commit`'s message, `gh`'s body and title), and the flags
+# taking no value that may come right before one: anything else there may take the option as its own value.
+_MESSAGE_OPTIONS = {"git": re.compile(r"-m|--message|-[anqsv]+m"), "gh": re.compile(r"--body|-b|--title|-t")}
+_FLAGS = {
+    "git": re.compile(r"-[anqsv]+|--all|--quiet|--signoff|--no-verify|--verbose|--allow-empty"),
+    "gh": re.compile(r"--squash|--merge|--rebase|--delete-branch|-d|--draft|--fill|--auto"),
+}
+
+
+def _message_value(name: str, words: list["_W"], k: int) -> bool:
+    """The commit form at `words[k]` is the value of a message, body or title option: `git commit`'s `-m` (`-am`)
+    or `--message`, `gh`'s `--body`, `-b`, `--title` or `-t`, never after `--`, right after the command's own words,
+    a value, or a flag taking none."""
+    values = [w.value for w in words]
+    if k < 2 or "--" in values[:k] or name == "git" and values[1] != "commit":
+        return False
+    opt, before = words[k - 1], words[k - 2]
+    if opt.value is None or not _MESSAGE_OPTIONS[name].fullmatch(opt.value):
+        return False
+    if before.commit_form:
+        return True
+    return before.value is not None and (not before.value.startswith("-") or bool(_FLAGS[name].fullmatch(before.value)))
+
+
 def _plain_word(form: str) -> Unsure:
     return Unsure(form, "Write the word literally, with the value itself in place of the variable, glob or brace list.")
 
@@ -1213,6 +1237,11 @@ class _Reader:
         for k, w in enumerate(words):
             if w.commit_form and name not in ("git", "gh"):
                 raise _plain_word("the commit form (`\"$(cat <<'EOF' … EOF)\"`) in a command other than `git` or `gh`")
+            if w.commit_form and not _message_value(name, words, k):
+                raise Unsure(
+                    "the commit form (`\"$(cat <<'EOF' … EOF)\"`) anywhere but as `git commit -m`'s message or `gh`'s `--body` or `--title`",
+                    "Give the commit form only right after `git commit -m`, or `gh`'s `--body` or `--title`.",
+                )
             if w.value is None and not w.commit_form:
                 raise _plain_word(f"a word the shell may change (`{w.raw[:40]}`) in `{name}`, a command not on the gate's short list")
         if any(w.commit_form for w in words):
