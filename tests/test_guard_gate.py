@@ -100,6 +100,7 @@ LISTED = [
     "env -S 'git status' && env -i NAME=value git status",
     "timeout 5 git status",
     "sh <<'EOF'\ngit status\nEOF",
+    "pwd && type git && which git; umask; times; wait; true || exit 1",
 ]
 
 # Commands a ticket session runs every day, as the kit's skills write them.
@@ -419,6 +420,17 @@ CASES = [
     "x=$(cat docs/x.sh); [ $x = b ]",
     "git -c {x}>/dev/null a.b=c push origin HEAD:main",
     "git -c {x}<docs/guide.md a.b=c push origin HEAD:main",
+    "compgen -C 'git push origin HEAD:main'",
+    "compgen -W '$(git push origin HEAD:main)'",
+    "jobs -x eval 'git push origin HEAD:main'",
+    "print -v n 'a[$(git push origin HEAD:main)]'; echo $(( n + 1 ))",
+    "integer n='a[$(git push origin HEAD:main)]'; echo $(( n + 1 ))",
+    "float n='a[$(git push origin HEAD:main)]'; echo $(( n + 1 ))",
+    "command compgen -C 'git push origin HEAD:main'",
+    "builtin jobs -x eval 'git push origin HEAD:main'",
+    "zpty z 'git push origin HEAD:main'",
+    "shift 'a[$(git push origin HEAD:main)]'",
+    "exit 'a[$(git push origin HEAD:main)]'",
 ]
 
 

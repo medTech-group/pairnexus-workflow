@@ -35,8 +35,9 @@ The forms, and their limits (anything outside them is unsure):
 What may change a word (a glob, a brace list, `$…`, a leading `~`): the
 command word, and every word of a command not on `SHORT_LIST`, is literal,
 except the kit's commit form (`"$(cat <<'EOF' … EOF⏎)"`, fixed text) and a
-standalone `NAME=$( … )`. `xargs`, `find -exec … {}` and the commands that set
-variables some other way, or change how later text is read, are unsure. A
+standalone `NAME=$( … )`. `xargs`, `find -exec … {}`, the commands that set
+variables some other way, or change how later text is read, and every builtin
+of the shell but the few the gate follows (`_FOLLOWED_BUILTINS`) are unsure. A
 word the shell reads a second time (`eval`, `bash -c`, `sh -c`, `env -S`) is
 literal and passes the gate itself. A variable's value never holds an
 unexpanded `$(`, `${`, `$[` or backtick, and a name used in arithmetic, a
@@ -110,6 +111,34 @@ _SHELL_SET = frozenset(
 )
 # The words that move the shell: one list, the guard's too (`guard._CHANGES_DIR`).
 MOVERS = frozenset({"cd", "pushd", "popd", "chdir"})
+# bash's builtins, and those that change nothing in the shell (its directory, variables, options, what words run):
+# one list, the guard's too (`guard._BUILTINS`).
+BUILTINS = frozenset({
+    # zsh's too, where its precommand modifiers (`noglob cd …`) and option or variable builtins change the shell.
+    "noglob", "nocorrect", "-", "setopt", "unsetopt", "emulate", "zmodload", "autoload", "functions", "integer", "float",
+    "print", "chdir", "bindkey", "zstyle", "vared", "pushln", "rehash", "unhash", "zle", "zparseopts", "sched",
+    "getln", "zformat", "zregexparse", "strftime", "zstat", "sysread", "disable", "unfunction",
+    ".", ":", "[", "alias", "bg", "bind", "break", "builtin", "caller", "cd", "command", "compgen", "complete", "compopt",
+    "continue", "declare", "dirs", "disown", "echo", "enable", "eval", "exec", "exit", "export", "false", "fc", "fg",
+    "getopts", "hash", "help", "history", "jobs", "kill", "let", "local", "logout", "mapfile", "popd", "printf", "pushd",
+    "pwd", "read", "readarray", "readonly", "return", "set", "shift", "shopt", "source", "suspend", "test", "times",
+    "trap", "true", "type", "typeset", "ulimit", "umask", "unalias", "unset", "wait", "[[",
+})  # fmt: skip
+# zsh's other builtins, and those of its modules that load when first named (`zpty`, `zsystem`).
+_ZSH_BUILTINS = frozenset({
+    "bye", "r", "log", "private", "nameref", "limit", "unlimit", "ttyctl", "whence", "where", "which", "zcompile",
+    "cap", "getcap", "setcap", "clone", "echotc", "echoti", "zcurses", "zftp", "zprof", "zpty", "zselect", "zsocket",
+    "ztcp", "zsystem", "syserror", "sysopen", "sysseek", "syswrite", "ztie", "zuntie", "zgdbmpath", "pcre_compile",
+    "pcre_match", "pcre_study", "zgetattr", "zsetattr", "zdelattr", "zlistattr", "example", "compadd", "compset",
+    "compcall", "compctl", "compdescribe", "compfiles", "compgroups", "compquote", "comptags", "comptry", "compvalues",
+    "comparguments", "zf_chgrp", "zf_chmod", "zf_chown", "zf_ln", "zf_mkdir", "zf_mv", "zf_rm", "zf_rmdir", "zf_sync",
+})  # fmt: skip
+# The builtins the gate follows: any other bash or zsh builtin is unsure. Those in `_NUMBER_ONLY` take only a number.
+_NUMBER_ONLY = frozenset({"shift", "exit", "return", "break", "continue"})
+_FOLLOWED_BUILTINS = MOVERS | _NUMBER_ONLY | {
+    "echo", "printf", "test", "[", "true", "false", ":", "pwd", "export", "set", "unset", "eval", ".", "source",
+    "command", "builtin", "exec", "noglob", "nocorrect", "type", "which", "wait", "kill", "umask", "times",
+}  # fmt: skip
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "mksh", "ash"})
 # Wrappers the gate follows: the options taking the next word, the flags, and the words before the command.
 _WRAPPERS: dict[str, tuple[frozenset, frozenset, int]] = {
@@ -1372,6 +1401,10 @@ class _Reader:
         base = name.rsplit("/", 1)[-1]
         if base in _UNSURE_COMMANDS:
             raise Unsure(_UNSURE_COMMANDS[base], _UNSURE_PLAINER.get(base, "Write the command more simply."))
+        if name in BUILTINS | _ZSH_BUILTINS and name not in _FOLLOWED_BUILTINS:
+            raise Unsure(f"the shell's `{name}`, a builtin the gate doesn't follow", "Leave the builtin out, or do what it does with a command on the gate's list.")
+        if name in _NUMBER_ONLY and any(not re.fullmatch(r"[0-9]+", v) for v in values[1:]):
+            raise Unsure(f"`{name}` with a word other than a number", f"Give `{name}` a number, or nothing.")
         if base in ("python3", "python") and values[1:3] == ["-m", "pytest"]:
             return
         if base == "printf":

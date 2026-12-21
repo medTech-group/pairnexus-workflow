@@ -8529,18 +8529,7 @@ def _unfollowed(segs: list[Seg], command: str) -> str | None:
     return None
 
 
-# bash's builtins, and those that change nothing in the shell (its directory, variables, options, what words run).
-_BUILTINS = {
-    # zsh's too, where its precommand modifiers (`noglob cd …`) and option or variable builtins change the shell.
-    "noglob", "nocorrect", "-", "setopt", "unsetopt", "emulate", "zmodload", "autoload", "functions", "integer", "float",
-    "print", "chdir", "bindkey", "zstyle", "vared", "pushln", "rehash", "unhash", "zle", "zparseopts", "sched",
-    "getln", "zformat", "zregexparse", "strftime", "zstat", "sysread", "disable", "unfunction",
-    ".", ":", "[", "alias", "bg", "bind", "break", "builtin", "caller", "cd", "command", "compgen", "complete", "compopt",
-    "continue", "declare", "dirs", "disown", "echo", "enable", "eval", "exec", "exit", "export", "false", "fc", "fg",
-    "getopts", "hash", "help", "history", "jobs", "kill", "let", "local", "logout", "mapfile", "popd", "printf", "pushd",
-    "pwd", "read", "readarray", "readonly", "return", "set", "shift", "shopt", "source", "suspend", "test", "times",
-    "trap", "true", "type", "typeset", "ulimit", "umask", "unalias", "unset", "wait", "[[",
-}  # fmt: skip
+_BUILTINS = shellgate.BUILTINS  # bash's builtins, and zsh's that change the shell: one list, the gate's too
 # (Not `[[`, whose `-eq X=1` assigns; `printf`, `wait` and `jobs` only without the option that sets or runs.)
 _STATELESS_BUILTINS = {":", "echo", "pwd", "true", "false", "type", "help", "times", "dirs"}
 # `printf -v VAR`, `wait -p VAR`, `jobs -x CMD`, `test -v 'A[X=1]'` (an arithmetic subscript): stateless without them.
