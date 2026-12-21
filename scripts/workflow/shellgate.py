@@ -30,6 +30,9 @@ The forms, and their limits (anything outside them is unsure):
   only, a `*` or `?` with a blank on each side;
 - `NAME=value`, `NAME[sub]=value`, `export NAME=value`, and arrays
   `NAME=( … )`, one line or several, with no comment inside;
+- `cd`, `pushd` and `popd` as a whole command of their own, never behind a
+  wrapper, in a pipeline or in text read again, with no option and at most
+  one directory (`popd` with none);
 - a comment after a blank, at a line's start or right after `$(`.
 
 What may change a word (a glob, a brace list, `$…`, a leading `~`): the
@@ -98,7 +101,7 @@ _UNSURE_COMMANDS = {
     "autoload": "zsh's `autoload`",
 }
 # Variables that change how the shell itself runs, reads or moves: never set in a command the gate allows.
-_SHELL_STATE = frozenset({"BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "CDPATH", "OLDPWD", "PS4", "PROMPT_COMMAND", "BASH_XTRACEFD"})
+_SHELL_STATE = frozenset({"BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "CDPATH", "cdpath", "OLDPWD", "PS4", "PROMPT_COMMAND", "BASH_XTRACEFD"})
 # … and these, set for the rest of the command, or for `cd` or a shell (as a prefix, `HOME=x git …`, they reach
 # only that program, after the shell has read its words).
 _SHELL_LATER = frozenset({"GLOBIGNORE", "IFS", "HOME", "PATH", "FPATH", "ZDOTDIR"})
@@ -137,7 +140,7 @@ _ZSH_BUILTINS = frozenset({
 _NUMBER_ONLY = frozenset({"shift", "exit", "return", "break", "continue"})
 _FOLLOWED_BUILTINS = MOVERS | _NUMBER_ONLY | {
     "echo", "printf", "test", "[", "true", "false", ":", "pwd", "export", "set", "unset", "eval", ".", "source",
-    "command", "builtin", "exec", "noglob", "nocorrect", "type", "which", "wait", "kill", "umask", "times",
+    "command", "builtin", "exec", "type", "which", "wait", "kill", "umask", "times",
 }  # fmt: skip
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "mksh", "ash"})
 # Wrappers the gate follows: the options taking the next word, the flags, and the words before the command.
@@ -153,8 +156,6 @@ _WRAPPERS: dict[str, tuple[frozenset, frozenset, int]] = {
     "unbuffer": (frozenset(), frozenset(), 0),
     "stdbuf": (frozenset({"-i", "-o", "-e"}), frozenset(), 0),
     "ionice": (frozenset({"-c", "-n"}), frozenset({"-t"}), 0),
-    "noglob": (frozenset(), frozenset(), 0),
-    "nocorrect": (frozenset(), frozenset(), 0),
 }
 _RESERVED = frozenset({"if", "then", "elif", "else", "fi", "for", "while", "do", "done", "case", "esac", "in", "{", "}", "!", "[[", "]]", "time", "function", "until", "select", "coproc"})
 _PARAM_OPS = (":-", ":+", ":=", ":?", "##", "%%", "//", "/#", "/%", "-", "+", "=", "?", "#", "%", "/")
@@ -262,6 +263,10 @@ def _message_value(name: str, words: list["_W"], k: int) -> bool:
     return before.value is not None and (not before.value.startswith("-") or bool(_FLAGS[name].fullmatch(before.value)))
 
 
+def mover_unsure(where: str) -> Unsure:
+    return Unsure(f"`cd`, `pushd`, `popd` or `chdir` {where}", "Change directory with `cd DIR` as a command of its own: `cd DIR && …`.")
+
+
 def _plain_word(form: str) -> Unsure:
     return Unsure(form, "Write the word literally, with the value itself in place of the variable, glob or brace list.")
 
@@ -334,6 +339,8 @@ class _Reader:
         self.cases: list[int] = []  # `Gated.cases`
         self.waiting: list[tuple] = []  # what the command being read runs in turn, until it is put in `cmds`
         self.arith_names: set[str] = set()
+        self.movers = 0  # how many commands that move the shell were read
+        self.again_text = False  # text the shell reads a second time
 
     # ---------- characters ----------
 
@@ -580,6 +587,7 @@ class _Reader:
 
     def pipeline(self) -> None:
         self.blank()
+        movers = self.movers
         r = self.reserved()
         if r in ("!", "time"):
             self.i += len(r)
@@ -594,6 +602,8 @@ class _Reader:
             if self.starts("|&"):
                 raise Unsure("`|&`", "Write `2>&1 |`.")
             if self.at() == "|" and not self.starts("||"):
+                if self.movers != movers:
+                    raise mover_unsure("in a pipeline")
                 self.i += 1
                 self.gaps()
                 self.piped += 1
@@ -1414,6 +1424,9 @@ class _Reader:
             raise Unsure(_UNSURE_COMMANDS[base], _UNSURE_PLAINER.get(base, "Write the command more simply."))
         if name in BUILTINS | _ZSH_BUILTINS and name not in _FOLLOWED_BUILTINS:
             raise Unsure(f"the shell's `{name}`, a builtin the gate doesn't follow", "Leave the builtin out, or do what it does with a command on the gate's list.")
+        if base in MOVERS:
+            self.mover(values, name, depth)
+            return
         if name in _NUMBER_ONLY and any(not re.fullmatch(r"[0-9]+", v) for v in values[1:]):
             raise Unsure(f"`{name}` with a word other than a number", f"Give `{name}` a number, or nothing.")
         if base in ("python3", "python") and values[1:3] == ["-m", "pytest"]:
@@ -1496,6 +1509,18 @@ class _Reader:
                 self.check_run(values[k:], words[k:], depth + 1)
             return
 
+    def mover(self, values: list, name: str, depth: int) -> None:
+        """`cd`, `pushd` or `popd` as a whole simple command of its own: never behind a wrapper, in text read again or
+        in a pipeline, with no option and at most one directory (`popd` with none)."""
+        if depth or name not in ("cd", "pushd", "popd") or self.again_text:
+            raise mover_unsure("run by a wrapper, by another shell, or by its path")
+        if self.piped:
+            raise mover_unsure("in a pipeline")
+        args = values[1:]
+        if len(args) > (0 if name == "popd" else 1) or any(a.startswith(("-", "+")) for a in args):
+            raise mover_unsure("with an option or more than one directory")
+        self.movers += 1
+
     def child(self, text: str, in_subst: bool = False) -> "_Reader":
         """A reader for text inside this one, sharing its variables and its nesting."""
         inner = _Reader(text, self.nest + 1, in_subst=in_subst)
@@ -1510,6 +1535,7 @@ class _Reader:
         """Text the shell reads a second time: it passes the gate on its own. Its reading goes in `inner`, with the
         command that reads it (`owner`, or the command being read)."""
         inner = self.child(text)
+        inner.again_text = True
         try:
             inner.program()
         except Unsure as u:

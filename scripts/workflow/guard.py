@@ -6253,6 +6253,11 @@ def _split_differs(text: str, g: "shellgate.Gated") -> "shellgate.Unsure | None"
             return within(words, heads.pop(0))
         return within(words, 0)
 
+    for words in lexed:
+        stripped: list[str] = []
+        toks, _assigns, _chdir = _strip_prefix(list(words), stripped)
+        if stripped and toks and toks[0] in _CHANGES_DIR:
+            return shellgate.mover_unsure("run by a wrapper, by another shell, or by its path")
     junks = [junk(words) for words in lexed]  # each read once, in order
     k = 0
     for cmd in g.commands:
