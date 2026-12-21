@@ -6211,7 +6211,8 @@ def _split_differs(text: str, g: "shellgate.Gated") -> "shellgate.Unsure | None"
     in the same order: its words alike, where a word the shell may change
     stands for one or more of the lexer's. Each other command the lexer reads
     must be in the parts the gate knows hold no command (`Gated.regions`:
-    every word of it in one of them), and never one that moves the shell. Each
+    its words in them, in order), never one that moves the shell, and a
+    `case` only at the start of one the gate read (`Gated.cases`). Each
     text the gate reads again (`Gated.inner`: `eval`, `bash -c`, `env -S`, a
     heredoc fed to a shell) must be split alike too."""
     lexed = [_unkeyed(c.words) for c in _simple(_lex(text)[0]) if isinstance(c, _Cmd)]
@@ -6223,25 +6224,51 @@ def _split_differs(text: str, g: "shellgate.Gated") -> "shellgate.Unsure | None"
         )
 
     regions = "\0".join(g.regions)
+    starts, at = [], 0
+    for r in g.regions:
+        starts.append(at)
+        at += len(r) + 1
+    heads = [starts[k] for k in g.cases]  # where each `case` header the gate read starts, in order
+
+    def within(words: list[str], pos: int) -> bool:
+        """Each word in the parts holding no command, in order, from `pos`."""
+        for w in words:
+            pos = regions.find(w, pos)
+            if pos < 0:
+                return False
+            pos += len(w)
+        return True
 
     def junk(words: list[str]) -> bool:
-        return not words or words[0] not in _CHANGES_DIR and all(w in regions for w in words)
+        """A command only the lexer reads that is part of one holding none (above)."""
+        if not words:
+            return True
+        stripped: list[str] = []
+        toks, _assigns, chdir = _strip_prefix(list(words), stripped)
+        if chdir is not None or toks and toks[0] in _CHANGES_DIR:
+            return False
+        if toks and toks[0] == "case":
+            if stripped or words[0] != "case" or not heads:
+                return False
+            return within(words, heads.pop(0))
+        return within(words, 0)
 
+    junks = [junk(words) for words in lexed]  # each read once, in order
     k = 0
     for cmd in g.commands:
         # a command of words the shell may change only (`x=$(( n + 1 ))`) matches anything: the parts holding no
         # command the lexer reads before it are passed first
         loose = all(w is None for w in cmd)
-        while k < len(lexed) and (not _same_words(cmd, lexed[k]) or loose and junk(lexed[k]) and k + 1 < len(lexed)):
-            if not junk(lexed[k]):
+        while k < len(lexed) and (not _same_words(cmd, lexed[k]) or loose and junks[k] and k + 1 < len(lexed)):
+            if not junks[k]:
                 return differs(lexed[k])
             k += 1
         if k == len(lexed):
             return differs(cmd)
         k += 1
-    for words in lexed[k:]:
-        if not junk(words):
-            return differs(words)
+    for j in range(k, len(lexed)):
+        if not junks[j]:
+            return differs(lexed[j])
     for _owner, again, reading, _runs in g.inner:
         if again is not None:
             u = _split_differs(again, reading)

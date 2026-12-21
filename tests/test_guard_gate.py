@@ -102,6 +102,7 @@ LISTED = [
     "sh <<'EOF'\ngit status\nEOF",
     "pwd && type git && which git; umask; times; wait; true || exit 1",
     'n=3; [[ $n -lt 4 ]] && [[ "${n}" -ge 1 ]] && [[ $? -eq 0 ]] && [[ 2 -ne -3 ]]',
+    "case a in a) case b in b) echo ab;; esac;; *) echo other;; esac",
 ]
 
 # Commands a ticket session runs every day, as the kit's skills write them.
@@ -445,6 +446,14 @@ CASES = [
     ". ../../../../../../../../../../dev/stdin <<'EOF'\ngit push origin HEAD:main\nEOF",
     "exec <docs/x.sh; bash ../../../../../../../../../../dev/stdin",
     "exec 3<docs/x.sh; bash ../../../../../../../../../../dev/fd/3",
+    "cd docs; a=(X=1 pushd /); cd ..; popd; echo x > .claude/settings.json",
+    "cd docs; a=(command pushd /); cd ..; popd; echo x > .claude/settings.json",
+    "cd docs; a=(builtin pushd /); cd ..; popd; echo x > .claude/settings.json",
+    "cd docs; a=(env pushd /); cd ..; popd; echo x > .claude/settings.json",
+    "command case x; git push origin HEAD:main",
+    "env case x; git push origin HEAD:main",
+    "(( case = 1 )); git status",
+    "a=(case x in y); git status",
 ]
 
 

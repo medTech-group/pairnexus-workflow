@@ -190,7 +190,8 @@ class Gated:
     `bash -c`, `env -S`, a heredoc fed to a shell) or None for the command a
     wrapper runs, `reading` its own `Gated`, and `runs` whether the shell runs
     that reading as it is (`env -S`'s split text is run with the words after
-    it, given apart). `regions` are the parts holding no command."""
+    it, given apart). `regions` are the parts holding no command, and `cases`
+    which of them are a `case`'s header (`case WORD in`), by index."""
 
     unsure: Unsure | None = None
     commands: list[tuple] = field(default_factory=list)
@@ -198,6 +199,7 @@ class Gated:
     # The text of each part that holds no command (arithmetic, a `for` or `case` header, a case pattern, `[[ … ]]`, an
     # array), whose words the guard's lexer may read as commands of their own.
     regions: list[str] = field(default_factory=list)
+    cases: list[int] = field(default_factory=list)
 
     def reason(self) -> str:
         u = self.unsure
@@ -329,6 +331,7 @@ class _Reader:
         self.piped = 0  # how many pipes feed the command being read: its input may be another command's output
         self.inner: list[tuple] = []  # `Gated.inner`
         self.regions: list[str] = []  # `Gated.regions`
+        self.cases: list[int] = []  # `Gated.cases`
         self.waiting: list[tuple] = []  # what the command being read runs in turn, until it is put in `cmds`
         self.arith_names: set[str] = set()
 
@@ -754,6 +757,7 @@ class _Reader:
         if self.reserved() != "in":
             raise Unsure("a `case` without `in`", "Write `case WORD in PATTERN) …;; esac`.")
         self.i += 2
+        self.cases.append(len(self.regions))
         self.regions.append(self.s[start : self.i])
         arms = 0
         while True:
@@ -1254,7 +1258,7 @@ class _Reader:
         start = self.i + 2
         inner = self.child(self.s, in_subst=True)
         inner.i, inner.n, inner.start = start, self.n, start
-        inner.regions = self.regions
+        inner.regions, inner.cases = self.regions, self.cases
         inner.program(stop=")")
         if self.pending and "\n" in self.s[start : inner.i]:
             raise Unsure("a line break inside a construct on a heredoc's line", "Close every quote, group and expansion on the heredoc's own line.")
@@ -1404,6 +1408,8 @@ class _Reader:
         if name is None:
             return
         base = name.rsplit("/", 1)[-1]
+        if name in _RESERVED:
+            raise Unsure(f"`{name}` after a wrapper", "Leave the wrapper out.")
         if base in _UNSURE_COMMANDS:
             raise Unsure(_UNSURE_COMMANDS[base], _UNSURE_PLAINER.get(base, "Write the command more simply."))
         if name in BUILTINS | _ZSH_BUILTINS and name not in _FOLLOWED_BUILTINS:
@@ -1508,7 +1514,7 @@ class _Reader:
             inner.program()
         except Unsure as u:
             raise Unsure(f"{u.form}, in the text `{what}` runs", u.plainer) from None
-        entry = (text, Gated(None, inner.cmds, inner.inner, inner.regions), runs)
+        entry = (text, Gated(None, inner.cmds, inner.inner, inner.regions, inner.cases), runs)
         if owner is None:
             self.waiting.append(entry)
         else:
@@ -1607,9 +1613,9 @@ def read(command: str) -> Gated:
     try:
         r.program()
     except Unsure as u:
-        return Gated(u, r.cmds, r.inner, r.regions)
+        return Gated(u, r.cmds, r.inner, r.regions, r.cases)
     except RecursionError:
         return Gated(Unsure("nesting too deep", "Split the command into simpler ones."), [])
     except Exception as e:  # anything the gate didn't foresee fails closed
         return Gated(Unsure(f"a form the gate failed to read ({type(e).__name__})", "Write the command more simply."), [])
-    return Gated(None, r.cmds, r.inner, r.regions)
+    return Gated(None, r.cmds, r.inner, r.regions, r.cases)
