@@ -639,17 +639,39 @@ def _matches(gated, ran):
     return len(ran) in ends
 
 
+# #1191: a heredoc's delimiter and the `)` closing its `$( … )` on one line. bash reads it; zsh refuses the whole
+# command (`parse error near '$(cat <<EOF'`) and runs none of it.
+ONE_LINE_END = "EOF)"
+
+
+def _compared(shell, command, tmp_path, whole=True):
+    """The gate allows `command`, and the simple commands `shell` runs are those the gate reads, in order: all of them,
+    or with `whole` false the first of them only, any number of them, none included."""
+    g = shellgate.read(command)
+    assert g.unsure is None, (command, g.reason())
+    assert guard_mod._gate(command) is None, command
+    ran = _traced(shell, command, tmp_path)
+    expected = _expected(g)
+    n = len(expected) if whole else len(ran)
+    assert len(ran) == n <= len(expected) and all(_matches(e, r) for e, r in zip(expected, ran)), (command, expected, ran)
+
+
 @pytest.mark.parametrize("shell", SHELLS)
 def test_the_commands_the_guard_reads_are_those_the_shell_runs(tmp_path, shell):
     for command in _generated(60):
-        g = shellgate.read(command)
-        assert g.unsure is None, (command, g.reason())
-        assert guard_mod._gate(command) is None, command
-        ran = _traced(shell, command, tmp_path)
-        expected = _expected(g)
-        assert len(expected) == len(ran) and all(_matches(e, r) for e, r in zip(expected, ran)), (command, expected, ran)
+        if shell == "zsh" and ONE_LINE_END in command:
+            # zsh runs no more of it than the gate reads; its comparison runs the same command with the `)` on a line
+            # of its own, which zsh reads.
+            _compared(shell, command, tmp_path, whole=False)
+            command = command.replace(ONE_LINE_END, "EOF\n)")
+        _compared(shell, command, tmp_path)
 
 
 def test_the_changelog_notes_it():
     text = entry("#422")
     assert "shellgate.py" in text and "short list" in text and "#1185" in text, text
+
+
+def test_the_changelog_notes_the_zsh_comparison():
+    text = entry("#1191")
+    assert "zsh" in text and "`EOF)`" in text and "The gate is unchanged" in text and "`VERSION` is unchanged" in text, text
