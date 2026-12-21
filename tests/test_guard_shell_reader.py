@@ -201,6 +201,23 @@ def test_a_redirect_after_esac_is_read(tmp_path, monkeypatch, capsys, command):
 @pytest.mark.parametrize(
     "command",
     [
+        "cd /tmp; ( cd {root}; case x in (esac) :;; esac; {c} )",
+        "cd /tmp; ( cd {root}; case x in x|esac) :;; esac; {c} )",
+        "cd /tmp; ( cd {root}; case x in (x|esac) :;; esac; {c} )",
+        "cd /tmp; ( cd {root}; case x in (esac) :;; x) {c};; esac )",
+    ],
+)
+def test_a_case_pattern_esac_ends_no_case(tmp_path, monkeypatch, capsys, command):
+    """`esac` after a pattern's `(` or `|` is a pattern, as bash reads it:
+    the case goes on, and the commit is judged where it runs. At a
+    pattern's start it still ends the case (#417's tests)."""
+    root = _clone(tmp_path)
+    _judged(monkeypatch, capsys, root, command.replace("{root}", str(root)).replace("{c}", COMMIT))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
         '(( x <<"true" ))\n{c}\ntrue',
         "(( x << true ))\n{c}\ntrue",
         "! (( x <<true ))\n{c}\ntrue",

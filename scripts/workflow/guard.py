@@ -1369,6 +1369,7 @@ def _segments_of(toks: list, root: Path, cwd: str | None, depth: int) -> list[Se
     prev: Seg | None = None
     piped = False
     case_pattern = False  # between `case … in` / `;;` and the pattern's `)`
+    in_pattern = False  # after a pattern's `(` or `|`, where `esac` is a pattern (`(esac)`, `x|esac)`), not the end
     held: list[tuple] = []  # the whole state at each substitution's start, which nothing inside it changes
     for item in _simple(toks):
         if isinstance(item, Op) and item.hoisted:
@@ -1381,23 +1382,23 @@ def _segments_of(toks: list, root: Path, cwd: str | None, depth: int) -> list[Se
             continue
         if isinstance(item, Op):
             if case_pattern and item == ")":
-                case_pattern = False
-            elif case_pattern and item == "(":
-                pass
+                case_pattern = in_pattern = False
+            elif case_pattern and item in ("(", "|"):
+                in_pattern = True
             elif item == "(":
                 saved.append((cwd, oldpwd))
             elif item == ")":
                 if saved:
                     cwd, oldpwd = saved.pop()
             elif item in (";;", ";&", ";;&"):
-                case_pattern = True
+                case_pattern, in_pattern = True, False
             piped = item in ("|", "|&")
             if not piped:
                 prev = None
             continue
         words = item.words
         if case_pattern:
-            if "esac" not in words:
+            if in_pattern or "esac" not in words:
                 continue
             # Its redirects and heredoc are the whole `case`'s (`case … esac > path`): kept as a part (#417).
             case_pattern = False
@@ -1406,7 +1407,7 @@ def _segments_of(toks: list, root: Path, cwd: str | None, depth: int) -> list[Se
         stripped: list[str] = []
         toks2, assigns, chdir = _strip_prefix(words, stripped)
         if toks2 and toks2[0] == "case":
-            case_pattern = True
+            case_pattern, in_pattern = True, False
             continue
         if toks2 and toks2[0] in _CHANGES_DIR:
             if toks2[0] == "popd":
