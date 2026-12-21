@@ -43,7 +43,7 @@ literal and passes the gate itself. A variable's value never holds an
 unexpanded `$(`, `${`, `$[` or backtick, and a name used in arithmetic, a
 subscript or a `[[ … -eq … ]]` operand is set in the command only from a
 number or arithmetic, or never, and is never one the shell sets from text
-(`_SHELL_SET`).
+(`_SHELL_SET`); such an operand is a number or `$NAME`.
 """
 
 from __future__ import annotations
@@ -273,6 +273,9 @@ def _system_path(path: str) -> bool:
     return p in ("/dev", "/proc") or p.startswith(("/dev/", "/proc/"))
 
 
+# An operand of `[[ … -eq … ]]` and the like: a number, `$NAME` or `${NAME}`, quoted or not, or a special parameter
+# the shell sets to a number.
+_ARITH_OPERAND = re.compile(r'-?[0-9]+|(?P<q>"?)\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\}|[#?$!])(?P=q)')
 # `[`'s and `test`'s operators: one taking one operand, and one taking two.
 _UNARY = frozenset("! -a -b -c -d -e -f -g -h -k -n -p -r -s -t -u -w -x -z -G -L -N -O -S".split())
 _BINARY = frozenset("= == != < > -eq -ne -lt -le -gt -ge -nt -ot -ef".split())
@@ -837,7 +840,9 @@ class _Reader:
             if w.raw in ("-eq", "-ne", "-lt", "-le", "-gt", "-ge"):
                 for o in (words[k - 1] if k else None, words[k + 1] if k + 1 < len(words) else None):
                     if o is not None:
-                        self.arith_check_names(o.names + ([o.value] if o.bare and o.value and _NAME.fullmatch(o.value) else []), reads=True)
+                        if not _ARITH_OPERAND.fullmatch(o.raw):
+                            raise Unsure(f"`{o.raw[:40]}` beside `{w.raw}` in `[[ … ]]`", "Write a number or `$NAME` on each side.")
+                        self.arith_check_names(o.names, reads=True)
         self.check_values(words)
         self.regions.append(self.s[start : self.i])
 

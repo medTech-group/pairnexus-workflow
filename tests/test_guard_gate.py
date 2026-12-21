@@ -101,6 +101,7 @@ LISTED = [
     "timeout 5 git status",
     "sh <<'EOF'\ngit status\nEOF",
     "pwd && type git && which git; umask; times; wait; true || exit 1",
+    'n=3; [[ $n -lt 4 ]] && [[ "${n}" -ge 1 ]] && [[ $? -eq 0 ]] && [[ 2 -ne -3 ]]',
 ]
 
 # Commands a ticket session runs every day, as the kit's skills write them.
@@ -431,6 +432,12 @@ CASES = [
     "zpty z 'git push origin HEAD:main'",
     "shift 'a[$(git push origin HEAD:main)]'",
     "exit 'a[$(git push origin HEAD:main)]'",
+    ": 'a[$(git push origin HEAD:main)]'; [[ \"_\" -eq 1 ]]",
+    "x=$(cat docs/x.sh); [[ \"x\" -eq 1 ]]",
+    ": 'a[$(git push origin HEAD:main)]'; [[ _+0 -eq 1 ]]",
+    "[[ x[0] -eq 1 ]]",
+    "x=$(cat docs/x.sh); [[ 1 -lt x ]]",
+    "x=$(cat docs/x.sh); [[ ${x:-0} -ge 1 ]]",
 ]
 
 
