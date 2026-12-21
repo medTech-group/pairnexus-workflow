@@ -6225,7 +6225,7 @@ def _unkeyed(words: list[str]) -> list[str]:
     return words[k:]
 
 
-_LEADING_KEYWORDS = {"{", "}", "!", "if", "then", "else", "elif", "fi", "do", "done", "while", "until", "time", "esac"}
+_LEADING_KEYWORDS = _KEYWORDS | {"time"}
 
 
 def _same_words(gated: tuple, lexed: list[str]) -> bool:

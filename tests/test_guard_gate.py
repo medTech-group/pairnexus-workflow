@@ -201,6 +201,12 @@ def test_the_two_readings_must_agree(tmp_path, monkeypatch, capsys):
     assert d == "deny" and UNSURE in why and "split differently" in why, why
 
 
+def test_the_comparison_leaves_out_the_lexer_s_own_keywords():
+    """The reserved words that lead a simple command are the lexer's own list (`_KEYWORDS`), and `time`."""
+    for word in sorted(guard_mod._KEYWORDS | {"time"}):
+        assert guard_mod._unkeyed([word, "git", "status"]) == ["git", "status"], word
+
+
 def test_the_gate_reads_in_one_pass(monkeypatch):
     """Each character is read a bounded number of times: a long command's
     reading takes no more steps per character than a short one's."""
