@@ -329,6 +329,18 @@ CASES = [
     "command printf -v n %s 'a[$(git push origin HEAD:main)]'; echo $(( n + 1 ))",
     "builtin printf -v n %s 'a[$(git push origin HEAD:main)]'; echo $(( n + 1 ))",
     "env printf -v n %s 'a[$(git push origin HEAD:main)]'; echo $(( n + 1 ))",
+    "echo 'git push origin HEAD:main' | bash -",
+    "echo 'git push origin HEAD:main' | sh -",
+    "echo 'git push origin HEAD:main' | bash //dev/stdin",
+    "echo 'git push origin HEAD:main' | bash /./dev/stdin",
+    "echo 'git push origin HEAD:main' | . //dev/stdin",
+    "{ bash -; } <<'EOF2'\ngit push origin HEAD:main\nEOF2",
+    "echo 'git push origin HEAD:main' | bash docs/x.sh",
+    "echo 'git push origin HEAD:main' | { bash -; }",
+    "echo 'git push origin HEAD:main' | env bash -",
+    "echo 'git push origin HEAD:main' | echo \"$(bash -)\"",
+    "( bash - ) < docs/x.sh",
+    "bash //dev/stdin <<'EOF2'\ngit status\nEOF2",
 ]
 
 

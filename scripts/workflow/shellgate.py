@@ -44,6 +44,7 @@ number or arithmetic, or never, and is never one the shell sets from text
 
 from __future__ import annotations
 
+import posixpath
 import re
 from dataclasses import dataclass, field
 
@@ -217,6 +218,15 @@ def _plain_word(form: str) -> Unsure:
     return Unsure(form, "Write the word literally, with the value itself in place of the variable, glob or brace list.")
 
 
+def _system_path(path: str) -> bool:
+    """`path`, normalised (`/./dev`, and a leading `//`, folded), is under `/dev` or `/proc`, where a script may be the
+    shell's own input."""
+    p = posixpath.normpath(path)
+    if p.startswith("//"):
+        p = "/" + p.lstrip("/")
+    return p in ("/dev", "/proc") or p.startswith(("/dev/", "/proc/"))
+
+
 def _printf(values: list) -> None:
     """`printf`'s words, behind a wrapper too: never an option (`-v`, which sets a variable), nor a format the shell
     may change."""
@@ -239,6 +249,7 @@ class _Reader:
         self.nest = depth
         self.start = 0  # where this text starts: a `#` there starts a comment
         self.kinds: dict[str, str] = {}  # name -> "num" or "text": how the command sets it
+        self.piped = 0  # how many pipes feed the command being read: its input may be another command's output
         self.arith_names: set[str] = set()
 
     # ---------- characters ----------
@@ -500,7 +511,9 @@ class _Reader:
             if self.at() == "|" and not self.starts("||"):
                 self.i += 1
                 self.gaps()
+                self.piped += 1
                 self.command()
+                self.piped -= 1
                 continue
             return
 
@@ -545,6 +558,15 @@ class _Reader:
             self.simple()
             return
         self.redirects_after()
+
+    def redirects_after(self) -> None:
+        """The redirects after a group, loop or block: never its input, which a shell inside may read as commands."""
+        while True:
+            self.blank()
+            if re.compile(r"[0-9]*<").match(self.s, self.i):
+                raise Unsure("an input redirect (`<` or `<<`) on a group, loop or block", "Give the input to the command inside that reads it.")
+            if not self.redirect():
+                return
 
     def keyword(self, w: str) -> None:
         self.gaps()
@@ -778,12 +800,6 @@ class _Reader:
         self.arith_check_names(names, reads=True)
         for a in assigned:
             self.set_kind(a, "num")
-
-    def redirects_after(self) -> None:
-        while True:
-            self.blank()
-            if not self.redirect():
-                return
 
     last_redirect = 0  # where the last redirect read started
 
@@ -1310,7 +1326,8 @@ class _Reader:
                 k += 1
             return
         if base in (".", "source"):
-            if self.stdin_given or any(v.startswith(("/dev/", "/proc/")) for v in values[1:]):
+            script = values[1] if len(values) > 1 else None
+            if self.stdin_given or self.piped or script is None or script == "-" or _system_path(script):
                 raise Unsure(f"`{base}` reading its commands from its input", "Write the commands in the command itself.")
             return
         if base == "eval":
@@ -1350,6 +1367,7 @@ class _Reader:
             raise Unsure(f"nesting deeper than {_MAX_DEPTH} levels", "Split the command into simpler ones.")
         inner.kinds = self.kinds
         inner.arith_names = self.arith_names
+        inner.piped = self.piped
         return inner
 
     def again(self, text: str, what: str) -> None:
@@ -1385,7 +1403,8 @@ class _Reader:
             self.again(values[k], f"{values[0]} -c")
             return
         script = values[k] if k < len(values) else None
-        if script is not None and script.startswith(("/dev/", "/proc/")) or (script is None or stdin) and not self.heredoc_given:
+        reads = script is None or script == "-" or stdin
+        if self.piped or script is not None and _system_path(script) or reads and not self.heredoc_given:
             raise Unsure(f"`{values[0]}` reading its commands from its input", f"Run `{values[0]} -c '…'` with the commands written out.")
 
     def env(self, values: list, depth: int) -> None:
