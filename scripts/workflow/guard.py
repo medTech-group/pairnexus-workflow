@@ -707,14 +707,20 @@ def _lex(
         backslash-newline."""
         params = 0  # `${` opened in this string, not yet closed
         sums = 0  # `$[` (and `[` inside one) opened in this string, not yet closed
+        outer: list[tuple[int, int]] = []  # the strings this one is nested in: their `params` and `sums`
         while i < n:
             ch = s[i]
             if sums and hashes is not None and (ch in "\"'`" or s.startswith("$(", i) or ch == "\\" and s[i + 1 : i + 2] in "\"'"):
                 hashes.append(i)  # bash reads a `"` in `$[…]` as a string of its own, zsh as a character
             if ch == '"':
-                if not params:
+                if params:  # a string of its own inside the `${…}`
+                    outer.append((params, sums))
+                    params = sums = 0
+                elif outer:
+                    params, sums = outer.pop()
+                else:
                     return i + 1
-                i = dquoted(i + 1)
+                i += 1
                 continue
             if ch == "\\" and i + 1 < n:
                 nx = s[i + 1]

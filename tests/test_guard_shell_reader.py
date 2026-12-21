@@ -352,6 +352,16 @@ def test_a_long_command_is_read_in_time(tmp_path, monkeypatch, capsys, command):
     assert time.monotonic() - started < 5
 
 
+def test_strings_nested_deep_in_a_double_quoted_parameter_are_read(tmp_path, monkeypatch, capsys):
+    """However deep the `"${x:-"…"}"` nesting, the string is read to its end
+    and the commit after it judged."""
+    root = _clone(tmp_path)
+    for n in (3, 1000, 5000):
+        command = "echo " + '"${x:-' * n + '"a"' + '}"' * n + "; " + COMMIT
+        d, why = _judged(monkeypatch, capsys, root, command)
+        assert CARRIES in why, (n, why)
+
+
 def test_on_a_prototype_branch_a_qualifier_only_zsh_s_reading_shows_keeps_no_exception(tmp_path, monkeypatch, capsys):
     """On a `prototype/*` branch, a `#` zsh may read as a word's leaves the
     command unsure, whatever the first reading shows."""
