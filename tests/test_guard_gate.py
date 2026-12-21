@@ -477,6 +477,7 @@ CASES = [
     "cd docs | cat; echo x > .claude/settings.json",
     "cat docs/guide.md | cd docs; echo x > .claude/settings.json",
     "{ cd docs; } | cat; echo x > .claude/settings.json",
+    "pushd docs; pushd; popd; popd; echo x > ../.claude/settings.json",
     "bash <<'X' <docs/x.sh\necho hi\nX",
     "bash <<'X' 3<docs/x.sh 0>&3\necho hi\nX",
     "sh <<'X' <docs/x.sh\necho hi\nX",

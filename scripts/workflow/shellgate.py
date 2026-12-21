@@ -32,7 +32,7 @@ The forms, and their limits (anything outside them is unsure):
   `NAME=( … )`, one line or several, with no comment inside;
 - `cd`, `pushd` and `popd` as a whole command of their own, never behind a
   wrapper, in a pipeline or in text read again, with no option and at most
-  one directory (`popd` with none);
+  one directory (`pushd` with one, `popd` with none);
 - a comment after a blank, at a line's start or right after `$(`.
 
 What may change a word (a glob, a brace list, `$…`, a leading `~`): the
@@ -1521,13 +1521,13 @@ class _Reader:
 
     def mover(self, values: list, name: str, depth: int) -> None:
         """`cd`, `pushd` or `popd` as a whole simple command of its own: never behind a wrapper, in text read again or
-        in a pipeline, with no option and at most one directory (`popd` with none)."""
+        in a pipeline, with no option and at most one directory (`pushd` with one, `popd` with none)."""
         if depth or name not in ("cd", "pushd", "popd") or self.again_text:
             raise mover_unsure("run by a wrapper, by another shell, or by its path")
         if self.piped:
             raise mover_unsure("in a pipeline")
         args = values[1:]
-        if len(args) > (0 if name == "popd" else 1) or any(a.startswith(("-", "+")) for a in args):
+        if len(args) > (0 if name == "popd" else 1) or name == "pushd" and not args or any(a.startswith(("-", "+")) for a in args):
             raise mover_unsure("with an option or more than one directory")
         self.movers += 1
 

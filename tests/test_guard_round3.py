@@ -349,6 +349,7 @@ def test_in_place_edits_of_files_a_search_finds(profile, tmp_path):
 # ---------- 10. cd - ----------
 
 
+@pytest.mark.usefixtures("below_the_gate")
 def test_cd_dash_goes_back_to_the_previous_directory(profile, tmp_path):
     (tmp_path / ".claude").mkdir()
     assert act(profile, tmp_path, "cd .claude && cd - && echo x > out.txt") == "allow"
