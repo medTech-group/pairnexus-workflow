@@ -707,8 +707,11 @@ def test_a_push_to_the_base_from_a_source_holding_a_colon(tmp_path, monkeypatch,
         ("git push --no-recurse-submodules --recurse-submodules=on-demand origin prototype/x", None),
         ("git push origin prototype/x", ("push.recurseSubmodules", "no", "submodule.recurse", "true")),
         ("git push origin prototype/x", ("submodule.recurse", "true", "push.recurseSubmodules", "no")),
-        ("git push origin prototype/x", ("submodule.recurse", "")),
-        ("git push origin prototype/x", ("push.recurseSubmodules", "")),
+        # #1090, round 2: the push rule.
+        ("git push -{-recurse-submodules=on-demand,v} origin prototype/x", ("submodule.recurse", "")),
+        ("git push -{-recurse-submodules=on-demand,v} origin prototype/x", ("push.recurseSubmodules", "")),
+        # #1090, round 3: the push rule.
+        ("git push $'--recurse-submodules\\u3don-demand' origin prototype/x", ("submodule.recurse", "")),
     ],
 )
 def test_a_push_that_may_push_submodules_too_is_judged(tmp_path, monkeypatch, capsys, command, setting):
@@ -733,6 +736,9 @@ def test_a_push_that_may_push_submodules_too_is_judged(tmp_path, monkeypatch, ca
         ("git push origin prototype/x", ("push.recurseSubmodules", "check")),
         ("git push origin prototype/x", ("push.recurseSubmodules", "no")),
         ("git push origin prototype/x", ("submodule.recurse", "false")),
+        # #1090: an empty value is false for both keys, as git reads it.
+        ("git push origin prototype/x", ("submodule.recurse", "")),
+        ("git push origin prototype/x", ("push.recurseSubmodules", "")),
     ],
 )
 def test_a_push_that_checks_submodules_or_pushes_none_goes_through(tmp_path, monkeypatch, capsys, command, setting):
@@ -744,13 +750,18 @@ def test_a_push_that_checks_submodules_or_pushes_none_goes_through(tmp_path, mon
 
 
 def test_a_submodule_recurse_with_no_value_is_judged(tmp_path, monkeypatch, capsys):
-    """git reads `[submodule] recurse`, with no `=`, as true."""
+    """git reads `[submodule] recurse`, with no `=`, as true; with an empty
+    value (`recurse =`), as false (#1090)."""
     root = _prototype(tmp_path)
     _code_commit(root)
     with open(root / ".git" / "config", "a") as f:
         f.write("[submodule]\n\trecurse\n")
     d, why = hook(monkeypatch, capsys, root, "git push origin prototype/x")
     assert d == "deny" and "git may push submodules too" in why, why
+    git(root, "config", "--unset-all", "submodule.recurse")
+    with open(root / ".git" / "config", "a") as f:
+        f.write("[submodule]\n\trecurse =\n")
+    assert hook(monkeypatch, capsys, root, "git push origin prototype/x") == ("allow", "")
 
 
 def test_the_refusal_names_where_the_prototype_code_is(tmp_path, monkeypatch, capsys):

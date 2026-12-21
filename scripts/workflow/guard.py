@@ -475,10 +475,31 @@ class Op(str):
 class Word(str):
     """A word as the lexer read it. `splits`: outside quotes it holds what the
     shell expands into other words, or more of them (a variable or substitution,
-    a glob, a brace list, a leading tilde). A word built anywhere else is a plain
-    str, which says nothing either way."""
+    a glob, a brace list, a leading tilde). `plain`: its text is all ordinary
+    characters outside quotes, with no `$`, backtick, backslash, brace or glob
+    character, so the guard reads it exactly as bash builds it (a tilde
+    allowed). `unsure`: the lexer may decode its text otherwise than bash,
+    so the words read again from it may split and aren't plain
+    (`_unsure_word`). A word built anywhere else is a plain str, which says
+    nothing either way."""
 
     splits: bool = False
+    plain: bool = False
+    unsure: bool = False
+
+
+def _unsure_word(text: str) -> Word:
+    """A word read again from an `unsure` one: it may split, and isn't plain."""
+    w = Word(text)
+    w.splits = w.unsure = True
+    return w
+
+
+class EnvWord(str):
+    """A word `_strip_prefix` split from an `env -S` line. env splits it
+    again as it runs: on whitespace and a `\\_`, reading quotes and
+    backslash escapes and expanding `${NAME}`, but it never globs or
+    brace-expands (`_may_split`)."""
 
 
 _UNQUOTED_SPLITS = re.compile(r"[$*?\[]|^~|[=:]~")
@@ -594,18 +615,22 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
     unquoted: list[str] = []  # the word's text outside quotes ("\0" for an unquoted substitution)
     in_word = False
     quoted = False
+    odd = False  # the word holds more than ordinary characters (`Word.plain`)
+    unsure = False  # `Word.unsure`
     pending: list[tuple[str, bool, Heredoc]] = []
     depth = 0
     n = len(s)
 
     def end_word() -> None:
-        nonlocal word, in_word, quoted, unquoted
+        nonlocal word, in_word, quoted, unquoted, odd, unsure
         if in_word:
             w = Word("".join(word))
             bare = "".join(unquoted)
             w.splits = "\0" in bare or bool(_UNQUOTED_SPLITS.search(bare)) or _brace_list(bare)
+            w.plain = not odd
+            w.unsure = unsure
             out.append(w)
-        word, in_word, quoted, unquoted = [], False, False, []
+        word, in_word, quoted, unquoted, odd, unsure = [], False, False, [], False, False
 
     def hoist(inner: list) -> None:
         nonlocal cmd_start
@@ -667,19 +692,20 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
     while i < n:
         c = s[i]
         if c == "\\":
+            odd = odd or in_word
             if i + 1 < n and s[i + 1] == "\n":
                 i += 2
                 continue
             if i + 1 < n:
                 word.append(s[i + 1])
-                in_word = quoted = True
+                in_word = quoted = odd = True
             i += 2
             continue
         if c == "'":
             j = s.find("'", i + 1)
             j = n if j < 0 else j
             word.append(s[i + 1 : j])
-            in_word = quoted = True
+            in_word = quoted = odd = True
             i = j + 1
             continue
         if s.startswith("$'", i):
@@ -687,12 +713,12 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
             while j < n and s[j] != "'":
                 j += 2 if s[j] == "\\" else 1
             word.append(_ansi_c(s[i + 2 : min(j, n)]))
-            in_word = quoted = True
+            in_word = quoted = odd = unsure = True
             i = j + 1
             continue
         if c == '"' or s.startswith('$"', i):
             i += 1 if c == '"' else 2
-            in_word = quoted = True
+            in_word = quoted = odd = True
             while i < n and s[i] != '"':
                 ch = s[i]
                 if ch == "\\" and i + 1 < n:
@@ -719,18 +745,18 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
             i += 1
             continue
         if s.startswith("$(", i):
-            in_word = True
+            in_word = odd = True
             unquoted.append("\0")
             i = substitution(i, i + 2)
             continue
         if c == "`":
-            in_word = True
+            in_word = odd = True
             unquoted.append("\0")
             i = backtick(i)
             continue
         if c in "<>" and s.startswith("(", i + 1):  # process substitution
             end_word()
-            in_word = True
+            in_word = odd = True
             i = substitution(i, i + 2)
             continue
         if c == "#" and not in_word:
@@ -754,7 +780,7 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
             fd = ""
             if c in "<>" and in_word and not quoted and word and "".join(word).isdigit():
                 fd = "".join(word)
-                word, in_word, quoted, unquoted = [], False, False, []
+                word, in_word, quoted, unquoted, odd, unsure = [], False, False, [], False, False
             else:
                 end_word()
             if s.startswith("<<", i) and not s.startswith("<<<", i):
@@ -788,6 +814,7 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
         word.append(c)
         unquoted.append(c)
         in_word = True
+        odd = odd or c in "$*?[{}"
         i += 1
     end_word()
     return out, n
@@ -958,7 +985,7 @@ def _strip_prefix(toks: list[str], wrappers: list[str] | None = None) -> tuple[l
             takes = _WRAPPERS[name]
             toks = toks[1:]
             while toks and (toks[0].startswith("-") or re.match(r"^\d+(\.\d+)?[smhd]?$", toks[0]) or _ASSIGN.match(toks[0])):
-                t = toks[0]
+                t = src = toks[0]
                 toks = toks[1:]
                 if _ASSIGN.match(t):
                     assigns.append(t)
@@ -968,6 +995,7 @@ def _strip_prefix(toks: list[str], wrappers: list[str] | None = None) -> tuple[l
                 val = None
                 if t in takes and toks:
                     val, toks = toks[0], toks[1:]
+                    src = val
                 elif "=" in t and t.split("=", 1)[0] in takes:
                     val = t.split("=", 1)[1]
                 elif name == "env" and re.fullmatch(r"-C.+", t):
@@ -980,7 +1008,9 @@ def _strip_prefix(toks: list[str], wrappers: list[str] | None = None) -> tuple[l
                 if val is not None and ((name == "env" and key in ("-C", "--chdir")) or (name == "sudo" and key in ("-D", "--chdir"))):
                     chdir = val if chdir is None or os.path.isabs(val) else posixpath.join(chdir, val)
                 if val is not None and name == "env" and key in ("-S", "--split-string"):
-                    toks = val.split() + toks
+                    unsure = getattr(src, "unsure", False)
+                    exact = isinstance(src, Word) and not src.splits and not unsure and not re.search(r"[$`\\]", src)
+                    toks = [EnvWord(w) if exact else _unsure_word(w) if unsure else w for w in re.findall(r"[^ \t\n\v\f\r]+", val)] + toks
             for _ in range(_WRAPPER_POSITIONALS.get(name, 0)):
                 if toks and not toks[0].startswith("-"):
                     toks = toks[1:]
@@ -1189,11 +1219,16 @@ def _reread(text: str, root: Path, cwd: str | None, depth: int, words: list[str]
     expanded it first (a `$`, a backtick or a backslash in it, or one of the
     outer `words` it came from expands: a brace list or glob can open a quote),
     the quoting the lexer sees isn't the one that runs: the words lose their
-    marks (`Word`), so what reads them falls back to their text."""
+    marks (`Word`), so what reads them falls back to their text. An
+    `unsure` word stays one, and may split, and where an outer word is
+    unsure, every word is (`_unsure_word`)."""
     segs = segments(text, root, cwd, depth + 1)
-    if re.search(r"[$`\\]", text) or any(getattr(w, "splits", True) for w in words or []):
+    if any(getattr(w, "unsure", False) for w in words or []):
         for sg in segs:
-            sg.words = [str(w) for w in sg.words]
+            sg.words = [_unsure_word(w) for w in sg.words]
+    elif re.search(r"[$`\\]", text) or any(getattr(w, "splits", True) for w in words or []):
+        for sg in segs:
+            sg.words = [_unsure_word(w) if getattr(w, "unsure", False) else str(w) for w in sg.words]
     return segs
 
 
@@ -1676,7 +1711,7 @@ def _git_config_problem(glob: list[str], args: list[str], role: str, solo: bool 
         if g == "-c" and j + 1 < len(glob):
             key = glob[j + 1]
             pushes = bool(args) and args[0] in _PUSH_CMDS
-            if solo and pushes and re.match(r"(?i)include(if)?\.", key):
+            if solo and pushes and _INCLUDE_KEYS.match(key):
                 return SoloRefusal(f"`git -c {key}` reads config the kit can't see into the push", "unknown")
             if (_INJECT_KEYS if firm else _PUSH_SETTINGS).match(key):
                 if solo and re.match(r"(?i)remote\.pushdefault\b", key):
@@ -5815,7 +5850,7 @@ def _solo_scan(segs: list[Seg], profile: Profile, start: str, current_branch: st
             switched[repo] = to
         env_here = env_set or any(_GIT_ENV.match(a) for a in seg.assigns)
         config_elsewhere = any(o == "--config-env" or o.startswith("--config-env=") for o in glob) or any(
-            glob[j] == "-c" and re.match(r"(?i)include(if)?\.", glob[j + 1]) for j in range(len(glob) - 1)
+            glob[j] == "-c" and _INCLUDE_KEYS.match(glob[j + 1]) for j in range(len(glob) - 1)
         )
         refusal = _solo_alias(glob, args, d, env_here or config_elsewhere)
         if refusal:
@@ -8226,18 +8261,45 @@ def _prototype_dst(ref: str) -> bool:
     return _prototype_branch(ref) and not _NOT_IN_REFS.search(ref) and ref.count("*") <= 1
 
 
-def _push_recurses(p: _Push, cfg: dict[str, list[str]]) -> bool:
+def _push_recurses(p: _Push, cfg: dict[str, list[str]], given: list[tuple[str, str]] = ()) -> bool:
     """Whether git may push submodules too (`--recurse-submodules=on-demand`
     or `only`). git reads `push.recurseSubmodules` and `submodule.recurse`
-    (true: on-demand) in config order, the last one set winning, and the
-    option over both: counted as no recursion only when every value it could
-    read means none (`no`, `check` or a false value)."""
-    values = [p.recurse.lower() or "no"] if p.recurse is not None else (cfg.get("push.recursesubmodules") or []) + (cfg.get("submodule.recurse") or [])
-    return any(v.lower() not in ("no", "check", *_FALSE) for v in values)
+    (true: on-demand) in config order, the last one set winning, a `-c` of
+    either (`given`, a push's pairs as `_config_pairs` gives them) after
+    every config file, and the option over all: counted as no recursion only
+    when every value it could read means none (`no`, `check`, a false value
+    or an empty one). A key with no value (`-c submodule.recurse`, a config
+    line with no `=`: `_push_config`'s None) is true (#1090). What it can't
+    read counts as on: a `--config-env` of either key, a value the shell
+    spells of either key, a key the shell spells, any `-c` or
+    `--config-env` word the shell may split into more words (`_may_split`),
+    or, beside a `-c` of either key, a `-c` that brings in other config
+    (`include.path`), which git reads in its place. And where a `-c` of
+    either key or an empty value turns it off, any word of git's options or
+    the push's own that isn't plain text (`_plain`: any quoting, escape or
+    expansion, a tilde aside; `p.spelled`) counts as on."""
+    mine = [(o, k) for o, k in given if _RECURSE_KEYS.match(k)]
+    if p.recurse is not None:
+        values: list[str | None] = [p.recurse or "no"]
+    elif (
+        any(_may_split(k) or _key_spelled(k) or (_RECURSE_KEYS.match(k) and _shell_spelled(k)) for _, k in given)
+        or any(o != "-c" for o, _ in mine)
+        or (mine and any(_INCLUDE_KEYS.match(k.lstrip()) for _, k in given))
+    ):
+        return True
+    elif mine:
+        key, eq, value = mine[-1][1].partition("=")
+        values = [value if eq else None]
+    else:
+        values = [*(cfg.get("push.recursesubmodules") or []), *(cfg.get("submodule.recurse") or [])]
+    if any(v is None or v.lower() not in ("", "no", "check", *_FALSE) for v in values):
+        return True
+    return p.recurse is None and p.spelled and (bool(mine) or "" in values)
 
 
 # The settings that turn a push's submodule recursion on (#420), as `-c`, `--config-env` or a config variable sets them.
 _RECURSE_KEYS = re.compile(r"(?i)\s*(push\.recursesubmodules|submodule\.recurse)(=|$)", re.S)
+_INCLUDE_KEYS = re.compile(r"(?i)include(if)?\.")  # a `-c` that may bring in other config, any include key: not `_INCLUDE_PATH`
 _RECURSE_SECTIONS = re.compile(r"(?i)submodule(\.|$)")
 _READS_CONFIG_KEYS = re.compile(r"(?i)\s*(core|extensions)(\.|$)", re.S)  # what may change which files git reads (#420)
 _RECURSES = (
@@ -8247,20 +8309,20 @@ _RECURSES = (
 
 
 def _may_recurse(
-    p: _Push, cfg: dict[str, list[str]], cs: list[str], segs: list[Seg], seg: Seg, d: str, glob: list[str], tags: bool = False,
-    srcs: tuple[str, ...] = (),
+    p: _Push, cfg: dict[str, list[str]], given: list[tuple[str, str]], segs: list[Seg], seg: Seg, d: str, glob: list[str],
+    tags: bool = False, srcs: tuple[str, ...] = (),
 ) -> tuple[bool, str, str]:
     """(whether a `git push` may push submodules too (#420); what else in
     the command makes it so, worded for its reason, else ""; how far the
     guard can read the commits git reads to find them: "" (as they are),
     "all" (every commit the push's refs reach), "none"). Its
     `--recurse-submodules` decides; without it, the repository's settings
-    (`_push_recurses`), a `-c` or `--config-env` of either key, a config
-    variable that sets one or that the guard can't read, or another part's
-    `git config` of either key. Whatever recursion was, a variable that
+    and its `-c` and `--config-env` pairs (`given`), as `_push_recurses`
+    reads them, a config variable that sets either key or that the guard
+    can't read, or another part's `git config` of either key. Whatever recursion was, a variable that
     changes which files git reads (`HOME`, `GIT_CONFIG_GLOBAL`), and what
     `_reads_changed` finds, decide too (the guard)."""
-    if p.recurse is not None and not _push_recurses(p, cfg):
+    if p.recurse is not None and not _push_recurses(p, cfg, given):
         return False, "", ""  # its own option turns it off
     env = _push_env(segs, seg, _PUSH_ENV)
     changed, sets, tracked, moved, redirect = _reads_changed(segs, seg, d, glob, cfg)
@@ -8270,7 +8332,7 @@ def _may_recurse(
         return True, f"its redirect to `{_brief(redirect)}` may change what git reads", "none"
     if changed:
         return True, f"another part of the command, `{changed}`, may change what git reads", "none"
-    own = _push_recurses(p, cfg) or (p.recurse is None and (any(_RECURSE_KEYS.match(k) for k in cs) or bool(_push_env_config(segs, seg, _RECURSE_KEYS))))
+    own = _push_recurses(p, cfg, given) or (p.recurse is None and bool(_push_env_config(segs, seg, _RECURSE_KEYS)))
     if not (own or (p.recurse is None and sets)):
         return False, "", ""
     if moved or (tracked and (tags or not all(_fixed_source(d, glob, src) for src in srcs))):
@@ -8289,7 +8351,7 @@ def _fixed_source(d: str, glob: list[str], src: str) -> bool:
 
 # A fetch's options that move no ref but remote-tracking refs (the guard, #420).
 _FETCH_PLAIN = {"-q", "--quiet", "-v", "--verbose", "-p", "--prune", "--all", "--multiple", "--no-tags", "-n", "--progress", "--no-progress", "--atomic", "--dry-run"}
-_INCLUDE_PATH = re.compile(r"(?i)include(if\..*)?\.path")
+_INCLUDE_PATH = re.compile(r"(?i)include(if\..*)?\.path")  # a config file's key naming a file git includes, exactly: not `_INCLUDE_KEYS`
 
 
 def _part_label(s: Seg) -> str:
@@ -8603,13 +8665,17 @@ class _Push:
     delete: bool = False  # `-d`, `--delete`: the refspecs name what it deletes
     follow_tags: bool | None = None  # `--follow-tags`, `--no-follow-tags`; None: `push.followTags` decides
     recurse: str | None = None  # `--recurse-submodules=<how>` (`no` for `--no-recurse-submodules`); None: the config decides
+    spelled: bool = False  # a word of git's options or of its own that isn't `_plain`, as `_push_recurses` reads it
     dry: bool = False
     unread: str | None = None  # what the guard can't read among its arguments
 
 
-def _push_args(args: list[str]) -> _Push:
+def _push_args(args: list[str], glob: list[str] = ()) -> _Push:
+    """`args`, the push's subcommand and its words, as git reads them;
+    `glob`, git's own options before it."""
     kind, rest = args[0], args[1:]
     p, pos, repo_opt, i = _Push(), [], None, 0
+    p.spelled = not all(_plain(w) for w in [*glob, *rest])
     while i < len(rest):
         a = rest[i]
         i += 1
@@ -9486,6 +9552,37 @@ def _key_spelled(key: str) -> bool:
     return _shell_spelled(k) or bool(_GLOB_CHARS.search(k.partition(".")[0]) or _GLOB_CHARS.search(k.rpartition(".")[2]))
 
 
+def _plain(word: str) -> bool:
+    """A word whose text the guard reads exactly as git gets it: one the
+    lexer read from ordinary characters alone (`Word.plain`: no expansion,
+    quoting or escape, a tilde allowed), or a word built elsewhere (an
+    `env -S` line's, which env splits again) holding none of `$`, a
+    backtick, a backslash, a quote, a brace or a glob character; never a
+    word read again from an `unsure` one (`_unsure_word`). Not the
+    question `_split_api_word` and `_unread_merge_word` ask (whether the
+    shell may change a word): a quoted word they let through isn't plain."""
+    return word.plain if isinstance(word, Word) else not re.search(r"[$`\\'\"{}*?\[]", word)
+
+
+def _may_split(word: str) -> bool:
+    """A word the shell may split into more words. For a word the lexer
+    read, one that isn't `_plain` and that it reads so (`Word.splits`:
+    outside quotes, a variable, a substitution, a glob or a brace list; a
+    tilde, which makes no more words, is plain), and always a word read
+    again from an `unsure` one (`_unsure_word`). For an `env -S` line's
+    word (`EnvWord`), one holding a `$` or a backslash, or a quote before
+    its first `=`: env never globs or brace-expands. For any other word
+    built elsewhere, one `_shell_spelled` reads so with globs, or holding a
+    backslash, or a quote before its first `=`. A quote or a lone brace in
+    a value makes no more words."""
+    if isinstance(word, Word):
+        return not word.plain and word.splits
+    quoted_key = bool(re.search(r"['\"]", word.partition("=")[0]))
+    if isinstance(word, EnvWord):
+        return "$" in word or "\\" in word or quoted_key
+    return _shell_spelled(word, globs=True) or "\\" in word or quoted_key
+
+
 def _assignments(segs: list[Seg], seg: Seg) -> list[tuple[str, str, str]]:
     """The `NAME=value` pairs (as `str.partition("=")` gives them) the part
     `seg` may run with: its own prefixes (`env`'s too), and each bare
@@ -9586,9 +9683,27 @@ def _push_config(d: str, glob: list[str]) -> tuple[dict[str, list[str]] | None, 
         return None, err
     out: dict[str, list[str]] = {}
     for item in got:
-        key, _, value = item.partition("\n")
-        out.setdefault(key, []).append(value)
+        key, nl, value = item.partition("\n")
+        # No newline after the key: a key with no value, which `_push_recurses` reads (#1090); "" elsewhere, as before.
+        out.setdefault(key, []).append(None if not nl and key in ("push.recursesubmodules", "submodule.recurse") else value)
     return out, ""
+
+
+def _config_pairs(glob: list[str]) -> list[tuple[str, str]]:
+    """(the option, its `key=…`) for each `-c key=value`, `--config-env
+    key=VAR` and `--config-env=key=VAR` among git's options `glob`, in the
+    order git reads them: the one reading of a push's pairs (#1090)."""
+    pairs = []
+    for j, o in enumerate(glob):
+        if o in ("-c", "--config-env") and j + 1 < len(glob):
+            pairs.append((o, glob[j + 1]))
+        elif o.startswith("--config-env="):
+            k = o.partition("=")[2]
+            if isinstance(o, Word):  # as the lexer read the whole word
+                k = Word(k)
+                k.splits, k.plain = o.splits, o.plain
+            pairs.append(("--config-env", k))
+    return pairs
 
 
 def _refspec_sources(specs: list[str], shell: bool, here: bool = True) -> tuple[list[str], set[str], str | None]:
@@ -9783,7 +9898,7 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
             changers = code.changers or _Changers(segs, root)
         glob, args, cdir = g
         kind = args[0]
-        p = _push_args(args)
+        p = _push_args(args, glob)
         if p.dry:
             continue
         cant = f"the guard can't tell what `git {kind}` would send"
@@ -9793,8 +9908,8 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
             continue
         # A setting that may rewrite a URL (`url.<base>.pushInsteadOf`) can send any push anywhere, `project.repo` among them.
         # `-c key=value` and `--config-env key=VAR`, each as its `key=…`.
-        cs = [glob[j + 1] for j, o in enumerate(glob[:-1]) if o in ("-c", "--config-env")]
-        cs += [o.partition("=")[2] for o in glob if o.startswith("--config-env=")]
+        given = _config_pairs(glob)
+        cs = [k for _, k in given]
         rewrites = [k for k in cs if _URL_CONFIG_KEYS.match(k) or _key_spelled(k)]
         env = _push_env_config(segs, seg, _URL_CONFIG_KEYS)
         other = changers.first(seg, "url")
@@ -10027,8 +10142,8 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
             continue
         # git also runs `git push <remote> <refspecs>` in each submodule with new commits (#420), which the guard
         # doesn't read: with recursion on in a repository with submodules, a push it can't tell about.
-        if kind == "push" and (p.recurse is None or _push_recurses(p, cfg)):
-            on, cause, walk = _may_recurse(p, cfg, cs, segs, seg, d, pglob, bool(pseudo - {"--branches"}), tuple(srcs))
+        if kind == "push" and (p.recurse is None or _push_recurses(p, cfg, given)):
+            on, cause, walk = _may_recurse(p, cfg, given, segs, seg, d, pglob, bool(pseudo - {"--branches"}), tuple(srcs))
             env = re.match(r"the command sets (`[^`]+`)", cause)
             alone = ", or in a command of its own" if cause.startswith("another part") else f", or without setting {env.group(1)}" if env else ""
             if on and walk == "none":
