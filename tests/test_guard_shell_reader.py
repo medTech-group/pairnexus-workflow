@@ -31,7 +31,7 @@ CARRIES = "carries the code path"
 BASE = "main"
 PUSH = "git push origin HEAD:" + BASE  # a push to the base, asked in an attended session
 TO_BASE = "the base branch `main`"
-UNSURE = "the guard can't be sure where a comment starts"
+UNSURE = "the guard can't be sure"  # where a comment starts, or how the shell reads the command (the gate)
 
 
 def _judged(monkeypatch, capsys, root, command, role=None):

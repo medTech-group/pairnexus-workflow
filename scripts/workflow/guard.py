@@ -140,7 +140,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import fallback, gitnames, masks, modes
+from . import fallback, gitnames, masks, modes, shellgate
 from . import issues as issues_mod
 from . import profile as profile_mod
 from . import roles as roles_mod
@@ -6172,24 +6172,90 @@ def check_bash(
     of a word, so what follows it may run): a refusal it reached stands;
     else asked in an attended session, refused in a ticket or conductor's."""
     unsure: list[str] = []
+    gate = _gate(command)
     token = _COMMENT_UNSURE.set(unsure)
     try:
         d = _check_bash(command, profile, role, root, current_branch, role_from_env, cwd, code)
     finally:
         _COMMENT_UNSURE.reset(token)
-    if d.action == "deny" or not unsure:
+    if d.action == "deny" or not (unsure or gate):
         return d
-    why = (
+    whys = [gate] if gate else []
+    if unsure:
+        whys.append(_COMMENT_WHY)
+    why = "\n".join(whys)
+    if role in ("ticket", "conductor"):
+        return Decision("deny", why, d.sensitive)
+    return Decision("ask", f"{d.reason}\n{why}" if d.action == "ask" else why, d.sensitive)
+
+
+def _gate(command: str) -> str | None:
+    """Why the gate (`shellgate`) leaves the command unsure, or None: a form it
+    can't place, or a split into simple commands that differs from the
+    lexer's (#422). Each simple command the gate reads must be one the lexer
+    reads, in the same order: its words alike, where a word the shell may
+    change stands for one or more of the lexer's."""
+    g = shellgate.read(command)
+    if g.unsure is not None:
+        return g.reason()
+    lexed = [_unkeyed(c.words) for c in _simple(_lex(command)[0]) if isinstance(c, _Cmd)]
+    k = 0
+    for cmd in g.commands:
+        while k < len(lexed) and not _same_words(cmd, lexed[k]):
+            k += 1
+        if k == len(lexed):
+            return shellgate.Gated(shellgate.Unsure(
+                f"`{' '.join(w or '…' for w in cmd)[:60]}`, which the guard's two readings of the command split differently",
+                "Split the command into simpler ones.",
+            )).reason()
+        k += 1
+    return None
+
+
+def _unkeyed(words: list[str]) -> list[str]:
+    """A simple command's words as the lexer read them, the reserved words that lead it left out."""
+    k = 0
+    while k < len(words) and words[k] in _LEADING_KEYWORDS:
+        k += 1
+    return words[k:]
+
+
+_LEADING_KEYWORDS = {"{", "}", "!", "if", "then", "else", "elif", "fi", "do", "done", "while", "until", "time", "esac"}
+
+
+def _same_words(gated: tuple, lexed: list[str]) -> bool:
+    """The gate's words are the lexer's: a literal word the same, and a word
+    the shell may change (None) standing for one or more of the lexer's,
+    up to the next literal word. Read in one pass: where that reads two
+    alike commands as different, the command is only unsure."""
+    j, m = 0, len(lexed)
+    for i, w in enumerate(gated):
+        if j >= m:
+            return False
+        if w is not None:
+            if lexed[j] != w:
+                return False
+            j += 1
+            continue
+        j += 1
+        if i + 1 == len(gated):
+            j = m
+            continue
+        nxt = gated[i + 1]
+        if nxt is not None:
+            while j < m and lexed[j] != nxt:
+                j += 1
+    return j == m
+
+
+_COMMENT_WHY = (
         "the guard can't be sure where a comment starts in this command, or where a quoted part ends: a `#` right after "
         "`)`, `;`, `|` or another operator, inside a `(` group glued to a word (zsh's patterns, an array), inside "
         "`${…}` or inside arithmetic (`(( … ))`, `$[…]`) may be read as part of a word, and a `'` inside a double-quoted "
         "`${…}`, a quote inside `$[…]` or arithmetic or a `$` before a backslash-newline is read differently by bash and "
         "zsh, so what follows may run. Put a comment after a blank, outside such a group, and write the expansion more "
         "simply"
-    )
-    if role in ("ticket", "conductor"):
-        return Decision("deny", why, d.sensitive)
-    return Decision("ask", f"{d.reason}\n{why}" if d.action == "ask" else why, d.sensitive)
+)
 
 
 def _check_bash(
