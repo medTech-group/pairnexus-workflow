@@ -202,6 +202,38 @@ def test_the_two_readings_must_agree(tmp_path, monkeypatch, capsys):
     assert d == "deny" and UNSURE in why and "split differently" in why, why
 
 
+def test_a_command_only_the_lexer_reads_makes_it_unsure(tmp_path, monkeypatch, capsys):
+    """A simple command the lexer reads and the gate doesn't (here a `cd`, which moves the directory the guard
+    follows) makes the command unsure."""
+    root = _clone(tmp_path)
+    real = guard_mod._lex
+
+    def adding(s, *args, **kwargs):
+        toks, end = real(s, *args, **kwargs)
+        if s == "git status" and not args and not kwargs.get("stop_paren"):
+            toks = ["cd", "/", guard_mod.Op(";"), *toks]
+        return toks, end
+
+    monkeypatch.setattr(guard_mod, "_lex", adding)
+    d, why = hook(monkeypatch, capsys, root, "git status", "ticket")
+    assert d == "deny" and UNSURE in why, why
+
+
+def test_text_read_again_is_compared_with_the_lexer_s_reading_of_it(tmp_path, monkeypatch, capsys):
+    root = _clone(tmp_path)
+    real = guard_mod._lex
+
+    def dropping(s, *args, **kwargs):
+        toks, end = real(s, *args, **kwargs)
+        if s == "git status" and not args and not kwargs.get("stop_paren"):
+            toks = [t for t in toks if t != "status"]
+        return toks, end
+
+    monkeypatch.setattr(guard_mod, "_lex", dropping)
+    d, why = hook(monkeypatch, capsys, root, "bash -c 'git status'", "ticket")
+    assert d == "deny" and UNSURE in why and "split differently" in why, why
+
+
 def test_the_comparison_leaves_out_the_lexer_s_own_keywords():
     """The reserved words that lead a simple command are the lexer's own list (`_KEYWORDS`), and `time`."""
     for word in sorted(guard_mod._KEYWORDS | {"time"}):

@@ -156,11 +156,14 @@ class Gated:
     `bash -c`, `env -S`, a heredoc fed to a shell) or None for the command a
     wrapper runs, `reading` its own `Gated`, and `runs` whether the shell runs
     that reading as it is (`env -S`'s split text is run with the words after
-    it, given apart)."""
+    it, given apart). `regions` are the parts holding no command."""
 
     unsure: Unsure | None = None
     commands: list[tuple] = field(default_factory=list)
     inner: list[tuple] = field(default_factory=list)
+    # The text of each part that holds no command (arithmetic, a `for` or `case` header, a case pattern, `[[ … ]]`, an
+    # array), whose words the guard's lexer may read as commands of their own.
+    regions: list[str] = field(default_factory=list)
 
     def reason(self) -> str:
         u = self.unsure
@@ -286,6 +289,7 @@ class _Reader:
         self.kinds: dict[str, str] = {}  # name -> "num" or "text": how the command sets it
         self.piped = 0  # how many pipes feed the command being read: its input may be another command's output
         self.inner: list[tuple] = []  # `Gated.inner`
+        self.regions: list[str] = []  # `Gated.regions`
         self.waiting: list[tuple] = []  # what the command being read runs in turn, until it is put in `cmds`
         self.arith_names: set[str] = set()
 
@@ -657,6 +661,7 @@ class _Reader:
         self.nest -= 1
 
     def for_(self) -> None:
+        start = self.i
         self.i += 3
         self.need_blank("for")
         self.blank()
@@ -685,6 +690,7 @@ class _Reader:
             kind = "num" if words and all(w.value is not None and re.fullmatch(r"-?[0-9]+", w.value) for w in words) else "text"
             self.set_kind(name, kind)
             self.check_values(words)
+        self.regions.append(self.s[start : self.i])
         self.blank()
         if self.at() == ";":
             self.i += 1
@@ -696,6 +702,7 @@ class _Reader:
     def case_(self) -> None:
         if self.in_subst:
             raise Unsure("a `case` inside `$( … )`", "Run the `case` on its own, outside the substitution.")
+        start = self.i
         self.i += 4
         self.need_blank("case")
         self.blank()
@@ -706,6 +713,7 @@ class _Reader:
         if self.reserved() != "in":
             raise Unsure("a `case` without `in`", "Write `case WORD in PATTERN) …;; esac`.")
         self.i += 2
+        self.regions.append(self.s[start : self.i])
         arms = 0
         while True:
             self.gaps()
@@ -714,6 +722,7 @@ class _Reader:
                     raise Unsure("a `case` with no arm", "Give the `case` an arm, or leave it out.")
                 self.i += 4
                 break
+            start = self.i
             if self.at() == "(":
                 self.i += 1
             while True:
@@ -727,6 +736,7 @@ class _Reader:
                     raise Unsure("a case pattern without its `)`", "Write each pattern as `PATTERN)`.")
                 self.i += 1
                 break
+            self.regions.append(self.s[start : self.i])
             arms += 1
             self.list_(frozenset({"esac"}), arms=True)
             self.gaps()
@@ -764,6 +774,7 @@ class _Reader:
             raise Unsure("a case pattern the gate can't read", "Write the pattern with plain characters, globs and quotes.")
 
     def test_(self) -> None:
+        start = self.i
         self.i += 2
         self.need_blank("[[")
         words: list[_W] = []
@@ -791,6 +802,7 @@ class _Reader:
                     if o is not None:
                         self.arith_check_names(o.names + ([o.value] if o.bare and o.value and _NAME.fullmatch(o.value) else []), reads=True)
         self.check_values(words)
+        self.regions.append(self.s[start : self.i])
 
     def arith_command(self) -> None:
         self.i += 2
@@ -829,6 +841,7 @@ class _Reader:
         if seps != parts - 1:
             raise Unsure("a `for (( … ))` without its two `;`", "Write `for (( i = 0; i < n; i++ ))`.")
         text = self.s[start : self.i]
+        self.regions.append(text)
         self.i += len(end)
         for m in re.finditer(r"[0-9][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*", text):
             if not m.group(0)[0].isdigit():
@@ -916,7 +929,7 @@ class _Reader:
                     name = m.group(1)
                     self.i = m.end()
                     if self.at() == "(":
-                        self.array(name)
+                        self.array(name, m.start())
                         array = True
                         continue
                     if self.at() in _WORD_END or self.eof():
@@ -954,7 +967,7 @@ class _Reader:
             self.inner += [(cmd, *w) for w in self.waiting]
         self.waiting = []
 
-    def array(self, name: str) -> None:
+    def array(self, name: str, start: int) -> None:
         self.i += 1
         words: list[_W] = []
         while True:
@@ -976,6 +989,7 @@ class _Reader:
             raise Unsure("a word glued to an array's `)`", "Put a blank after the array.")
         self.set_kind(name, "num" if words and all(w.value is not None and re.fullmatch(r"-?[0-9]+", w.value) for w in words) else "text")
         self.check_values(words)
+        self.regions.append(self.s[start : self.i])
 
     # ---------- words ----------
 
@@ -1190,6 +1204,7 @@ class _Reader:
         start = self.i + 2
         inner = self.child(self.s, in_subst=True)
         inner.i, inner.n, inner.start = start, self.n, start
+        inner.regions = self.regions
         inner.program(stop=")")
         if self.pending and "\n" in self.s[start : inner.i]:
             raise Unsure("a line break inside a construct on a heredoc's line", "Close every quote, group and expansion on the heredoc's own line.")
@@ -1437,7 +1452,7 @@ class _Reader:
             inner.program()
         except Unsure as u:
             raise Unsure(f"{u.form}, in the text `{what}` runs", u.plainer) from None
-        entry = (text, Gated(None, inner.cmds, inner.inner), runs)
+        entry = (text, Gated(None, inner.cmds, inner.inner, inner.regions), runs)
         if owner is None:
             self.waiting.append(entry)
         else:
@@ -1536,9 +1551,9 @@ def read(command: str) -> Gated:
     try:
         r.program()
     except Unsure as u:
-        return Gated(u, r.cmds, r.inner)
+        return Gated(u, r.cmds, r.inner, r.regions)
     except RecursionError:
         return Gated(Unsure("nesting too deep", "Split the command into simpler ones."), [])
     except Exception as e:  # anything the gate didn't foresee fails closed
         return Gated(Unsure(f"a form the gate failed to read ({type(e).__name__})", "Write the command more simply."), [])
-    return Gated(None, r.cmds, r.inner)
+    return Gated(None, r.cmds, r.inner, r.regions)
