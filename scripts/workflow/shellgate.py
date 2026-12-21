@@ -1482,6 +1482,8 @@ class _Reader:
                 else:
                     raise Unsure(f"`{base}` with the option `{v}`", f"Run the command without `{base}`, or write its options apart (`-n 5`).")
             k += positionals
+            if base == "exec" and k >= len(values) and self.stdin_given:
+                raise Unsure("`exec` giving the shell itself an input", "Give the input to the command that reads it.")
             if k < len(values):
                 if not (base == "command" and {"-v", "-V"} & set(values[1:k])):
                     self.waiting.append((None, Gated(None, [tuple(values[k:])]), True))
@@ -1538,7 +1540,7 @@ class _Reader:
             return
         script = values[k] if k < len(values) else None
         reads = script is None or script == "-" or stdin
-        if self.piped or script is not None and _system_path(script) or reads and not self.heredoc_given:
+        if self.piped or script is not None and (self.stdin_given or _system_path(script)) or reads and not self.heredoc_given:
             raise Unsure(f"`{values[0]}` reading its commands from its input", f"Run `{values[0]} -c '…'` with the commands written out.")
 
     def env(self, values: list, depth: int) -> None:

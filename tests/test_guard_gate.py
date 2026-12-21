@@ -438,6 +438,13 @@ CASES = [
     "[[ x[0] -eq 1 ]]",
     "x=$(cat docs/x.sh); [[ 1 -lt x ]]",
     "x=$(cat docs/x.sh); [[ ${x:-0} -ge 1 ]]",
+    "bash ../../../../../../../../../../dev/stdin <<'EOF'\ngit push origin HEAD:main\nEOF",
+    "bash ../../../../../../../../../../dev/stdin < docs/x.sh",
+    "sh docs/x.sh <<'EOF'\ngit push origin HEAD:main\nEOF",
+    "bash ../../../../../../../../../../dev/fd/3 3<docs/x.sh",
+    ". ../../../../../../../../../../dev/stdin <<'EOF'\ngit push origin HEAD:main\nEOF",
+    "exec <docs/x.sh; bash ../../../../../../../../../../dev/stdin",
+    "exec 3<docs/x.sh; bash ../../../../../../../../../../dev/fd/3",
 ]
 
 
