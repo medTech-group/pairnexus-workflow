@@ -341,6 +341,7 @@ class _Reader:
         self.arith_names: set[str] = set()
         self.movers = 0  # how many commands that move the shell were read
         self.again_text = False  # text the shell reads a second time
+        self.fd0: list[str] = []  # the redirects that may give the simple command being read its input: a heredoc's is "heredoc"
 
     # ---------- characters ----------
 
@@ -917,12 +918,15 @@ class _Reader:
         if not m or m.end() >= self.n:
             return False
         j = m.end()
+        fd = int(m.group(0)) if m.group(0) else None
         if self.s.startswith("<<<", j):
             raise Unsure("a here-string (`<<<`)", "Pipe the text in with `printf '%s\\n' … |`.")
         if self.s.startswith("<<", j):
             strip = self.s.startswith("<<-", j)
             self.i = j + (3 if strip else 2)
             self.heredoc(strip)
+            if not fd:
+                self.fd0.append("heredoc")
             return True
         if re.compile(r"<[0-9]*-[0-9]*>").match(self.s, j):
             raise Unsure("`<…-…>`, which zsh reads as a numeric glob", "Quote it, or put blanks around a redirect.")
@@ -934,11 +938,15 @@ class _Reader:
                 if not t or t.end() > self.n or (t.end() < self.n and self.s[t.end()] not in _WORD_END):
                     raise Unsure(f"`{op}` to something other than a descriptor", "Redirect to a file with `>` and a descriptor with `2>&1`.")
                 self.i = t.end()
+                if not fd:
+                    self.fd0.append(op)
                 return True
         for op in (">>", ">|", "&>", "<>", ">", "<"):
             if self.s.startswith(op, j):
                 if op in (">|", "<>"):
                     raise Unsure(f"`{op}`", "Use `>` or `<`.")
+                if fd == 0 or fd is None and op == "<":
+                    self.fd0.append(op)
                 self.i = j + len(op)
                 self.blank()
                 if self.at() in _WORD_END or self.eof():
@@ -949,10 +957,10 @@ class _Reader:
                 return True
         return False
 
-    heredoc_given = False  # the simple command being read has a heredoc
-    stdin_given = False  # … or a heredoc, or a `<` file
+    stdin_given = False  # the simple command being read has a heredoc or a `<` file
 
     def simple(self) -> None:
+        self.fd0 = []
         mark = len(self.pending)
         prefixed: list[str] = []  # the names assigned before the command word
         words: list[_W] = []
@@ -1003,13 +1011,13 @@ class _Reader:
             if self.pending:
                 return
             raise Unsure(f"`{self.at() or 'the end'}` where a command should start", "Write the command more simply.")
-        self.heredoc_given = len(self.pending) > mark
         first = words[0].value if words else None
         if not words or first is None or first.rsplit("/", 1)[-1] in MOVERS | _SHELLS:
             for name in prefixed:
                 self.set_kind(name, "text" if self.kinds.get(name) == "text" else "num")
         self.check_command(words, assigns)
-        self.heredoc_given = self.stdin_given = False
+        self.stdin_given = False
+        self.fd0 = []
         values = [w.value for w in words]
         cmd = tuple([a.value for a in assigns] + [None if w.commit_form else w.value for w in words])
         for hd in self.pending[mark:]:
@@ -1572,7 +1580,7 @@ class _Reader:
             return
         script = values[k] if k < len(values) else None
         reads = script is None or script == "-" or stdin
-        if self.piped or script is not None and (self.stdin_given or _system_path(script)) or reads and not self.heredoc_given:
+        if self.piped or script is not None and (self.stdin_given or _system_path(script)) or reads and self.fd0 != ["heredoc"]:
             raise Unsure(f"`{values[0]}` reading its commands from its input", f"Run `{values[0]} -c '…'` with the commands written out.")
 
     def env(self, values: list, depth: int) -> None:
