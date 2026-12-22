@@ -277,7 +277,7 @@ def test_no_submodules_decides_as_today(tmp_path, monkeypatch, capsys, command, 
     git(root, "config", "branch.feature.remote", "origin")
     _commit(root, "docs/guide.md")
     # Settings given on the command line are asked about by the guard's other rules, as today.
-    other_rule = any(w in command for w in (" -c ", "--config-env", "GIT_CONFIG_"))
+    other_rule = any(w in command for w in (" -c ", "-config-env", "GIT_CONFIG_"))
     for role in (None, "conductor"):
         d, why = hook(monkeypatch, capsys, root, command, role)
         assert MINE not in why and (other_rule or d == "allow"), (command, settings, role, d, why)

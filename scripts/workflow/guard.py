@@ -1656,7 +1656,17 @@ def _solo_alias(glob: list[str], args: list[str], d: str | None, elsewhere: bool
 
 # ---------- git ----------
 
-_GIT_GLOBAL_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--super-prefix", "--list-cmds"}
+# git's global options, as git's own `handle_options` reads them: those taking the next word as their value
+# (read as taking none when spelled `--name=value`), and those taking none. `--exec-path` alone prints and stops.
+_GIT_GLOBAL_VALUE = {
+    "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--super-prefix", "--list-cmds",
+    "--shallow-file", "--attr-source",
+}  # fmt: skip
+_GIT_GLOBAL_FLAGS = {
+    "-p", "--paginate", "-P", "--no-pager", "--bare", "--no-replace-objects", "--no-lazy-fetch", "--no-optional-locks",
+    "--no-advice", "--literal-pathspecs", "--no-literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs",
+    "--icase-pathspecs", "--html-path", "--man-path", "--info-path", "-h", "--help", "-v", "--version",
+}  # fmt: skip
 _GIT_DASHED = {"git-push": "push", "git-send-pack": "send-pack", "git-http-push": "http-push", "git-config": "config"}
 
 
@@ -1700,6 +1710,37 @@ def _git(toks: list[str]) -> tuple[list[str], list[str], str | None] | None:
         else:
             i += 1
     return glob, toks[i:], cdir
+
+
+def _unknown_global(glob: list[str]) -> str | None:
+    """The first of git's global options `glob` (as `_git` gives them) that
+    isn't one git reads, or None: the guard can't tell whether it takes the
+    next word, so which subcommand runs."""
+    i = 0
+    while i < len(glob):
+        o = glob[i]
+        if o in _GIT_GLOBAL_VALUE:
+            i += 2
+        elif o in _GIT_GLOBAL_FLAGS or (o.startswith("--") and "=" in o and o.split("=", 1)[0] in _GIT_GLOBAL_VALUE):
+            i += 1
+        else:
+            return o
+    return None
+
+
+def _unknown_git_option(command: str, root: Path, cwd: str | os.PathLike | None) -> str | None:
+    """Why a git command in `command` is unsure for a global option the guard
+    doesn't know (`_unknown_global`), or None. Read where a git word is
+    the command, behind the wrappers the guard strips."""
+    for seg in segments(command, root, _start_cwd(root, cwd)):
+        g = _git(seg.words)
+        odd = _unknown_global(g[0]) if g else None
+        if odd:
+            return (
+                f"`git {_brief(odd)}` is an option of git's the guard doesn't know, so it can't tell which git command "
+                "runs; write the command without it"
+            )
+    return None
 
 
 # git push's long options: name -> takes a separate value. Each also has a
@@ -6172,10 +6213,12 @@ def check_bash(
     code: "_Code | None" = None,
 ) -> Decision:
     """`_check_bash`'s decision, and where the gate leaves the command unsure
-    (`_gate`, #422), or the guard can't be sure where a comment starts (a `#`
+    (`_gate`, #422), the guard can't be sure where a comment starts (a `#`
     that zsh, or bash inside `${…}`, may read as part of a word, so what
-    follows it may run): a refusal it reached stands; else asked in an
-    attended session, refused in a ticket or conductor's."""
+    follows it may run), or a git command has a global option the guard
+    doesn't know (`_unknown_git_option`): a refusal it reached
+    stands; else asked in an attended session, refused in a ticket or
+    conductor's."""
     unsure: list[str] = []
     gate = _gate(command)
     token = _COMMENT_UNSURE.set(unsure)
@@ -6183,11 +6226,16 @@ def check_bash(
         d = _check_bash(command, profile, role, root, current_branch, role_from_env, cwd, code)
     finally:
         _COMMENT_UNSURE.reset(token)
-    if d.action == "deny" or not (unsure or gate):
+    if d.action == "deny":
+        return d
+    odd = _unknown_git_option(command, root, cwd)
+    if not (unsure or gate or odd):
         return d
     whys = [gate] if gate else []
     if unsure:
         whys.append(_COMMENT_WHY)
+    if odd:
+        whys.append(odd)
     why = "\n".join(whys)
     if role in ("ticket", "conductor"):
         return Decision("deny", why, d.sensitive)
