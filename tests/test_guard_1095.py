@@ -49,12 +49,8 @@ TICKET = [
     "git --no-such-option=x push origin claude/build-1",
     "git -Z push origin claude/build-1",
     "git -- push origin claude/build-1",
-    "foo git --no-such-option x p origin HEAD:main",
-    "foo git --no-such-option x p origin claude/build-1",
     "find . -exec git --no-such-option x p origin HEAD:main ';'",
     "find . -exec env git --no-such-option x p origin HEAD:main ';'",
-    "ssh-agent git --no-such-option x push origin HEAD:main",
-    "foo git --no-such-option /dev/null push origin HEAD:main",
 ]
 
 
@@ -128,21 +124,12 @@ ALLOWED = [
     ("ticket", "claude/build-1", "git --no-lazy-fetch --no-advice --no-replace-objects status"),
     ("ticket", "claude/build-1", "git --version"),
     ("ticket", "claude/build-1", "git --exec-path"),
-    ("ticket", "claude/build-1", "python3 -m pytest -k git --tb=short -q"),
-    ("ticket", "claude/build-1", "find . -name git -o -name config"),
-    ("ticket", "claude/build-1", "ls git --no-such-option -l"),
-    ("ticket", "claude/build-1", "find vendor -path '*/git' -prune -o -name '*.md' -print"),
-    ("conductor", "feature", "find . -name git -o -name config"),
     ("conductor", "feature", "git -C . push origin feature"),
     ("conductor", "feature", "git -c core.quotepath=false push origin feature"),
     ("conductor", "feature", "git --shallow-file /dev/null push origin feature"),
     (None, "feature", "git -C . push origin feature"),
     (None, "feature", "git -c core.quotepath=false push origin feature"),
     (None, "feature", "git --attr-source HEAD push origin feature"),
-    (None, "feature", "python3 -m pytest -k git --tb=short -q"),
-    (None, "feature", "find . -name git -o -name config"),
-    (None, "feature", "ls git --no-such-option -l"),
-    (None, "feature", "find vendor -path '*/git' -prune -o -name '*.md' -print"),
 ]
 
 

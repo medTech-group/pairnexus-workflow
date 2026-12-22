@@ -1730,19 +1730,12 @@ def _unknown_global(glob: list[str]) -> str | None:
 
 def _unknown_git_option(command: str, root: Path, cwd: str | os.PathLike | None) -> str | None:
     """Why a git command in `command` is unsure for a global option the guard
-    doesn't know (`_unknown_global`), or None. Read wherever a git
-    word is the command, behind its wrappers; behind a program the guard
-    doesn't know, only where a word follows git's options: else every word
-    after git is an option and git runs no command, whichever of them takes
-    a value (`_gate` lets a word the shell may change through only in
-    commands that run no program). Never `find`'s own words: the commands
-    its `-exec` and `-ok` run are segments of their own (`_nested`)."""
+    doesn't know (`_unknown_global`), or None. Read where a git word is
+    the command, behind the wrappers the guard strips."""
     for seg in segments(command, root, _start_cwd(root, cwd)):
-        if seg.words and Path(seg.words[0]).name == "find":
-            continue
-        g = _commit_git(seg.words)
+        g = _git(seg.words)
         odd = _unknown_global(g[0]) if g else None
-        if odd and (_is_vcs_word(seg.words[0]) or g[1]):  # type: ignore[index]
+        if odd:
             return (
                 f"`git {_brief(odd)}` is an option of git's the guard doesn't know, so it can't tell which git command "
                 "runs; write the command without it"
