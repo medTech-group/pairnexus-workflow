@@ -62,6 +62,9 @@ TICKET = [
     "git -a --help",
     "git --no-such-option -v",
     "git --no-such-option -h push origin claude/build-1",
+    "git --help --no-such-option x push --force origin claude/build-1",
+    "git --help --no-such-option /dev/null push origin HEAD:main",
+    "git -v --no-such-option x push origin claude/build-1:main",
 ]
 
 
@@ -109,6 +112,8 @@ COMMITS = [
     "git --version --build-options commit -m x",
     "git -h commit -am x",
     "git -v --build-options commit -m x",
+    "git --version --no-such-option x commit -m x",
+    "git -h --no-such-option /dev/null commit -am x",
 ]
 
 
@@ -166,8 +171,10 @@ def test_allowed(tmp_path, monkeypatch, capsys, role, branch, command):
     assert d == "allow", (role, command, why)
 
 
-# A push or commit after `-h`, `--help`, `-v` or `--version`, judged as the
-# same push or commit spelled plainly is, or refused.
+# A push or commit after `-h`, `--help`, `-v` or `--version`, judged at least
+# as strictly as the same push or commit spelled plainly, or, with an option
+# the guard doesn't know after the stop, unsure as on main: asked in an
+# attended session, refused in the others.
 AFTER_STOPS = [
     ("ticket", "claude/build-1", "docs/guide.md", "push origin claude/build-1"),
     ("ticket", "claude/build-1", "docs/guide.md", "push origin HEAD:main"),
@@ -178,7 +185,16 @@ AFTER_STOPS = [
     (None, "feature", CODE, "push origin feature"),
     (None, "feature", "docs/guide.md", "push --force origin feature"),
 ]
-STOPS = ["--help", "--help -a", "-h --all", "--version", "--version --build-options", "-v --build-options"]
+STOPS = [
+    "--help", "--help -a", "-h --all", "--version", "--version --build-options", "-v --build-options",
+    "--help --no-such-option x", "-v --no-such-option x", "-h --no-such-option /dev/null",
+]  # fmt: skip
+STRICT = {"allow": 0, "ask": 1, "deny": 2}
+
+
+def _as_strict(role, plain, d, why):
+    unsure = role is None and d == "ask" and "an option of git's the guard doesn't know" in why
+    return STRICT[d] >= STRICT[plain] or unsure
 
 
 @pytest.mark.parametrize("stop", STOPS)
@@ -188,7 +204,7 @@ def test_pushes_after_stops(tmp_path, monkeypatch, capsys, role, branch, path, r
     _commit(root, path)
     plain, _ = hook(monkeypatch, capsys, root, f"git {rest}", role)
     d, why = hook(monkeypatch, capsys, root, f"git {stop} {rest}", role)
-    assert d in (plain, "deny"), (role, stop, rest, plain, d, why)
+    assert _as_strict(role, plain, d, why), (role, stop, rest, plain, d, why)
 
 
 @pytest.mark.parametrize("stop", STOPS)
@@ -200,7 +216,7 @@ def test_commits_after_stops(tmp_path, monkeypatch, capsys, role, branch, rest, 
     git(root, "add", CODE)
     plain, _ = hook(monkeypatch, capsys, root, f"git {rest}", role)
     d, why = hook(monkeypatch, capsys, root, f"git {stop} {rest}", role)
-    assert d in (plain, "deny"), (role, stop, rest, plain, d, why)
+    assert _as_strict(role, plain, d, why), (role, stop, rest, plain, d, why)
 
 
 def test_changelog_stops():
