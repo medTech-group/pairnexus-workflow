@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**A security problem in the guard is fixed** (#1095).
+
+- **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_guard_1095.py`.
+
 **The gate's comparison with the shell passes where zsh is installed** (#1191). Found by the review of #422's pull request #1127. The comparison in `tests/test_guard_gate.py` runs commands generated from the gate's list in real bash, and in zsh where it is installed. Two of its forms end a heredoc with its delimiter and the `)` of its `$( … )` on one line (`EOF)`): bash reads them, but zsh refuses the whole command and runs none of it, so the zsh run failed on 7 of its 116 commands, on a Mac for example, while CI, which has no zsh, stayed green. zsh now runs each such command twice: once as it is, where it must run no more than the gate reads (in practice nothing), and once with the `)` on a line of its own, which zsh reads, where it must run exactly what the gate reads. The gate is unchanged: it allows nothing it didn't before.
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged, and nothing a session sees changes. Tests: `tests/test_guard_gate.py`.
