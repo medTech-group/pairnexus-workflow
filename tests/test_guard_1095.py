@@ -7,7 +7,7 @@ hook; only the set-up runs."""
 import pytest
 
 from changelog_notes import entry
-from conftest import git
+from conftest import KIT, git
 from test_guard_code_commits import CODE, _change, _clone, hook
 
 pytestmark = pytest.mark.usefixtures("_no_user_git_config")
@@ -147,3 +147,8 @@ def test_allowed(tmp_path, monkeypatch, capsys, role, branch, command):
 def test_changelog():
     text = entry("#1095")
     assert "security problem in the guard" in text and "`VERSION` is unchanged" in text, text
+
+
+def test_guard_text():
+    for path in [KIT / "scripts" / "workflow" / "guard.py", *sorted((KIT / "docs").rglob("*.md"))]:
+        assert "#1095" not in path.read_text(encoding="utf-8"), path

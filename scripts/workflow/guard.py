@@ -1656,7 +1656,7 @@ def _solo_alias(glob: list[str], args: list[str], d: str | None, elsewhere: bool
 
 # ---------- git ----------
 
-# git's global options, as git's own `handle_options` reads them (#1095): those taking the next word as their value
+# git's global options, as git's own `handle_options` reads them: those taking the next word as their value
 # (read as taking none when spelled `--name=value`), and those taking none. `--exec-path` alone prints and stops.
 _GIT_GLOBAL_VALUE = {
     "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--super-prefix", "--list-cmds",
@@ -1715,7 +1715,7 @@ def _git(toks: list[str]) -> tuple[list[str], list[str], str | None] | None:
 def _unknown_global(glob: list[str]) -> str | None:
     """The first of git's global options `glob` (as `_git` gives them) that
     isn't one git reads, or None: the guard can't tell whether it takes the
-    next word, so which subcommand runs (#1095)."""
+    next word, so which subcommand runs."""
     i = 0
     while i < len(glob):
         o = glob[i]
@@ -1730,7 +1730,7 @@ def _unknown_global(glob: list[str]) -> str | None:
 
 def _unknown_git_option(command: str, root: Path, cwd: str | os.PathLike | None) -> str | None:
     """Why a git command in `command` is unsure for a global option the guard
-    doesn't know (`_unknown_global`), or None (#1095). Read wherever a git
+    doesn't know (`_unknown_global`), or None. Read wherever a git
     word is the command, behind its wrappers; behind a program the guard
     doesn't know, only where a word follows git's options: else every word
     after git is an option and git runs no command, whichever of them takes
@@ -6220,7 +6220,7 @@ def check_bash(
     (`_gate`, #422), the guard can't be sure where a comment starts (a `#`
     that zsh, or bash inside `${…}`, may read as part of a word, so what
     follows it may run), or a git command has a global option the guard
-    doesn't know (`_unknown_git_option`, #1095): a refusal it reached
+    doesn't know (`_unknown_git_option`): a refusal it reached
     stands; else asked in an attended session, refused in a ticket or
     conductor's."""
     unsure: list[str] = []
