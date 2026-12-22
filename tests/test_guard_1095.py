@@ -51,6 +51,8 @@ TICKET = [
     "git -- push origin claude/build-1",
     "foo git --no-such-option x p origin HEAD:main",
     "foo git --no-such-option x p origin claude/build-1",
+    "find . -exec git --no-such-option x p origin HEAD:main ';'",
+    "find . -exec env git --no-such-option x p origin HEAD:main ';'",
 ]
 
 
@@ -125,6 +127,9 @@ ALLOWED = [
     ("ticket", "claude/build-1", "git --version"),
     ("ticket", "claude/build-1", "git --exec-path"),
     ("ticket", "claude/build-1", "python3 -m pytest -k git --tb=short -q"),
+    ("ticket", "claude/build-1", "find . -name git -o -name config"),
+    ("ticket", "claude/build-1", "find vendor -path '*/git' -prune -o -name '*.md' -print"),
+    ("conductor", "feature", "find . -name git -o -name config"),
     ("conductor", "feature", "git -C . push origin feature"),
     ("conductor", "feature", "git -c core.quotepath=false push origin feature"),
     ("conductor", "feature", "git --shallow-file /dev/null push origin feature"),
@@ -132,6 +137,8 @@ ALLOWED = [
     (None, "feature", "git -c core.quotepath=false push origin feature"),
     (None, "feature", "git --attr-source HEAD push origin feature"),
     (None, "feature", "python3 -m pytest -k git --tb=short -q"),
+    (None, "feature", "find . -name git -o -name config"),
+    (None, "feature", "find vendor -path '*/git' -prune -o -name '*.md' -print"),
 ]
 
 

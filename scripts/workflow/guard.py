@@ -1735,8 +1735,11 @@ def _unknown_git_option(command: str, root: Path, cwd: str | os.PathLike | None)
     doesn't know, only where a word follows git's options: else every word
     after git is an option and git runs no command, whichever of them takes
     a value (`_gate` lets a word the shell may change through only in
-    commands that run no program)."""
+    commands that run no program). Never `find`'s own words: the commands
+    its `-exec` and `-ok` run are segments of their own (`_nested`)."""
     for seg in segments(command, root, _start_cwd(root, cwd)):
+        if seg.words and Path(seg.words[0]).name == "find":
+            continue
         g = _commit_git(seg.words)
         odd = _unknown_global(g[0]) if g else None
         if odd and (_is_vcs_word(seg.words[0]) or g[1]):  # type: ignore[index]
