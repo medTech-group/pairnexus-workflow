@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**The guard allows git's version and help commands with arguments** (#1204). Found by the review of #1095's pull request #1199. `git --version --build-options`, `git -v --build-options`, `git --help -a` and `git --help --all` were refused in ticket and conductor sessions and asked in an attended one, as using an option of git's the guard doesn't know. git stops reading its own options at `-h`, `--help`, `-v` and `--version`, and runs `help` or `version` with the rest as arguments, so the guard now stops there too, and these are allowed in every session. An option it doesn't know before the subcommand is still unsure, after one of these words too when another word follows or when the options after it are others than `--build-options` after `-v` or `--version`, or the options `git help` itself takes (`-a`, `--all`, `-m`, `-w` and the like) after `-h` or `--help`, so a push or commit written after one is judged as the same push or commit written plainly, or as unsure.
+
+- **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_guard_1095.py`.
+
 **A security problem in the guard is fixed** (#1095).
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_guard_1095.py`.

@@ -1658,6 +1658,7 @@ def _solo_alias(glob: list[str], args: list[str], d: str | None, elsewhere: bool
 
 # git's global options, as git's own `handle_options` reads them: those taking the next word as their value
 # (read as taking none when spelled `--name=value`), and those taking none. `--exec-path` alone prints and stops.
+# git stops reading its options at `_GIT_GLOBAL_STOPS`, and runs `help` or `version` with the rest as arguments.
 _GIT_GLOBAL_VALUE = {
     "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--super-prefix", "--list-cmds",
     "--shallow-file", "--attr-source",
@@ -1665,8 +1666,15 @@ _GIT_GLOBAL_VALUE = {
 _GIT_GLOBAL_FLAGS = {
     "-p", "--paginate", "-P", "--no-pager", "--bare", "--no-replace-objects", "--no-lazy-fetch", "--no-optional-locks",
     "--no-advice", "--literal-pathspecs", "--no-literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs",
-    "--icase-pathspecs", "--html-path", "--man-path", "--info-path", "-h", "--help", "-v", "--version",
+    "--icase-pathspecs", "--html-path", "--man-path", "--info-path",
 }  # fmt: skip
+# After a stop, only these words, the options `help` or `version` itself takes, end the walk there.
+_GIT_HELP_OPTIONS = {
+    "-a", "--all", "-c", "--config", "-g", "--guides", "-i", "--info", "-m", "--man", "-w", "--web",
+    "--user-interfaces", "--developer-interfaces", "--verbose", "--no-verbose", "--external-commands",
+    "--no-external-commands", "--aliases", "--no-aliases",
+}  # fmt: skip
+_GIT_GLOBAL_STOPS = {"-h": _GIT_HELP_OPTIONS, "--help": _GIT_HELP_OPTIONS, "-v": {"--build-options"}, "--version": {"--build-options"}}
 _GIT_DASHED = {"git-push": "push", "git-send-pack": "send-pack", "git-http-push": "http-push", "git-config": "config"}
 
 
@@ -1712,14 +1720,21 @@ def _git(toks: list[str]) -> tuple[list[str], list[str], str | None] | None:
     return glob, toks[i:], cdir
 
 
-def _unknown_global(glob: list[str]) -> str | None:
-    """The first of git's global options `glob` (as `_git` gives them) that
-    isn't one git reads, or None: the guard can't tell whether it takes the
-    next word, so which subcommand runs."""
+def _unknown_global(glob: list[str], rest: list[str]) -> str | None:
+    """The first of git's global options `glob` (as `_git` gives them, with
+    `rest` after them) that isn't one git reads, or None: the guard can't tell
+    whether it takes the next word, so which subcommand runs. At a stop
+    (`_GIT_GLOBAL_STOPS`), where git's own reading stops, None only when
+    nothing follows the options and every option after it is one the stop
+    allows; otherwise the walk reads on past it."""
     i = 0
     while i < len(glob):
         o = glob[i]
-        if o in _GIT_GLOBAL_VALUE:
+        if o in _GIT_GLOBAL_STOPS:
+            if not rest and all(w in _GIT_GLOBAL_STOPS[o] for w in glob[i + 1 :]):
+                return None
+            i += 1
+        elif o in _GIT_GLOBAL_VALUE:
             i += 2
         elif o in _GIT_GLOBAL_FLAGS or (o.startswith("--") and "=" in o and o.split("=", 1)[0] in _GIT_GLOBAL_VALUE):
             i += 1
@@ -1734,7 +1749,7 @@ def _unknown_git_option(command: str, root: Path, cwd: str | os.PathLike | None)
     the command, behind the wrappers the guard strips."""
     for seg in segments(command, root, _start_cwd(root, cwd)):
         g = _git(seg.words)
-        odd = _unknown_global(g[0]) if g else None
+        odd = _unknown_global(g[0], g[1]) if g else None
         if odd:
             return (
                 f"`git {_brief(odd)}` is an option of git's the guard doesn't know, so it can't tell which git command "
