@@ -1668,10 +1668,13 @@ _GIT_GLOBAL_FLAGS = {
     "--no-advice", "--literal-pathspecs", "--no-literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs",
     "--icase-pathspecs", "--html-path", "--man-path", "--info-path",
 }  # fmt: skip
-# After a stop, only these words, read as `help` or `version` reads them, end the walk there.
-_GIT_GLOBAL_STOPS = {
-    "-h": {"-a", "--all"}, "--help": {"-a", "--all"}, "-v": {"--build-options"}, "--version": {"--build-options"},
+# After a stop, only these words, the options `help` or `version` itself takes, end the walk there.
+_GIT_HELP_OPTIONS = {
+    "-a", "--all", "-c", "--config", "-g", "--guides", "-i", "--info", "-m", "--man", "-w", "--web",
+    "--user-interfaces", "--developer-interfaces", "--verbose", "--no-verbose", "--external-commands",
+    "--no-external-commands", "--aliases", "--no-aliases",
 }  # fmt: skip
+_GIT_GLOBAL_STOPS = {"-h": _GIT_HELP_OPTIONS, "--help": _GIT_HELP_OPTIONS, "-v": {"--build-options"}, "--version": {"--build-options"}}
 _GIT_DASHED = {"git-push": "push", "git-send-pack": "send-pack", "git-http-push": "http-push", "git-config": "config"}
 
 

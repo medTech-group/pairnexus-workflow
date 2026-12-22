@@ -72,8 +72,6 @@ TICKET = [
     "git --help --man -- x",
     "git --help --web --end-of-options x",
     "git --help --info -- x",
-    "git --help -m",
-    "git --help -w",
     "git --help -- x",
     "git --help --end-of-options x",
     "git --version -- x",
@@ -170,8 +168,11 @@ ALLOWED = [
     *[
         (role, branch, command)
         for role, branch in [("ticket", "claude/build-1"), ("conductor", "feature"), (None, "feature")]
-        for command in ["git --version --build-options", "git -v --build-options", "git --help -a", "git --help --all"]
-    ],
+        for command in [
+            "git --version --build-options", "git -v --build-options", "git --help -a", "git --help --all",
+            "git --help -m", "git --help -w", "git --help --man", "git -h -i", "git --help -g",
+        ]
+    ],  # fmt: skip
     ("conductor", "feature", "git -C . push origin feature"),
     ("conductor", "feature", "git -c core.quotepath=false push origin feature"),
     ("conductor", "feature", "git --shallow-file /dev/null push origin feature"),
