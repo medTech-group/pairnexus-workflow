@@ -49,6 +49,8 @@ TICKET = [
     "git --no-such-option=x push origin claude/build-1",
     "git -Z push origin claude/build-1",
     "git -- push origin claude/build-1",
+    "foo git --no-such-option x p origin HEAD:main",
+    "foo git --no-such-option x p origin claude/build-1",
 ]
 
 
@@ -122,12 +124,14 @@ ALLOWED = [
     ("ticket", "claude/build-1", "git --no-lazy-fetch --no-advice --no-replace-objects status"),
     ("ticket", "claude/build-1", "git --version"),
     ("ticket", "claude/build-1", "git --exec-path"),
+    ("ticket", "claude/build-1", "python3 -m pytest -k git --tb=short -q"),
     ("conductor", "feature", "git -C . push origin feature"),
     ("conductor", "feature", "git -c core.quotepath=false push origin feature"),
     ("conductor", "feature", "git --shallow-file /dev/null push origin feature"),
     (None, "feature", "git -C . push origin feature"),
     (None, "feature", "git -c core.quotepath=false push origin feature"),
     (None, "feature", "git --attr-source HEAD push origin feature"),
+    (None, "feature", "python3 -m pytest -k git --tb=short -q"),
 ]
 
 
