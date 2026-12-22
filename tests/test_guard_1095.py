@@ -51,6 +51,17 @@ TICKET = [
     "git -- push origin claude/build-1",
     "find . -exec git --no-such-option x p origin HEAD:main ';'",
     "find . -exec env git --no-such-option x p origin HEAD:main ';'",
+    "git --help push origin HEAD:main",
+    "git --help -a push origin HEAD:main",
+    "git -h --all push --force origin claude/build-1",
+    "git --version --build-options push origin HEAD:main",
+    "git -v --build-options push origin claude/build-1:main",
+    "env git --help --all push origin HEAD:main",
+    "git -C . --version --build-options push -f origin claude/build-1",
+    "git --build-options --version",
+    "git -a --help",
+    "git --no-such-option -v",
+    "git --no-such-option -h push origin claude/build-1",
 ]
 
 
@@ -71,6 +82,10 @@ CODE_PUSHES = [
     "env git --attr-source HEAD push origin feature",
     "git --shallow-file /dev/null push --force origin feature",
     "git --no-such-option /dev/null push origin feature",
+    "git --help -a push origin feature",
+    "git --version --build-options push origin feature",
+    "git -h push origin feature",
+    "git -v --build-options push origin feature",
 ]
 
 
@@ -90,6 +105,10 @@ COMMITS = [
     "env git --shallow-file /dev/null commit -m x",
     "env git --attr-source HEAD commit -am x",
     "git --no-such-option /dev/null commit -m x",
+    "git --help -a commit -m x",
+    "git --version --build-options commit -m x",
+    "git -h commit -am x",
+    "git -v --build-options commit -m x",
 ]
 
 
@@ -124,6 +143,11 @@ ALLOWED = [
     ("ticket", "claude/build-1", "git --no-lazy-fetch --no-advice --no-replace-objects status"),
     ("ticket", "claude/build-1", "git --version"),
     ("ticket", "claude/build-1", "git --exec-path"),
+    *[
+        (role, branch, command)
+        for role, branch in [("ticket", "claude/build-1"), ("conductor", "feature"), (None, "feature")]
+        for command in ["git --version --build-options", "git -v --build-options", "git --help -a", "git --help --all"]
+    ],
     ("conductor", "feature", "git -C . push origin feature"),
     ("conductor", "feature", "git -c core.quotepath=false push origin feature"),
     ("conductor", "feature", "git --shallow-file /dev/null push origin feature"),
@@ -140,6 +164,48 @@ def test_allowed(tmp_path, monkeypatch, capsys, role, branch, command):
     _commit(root, "docs/guide.md")
     d, why = hook(monkeypatch, capsys, root, command, role)
     assert d == "allow", (role, command, why)
+
+
+# A push or commit after `-h`, `--help`, `-v` or `--version`, judged as the
+# same push or commit spelled plainly is, or refused.
+AFTER_STOPS = [
+    ("ticket", "claude/build-1", "docs/guide.md", "push origin claude/build-1"),
+    ("ticket", "claude/build-1", "docs/guide.md", "push origin HEAD:main"),
+    ("ticket", "claude/build-1", CODE, "push origin claude/build-1"),
+    ("conductor", "feature", "docs/guide.md", "push origin feature"),
+    ("conductor", "feature", CODE, "push origin feature"),
+    (None, "feature", "docs/guide.md", "push origin feature"),
+    (None, "feature", CODE, "push origin feature"),
+    (None, "feature", "docs/guide.md", "push --force origin feature"),
+]
+STOPS = ["--help", "--help -a", "-h --all", "--version", "--version --build-options", "-v --build-options"]
+
+
+@pytest.mark.parametrize("stop", STOPS)
+@pytest.mark.parametrize("role,branch,path,rest", AFTER_STOPS)
+def test_pushes_after_stops(tmp_path, monkeypatch, capsys, role, branch, path, rest, stop):
+    root = _clone(tmp_path, branch=branch)
+    _commit(root, path)
+    plain, _ = hook(monkeypatch, capsys, root, f"git {rest}", role)
+    d, why = hook(monkeypatch, capsys, root, f"git {stop} {rest}", role)
+    assert d in (plain, "deny"), (role, stop, rest, plain, d, why)
+
+
+@pytest.mark.parametrize("stop", STOPS)
+@pytest.mark.parametrize("rest", ["commit -m x", "commit -am x"])
+@pytest.mark.parametrize("role,branch", [("ticket", "claude/build-1"), ("conductor", "feature"), (None, "feature")])
+def test_commits_after_stops(tmp_path, monkeypatch, capsys, role, branch, rest, stop):
+    root = _clone(tmp_path, branch=branch)
+    _change(root, CODE)
+    git(root, "add", CODE)
+    plain, _ = hook(monkeypatch, capsys, root, f"git {rest}", role)
+    d, why = hook(monkeypatch, capsys, root, f"git {stop} {rest}", role)
+    assert d in (plain, "deny"), (role, stop, rest, plain, d, why)
+
+
+def test_changelog_stops():
+    text = entry("#1204")
+    assert "`git --version --build-options`" in text and "`VERSION` is unchanged" in text, text
 
 
 def test_changelog():

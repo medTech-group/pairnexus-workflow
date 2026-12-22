@@ -1658,6 +1658,7 @@ def _solo_alias(glob: list[str], args: list[str], d: str | None, elsewhere: bool
 
 # git's global options, as git's own `handle_options` reads them: those taking the next word as their value
 # (read as taking none when spelled `--name=value`), and those taking none. `--exec-path` alone prints and stops.
+# git stops reading its options at `_GIT_GLOBAL_STOPS`, and runs `help` or `version` with the rest as arguments.
 _GIT_GLOBAL_VALUE = {
     "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--super-prefix", "--list-cmds",
     "--shallow-file", "--attr-source",
@@ -1665,8 +1666,9 @@ _GIT_GLOBAL_VALUE = {
 _GIT_GLOBAL_FLAGS = {
     "-p", "--paginate", "-P", "--no-pager", "--bare", "--no-replace-objects", "--no-lazy-fetch", "--no-optional-locks",
     "--no-advice", "--literal-pathspecs", "--no-literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs",
-    "--icase-pathspecs", "--html-path", "--man-path", "--info-path", "-h", "--help", "-v", "--version",
+    "--icase-pathspecs", "--html-path", "--man-path", "--info-path",
 }  # fmt: skip
+_GIT_GLOBAL_STOPS = {"-h", "--help", "-v", "--version"}
 _GIT_DASHED = {"git-push": "push", "git-send-pack": "send-pack", "git-http-push": "http-push", "git-config": "config"}
 
 
@@ -1715,10 +1717,13 @@ def _git(toks: list[str]) -> tuple[list[str], list[str], str | None] | None:
 def _unknown_global(glob: list[str]) -> str | None:
     """The first of git's global options `glob` (as `_git` gives them) that
     isn't one git reads, or None: the guard can't tell whether it takes the
-    next word, so which subcommand runs."""
+    next word, so which subcommand runs. None from a stop on, where git's own
+    reading stops (`_GIT_GLOBAL_STOPS`)."""
     i = 0
     while i < len(glob):
         o = glob[i]
+        if o in _GIT_GLOBAL_STOPS:
+            return None
         if o in _GIT_GLOBAL_VALUE:
             i += 2
         elif o in _GIT_GLOBAL_FLAGS or (o.startswith("--") and "=" in o and o.split("=", 1)[0] in _GIT_GLOBAL_VALUE):
