@@ -1734,10 +1734,9 @@ def _unknown_git_option(command: str, root: Path, cwd: str | os.PathLike | None)
     word is the command, behind its wrappers; behind a program the guard
     doesn't know, only where a git command's name follows the option."""
     for seg in segments(command, root, _start_cwd(root, cwd)):
-        k = _vcs_index(seg.words, "ticket")
-        g = _git(seg.words[k:]) if k is not None else None
+        g = _commit_git(seg.words)
         odd = _unknown_global(g[0]) if g else None
-        if odd and (k == 0 or any(w in _GIT_COMMANDS for w in g[1])):  # type: ignore[index]
+        if odd and (_is_vcs_word(seg.words[0]) or any(w in _GIT_COMMANDS for w in g[1])):  # type: ignore[index]
             return (
                 f"`git {_brief(odd)}` is an option of git's the guard doesn't know, so it can't tell which git command "
                 "runs; write the command without it"
