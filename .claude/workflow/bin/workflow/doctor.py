@@ -63,14 +63,16 @@ from . import _old_python
 from . import architecture as architecture_mod
 from . import estimate as estimate_mod
 from . import fetch as fetch_mod
+from . import gitnames
 from . import issues as issues_mod
+from . import masks
 from . import posts as posts_mod
 from . import proc as proc_mod
 from . import profile as profile_mod
 from . import protection as protection_mod
 from . import updates as updates_mod
 from . import vendor as vendor_mod
-from .adopt import CODEOWNERS_PATHS
+from .adopt import CODEOWNERS_PATHS, toml_string
 from .guard import matches as path_matches
 from .profile import EXPERIENCE_ENV, EXPERIENCE_FILE, Experience, Profile
 
@@ -108,10 +110,19 @@ COPY_CLI = vendor_mod.HOOK_TAG  # the vendored copy's CLI
 @dataclass(frozen=True)
 class Words:
     """A message or fix in both wordings: for someone new to building, and
-    for a developer."""
+    for a developer. Each is held through `issues.escape_unprintable` (what
+    `_printable` gives), as `ProfileError` holds its message, so a value a
+    line repeats (a profile's name or branch, a warning of `profile check`,
+    a path) shows escaped on its one line in doctor's text and JSON alike,
+    whichever line repeats it. Escaping again changes nothing, so a value a
+    line already gives through `_shown` reads the same (#869)."""
 
     new: str
     developer: str
+
+    def __post_init__(self) -> None:
+        for name in ("new", "developer"):
+            object.__setattr__(self, name, issues_mod.escape_unprintable(getattr(self, name)))
 
     def pick(self, level: str) -> str:
         return self.developer if level == "developer" else self.new
@@ -236,7 +247,8 @@ def _run(i: Inputs, argv: list[str], timeout: float | None = None, stderr: bool 
         return Ran("timeout")
     out, err = done.out, done.err
     if done.code:
-        said = (err or b"").decode("utf-8", "replace").strip().splitlines()
+        # Masked before the cut, so a credential it cuts in half is still masked (#326).
+        said = masks.mask((err or b"").decode("utf-8", "replace").strip()).splitlines()
         return Ran("failed", err="\n".join(said[-3:])[:600] if said else f"exit {done.code}", code=done.code, said=bool(said))
     try:
         return Ran("ok", out.decode("utf-8", errors))
@@ -267,10 +279,41 @@ def _printable(text: str) -> str:
     return issues_mod.escape_unprintable(text)
 
 
+def _one_line(value: str) -> str:
+    """A value someone gave, safe on one line in a code span, whole."""
+    return _printable(" ".join(value.replace("`", "'").split()))
+
+
 def _shown(value: str, most: int = 40) -> str:
     """A value someone gave, safe on one line in a code span."""
-    v = _printable(" ".join(value.replace("`", "'").split()))
+    v = _one_line(value)
     return v if len(v) <= most else v[:most] + "…"
+
+
+def _middle(text: str, most: int) -> str:
+    """`text` in `most` characters: its start and its end, a third and two
+    thirds of what shows, with `…` between them; `…` alone with no room."""
+    keep = max(most - 1, 0)
+    head = keep // 3
+    return text[:head] + "…" + text[len(text) - (keep - head):]
+
+
+def _shown_middle(value: str, most: int = 120) -> str:
+    """A path as `_shown` gives it, cut in its middle rather than at its end
+    when it is longer than `most`, so its file name still shows (#1059): a
+    file name that fits beside `…/` within `most` is kept whole and the
+    folders before it cut (`_middle`, down to `…` alone); a longer one is cut
+    alone, in its middle, after `…/` (`/` alone with no folder before it).
+    Never longer than `most`. A value whose start matters, such as an error's
+    text, keeps `_shown`."""
+    v = _one_line(value)
+    if len(v) <= most:
+        return v
+    folders, sep, name = v.rpartition(os.sep)
+    if folders and len(name) + len(sep) + 1 <= most:
+        return _middle(folders, most - len(sep + name)) + sep + name
+    lead = ("…" if folders else "") + sep
+    return (lead + _middle(name, most - len(lead)))[:most]
 
 
 def _at(root: Path, rel: str | Path) -> Path:
@@ -342,20 +385,88 @@ def _hash_file(path: Path) -> str | None:
         return None
 
 
+# Where a path starts in free text: the text's start, or after whitespace, a
+# quote, a bracket, `=`, `:` or `,` (#1062).
+_PATH_START = r"(?<![^\s'\"`(\[{<=:,])"
+# A quote or bracket opened just before a path, and what closes it.
+_CLOSES = {"'": "'", '"': '"', "`": "`", "(": ")", "[": "]", "{": "}", "<": ">"}
+# The checkout's path ends here, with no separator after it: at the text's
+# end (after any whitespace or sentence punctuation), or before `: `.
+_ENDS_BARE = re.compile(r"[\s.,;:!?]*\Z|:\s")
+# The checkout's path and a separator end here: no name follows. A `.` just
+# after the separator is never punctuation: `.` and `..` are names. One after
+# other punctuation is (`/w/proj/).`).
+_ENDS_SEP = re.compile(r"(?!\.)[.,;:!?)\]}>'\"`]*(?:\s|\Z)")
+
+
 def _relative(i: Inputs, text: str) -> str:
-    """A message with the checkout's own path left out."""
-    return text.replace(str(i.root) + os.sep, "").replace(str(i.root), ".")
+    """A message with the checkout's own path left out: a file in it named
+    relative to it, the checkout itself as `.`. The checkout's path, as given
+    when absolute and through any symlink (`_given_and_real`), is matched in
+    free text only at a path's start (`_PATH_START`) and at its end: a
+    separator and a name (the separators left out; `.` and `..` are names),
+    else the quote or bracket opened just before it, or `_ENDS_BARE` (with no
+    separator) or `_ENDS_SEP` (after one). So a folder beside it whose name
+    starts with the checkout's (`proj2`, `proj-old`, `proj x`, `proj.`,
+    `proj- x`, `proj, x` beside `proj`) and a longer path holding the
+    checkout's (`/mnt/w/proj/c.json`) keep their paths whole (#1060, #1062)."""
+    sep = re.escape(os.sep)
+
+    def cut(m: re.Match) -> str:
+        after = m.string[m.end():]
+        closer = _CLOSES.get(m.string[m.start() - 1:m.start()])
+        closed = closer is not None and after.startswith(closer)
+        if m.group(1):
+            return "." if closed or _ENDS_SEP.match(after) else ""
+        return "." if closed or _ENDS_BARE.match(after) else m.group(0)
+
+    for r in sorted((r for r in _given_and_real(str(i.root)) if os.path.isabs(r)), key=len, reverse=True):
+        text = re.sub(_PATH_START + re.escape(r) + rf"({sep}*)", cut, text)
+    return text
+
+
+def _given_and_real(path: str) -> tuple[str, ...]:
+    """A folder's path as given, and through any symlink: each once, with no
+    separator at its end, and never the file system's root or an empty one."""
+    p = path.rstrip(os.sep)
+    try:
+        real = os.path.realpath(p) if p else ""
+    except (OSError, ValueError):
+        real = ""
+    return tuple(h for h in dict.fromkeys((p, real)) if h and h != os.sep)
+
+
+def _after(path: str, folder: str) -> str | None:
+    """What follows `folder` in `path`, from its separator on (`""` for the
+    folder itself), or None when `path` isn't the folder or inside it,
+    compared folder by folder: `proj2` is never inside `proj`."""
+    if path == folder:
+        return ""
+    return path[len(folder):] if path.startswith(folder + os.sep) else None
 
 
 def _home(i: Inputs, path: Path) -> str:
     """A path with the home directory as `~`, so a report posted on GitHub
     never carries a username."""
-    home = (i.environ.get("HOME") or "").rstrip(os.sep)
     p = str(path)
-    for h in dict.fromkeys((home, os.path.realpath(home) if home else "")):  # as given, and through any symlink
-        if h and h != os.sep and (p == h or p.startswith(h + os.sep)):
-            return "~" + p[len(h):]
+    for h in _given_and_real(i.environ.get("HOME") or ""):
+        rest = _after(p, h)
+        if rest is not None:
+            return "~" + rest
     return p
+
+
+def _in_checkout(i: Inputs, path: Path) -> str | None:
+    """An absolute path inside the checkout, relative to it (`.` for the
+    checkout itself), or None for one outside it: compared as paths, with the
+    checkout's path as given and through any symlink (#1060)."""
+    if not path.is_absolute():
+        return None
+    for r in _given_and_real(str(i.root)):
+        rest = _after(str(path), r)
+        if rest is not None:
+            return rest[1:] or "."
+    return None
 
 
 def _check(group: str, id_: str):
@@ -526,40 +637,20 @@ def _settings(i: Inputs) -> _Settings:
     return _Settings(files)
 
 
-def _list(v) -> list:
-    return v if isinstance(v, list) else []
-
-
-def _is_kit(h) -> bool:
-    return isinstance(h, dict) and vendor_mod._is_kit_hook(h)
-
-
-def _kit_entries(settings: dict) -> dict[str, list]:
-    """The settings' hook entries that run the kit, by event."""
-    hooks = settings.get("hooks") if isinstance(settings.get("hooks"), dict) else {}
-    out = {}
-    for event, entries in hooks.items():
-        kit = [e for e in _list(entries) if isinstance(e, dict) and any(_is_kit(h) for h in _list(e.get("hooks")))]
-        if kit:
-            out[event] = kit
-    return out
-
-
 def _hook_differences(settings: dict) -> list[str]:
     """How the kit's hooks in the settings differ from this kit version's own
-    entries, as `vendor update` writes them: one phrase each."""
-    kit = _kit_entries(settings)
+    entries, as `vendor update` writes them: one phrase each, read through
+    `vendor.kit_hooks_in` (#1052)."""
     out = []
-    for event in [*vendor_mod.KIT_HOOKS, *sorted(set(kit) - set(vendor_mod.KIT_HOOKS))]:
-        mine, want = kit.get(event, []), vendor_mod.KIT_HOOKS.get(event)
+    for event, kit in vendor_mod.kit_hooks_in(settings).items():
         name = HOOK_NAMES.get(event, f"a hook on {event} that runs the kit")
-        if want is None:
+        if kit.unknown:
             out.append(f"{name} isn't one this version writes")
-        elif not mine:
+        elif kit.missing:
             out.append(f"{name} ({event}) is missing")
-        elif any(not all(_is_kit(h) for h in _list(e.get("hooks"))) for e in mine):
+        elif kit.shared:
             out.append(f"{name} ({event}) shares an entry with other hooks")
-        elif mine != want:
+        elif not kit.same:
             out.append(f"{name} ({event}) differs")
     return out
 
@@ -650,7 +741,7 @@ def check_install(i: Inputs) -> list[Line]:
         return lines
     # Plugin mode: no lock. A copy or kit hooks left without one is the
     # vendored mode with its record lost, not a project to install the plugin in.
-    left = _file(i.root, COPY_CLI)[0].is_file() or bool(_kit_entries(project_data))
+    left = _file(i.root, COPY_CLI)[0].is_file() or any(k.entries for k in vendor_mod.kit_hooks_in(project_data).values())
     if left:
         lines.append(Line(g, "kit.vendor", "gap", Words(
             f"This project has the kit's copy or its hooks, but the record of that copy ({LOCK}) is gone, so the copy can't be checked or updated.",
@@ -736,8 +827,8 @@ def _vendored_hooks(i: Inputs, data: dict, err: str | None) -> list[Line]:
         f"The kit's hooks in Claude Code's settings ({SETTINGS}) aren't the ones this version of the kit writes ({listed}), so they don't run as this version of the kit expects.",
         f"Kit hooks in {SETTINGS} differ from {_kit_name(version)}'s entries: {listed}.",
     ), Words(
-        "Ask Claude to update the workflow kit: the update writes the kit's hooks again, and removes any other hook that runs the kit.",
-        "Rerun the kit's update (`update-workflow`, which runs `vendor update`) to rewrite its entries; it also drops any project hook whose command calls the kit's CLI.",
+        "Ask Claude to update the workflow kit: the update writes the kit's hooks again over every hook whose command is one a kit version wrote (under any hook name of ASCII letters, digits, `.`, `_` or `-`), and keeps every other hook, the project's own hooks that call the kit's CLI too. A hook on `PreToolUse` that names the kit's CLI is taken for the guard, so one the update keeps differs until Claude removes it or moves it to another event.",
+        "Rerun the kit's update (`update-workflow`, which runs `vendor update`) to rewrite its entries: it replaces every hook whose command is one a kit version wrote (under any hook name of ASCII letters, digits, `.`, `_` or `-`) and keeps every other hook, the project's own hooks that call the kit's CLI too. A hook on `PreToolUse` that names the kit's CLI is taken for the guard, so one the update keeps differs until you remove it or move it to another event.",
     ))]
 
 
@@ -849,8 +940,7 @@ def check_vendor(i: Inputs) -> list[Line]:
             "Ask Claude to look at the changed files: an update of the kit puts its own files back, and a change you meant to keep can be recorded.",
             "`vendor update` (update-workflow) restores the copy; `vendor resolve --keep <file>` records a deliberate edit, `vendor resolve <file>` a settled conflict.",
         ))]
-    mp = lock.get("mattpocock_skills") or ("vendored" if lock.get("mattpocock_sha") else "not_vendored")
-    if mp == "not_vendored":
+    if vendor_mod.mattpocock_state(lock) == "not_vendored":  # as `vendor verify` reads it (#1102)
         return [Line(g, id_, "note", Words(
             "The kit's copy is as the kit wrote it, but without Matt Pocock's skills, which building and reviewing tickets use.",
             "`vendor verify` passes, but Matt Pocock's skills aren't vendored (`vendor verify --strict` fails on this).",
@@ -1313,12 +1403,16 @@ def _again(give: str = GIVE_FILES) -> Words:
 
 
 def _scrubbed(i: Inputs, text: str) -> str:
-    """Text from `gh`, on one line, with the home directory as `~`."""
+    """Text from `gh`, on one line, its credentials masked (`masks.mask`,
+    before the cut, so a token cut in half is still masked), with the home
+    directory as `~` once a path in the checkout is named relative to it
+    (`_relative`, first, so it is never `~/proj/…`: #1062)."""
+    text = _relative(i, masks.mask(text))
     home = (i.environ.get("HOME") or "").rstrip(os.sep)
     for h in dict.fromkeys((home, os.path.realpath(home) if home else "")):
         if h and h != os.sep:
             text = re.sub(re.escape(h) + r"(?![\w-]|\.\w)", "~", text)  # unless a name goes on
-    return _shown(_relative(i, text), 120)
+    return _shown(text, 120)
 
 
 def _gh(i: Inputs, path: str, deadline: float, flag: str, paginate: bool = False, give: str = GIVE_FILES) -> _Answer:
@@ -1416,21 +1510,36 @@ def _by_page(i: Inputs, path: str, deadline: float, flag: str, give: str) -> _An
         ))
 
 
+def _given_fix(flag: str) -> Words:
+    """The fix of a GitHub file given on the command line that can't be read."""
+    return Words(
+        f"Ask Claude to fetch it from GitHub again (as `workflow protection` takes it), or leave out {flag} to read GitHub with `gh`.",
+        f"Give {flag} as `workflow protection` takes it, or leave it out to use `gh api`.",
+    )
+
+
+def _given_shown(i: Inputs, given: Path | str) -> str:
+    """A file given on the command line, as its messages name it: a file in
+    the checkout relative to it (`_in_checkout`), whether or not the checkout
+    is under HOME (#1060), before the cut, so the cut never goes through the
+    checkout's path; any other with HOME as `~`."""
+    if given == "-":
+        return "standard input"
+    inside = _in_checkout(i, Path(given))
+    return _shown_middle(_home(i, Path(given)) if inside is None else inside, 120)
+
+
 def _given(i: Inputs, given: Path | str, flag: str, fix: Words | None = None, what: str = "GitHub's answer") -> _Answer:
     """A file given on the command line (`-`: standard input), read as doctor
     reads files: `what` it should hold, and the `fix` when it can't be read
     (by default, the GitHub files')."""
-    fix = fix or Words(
-        f"Ask Claude to fetch it from GitHub again (as `workflow protection` takes it), or leave out {flag} to read GitHub with `gh`.",
-        f"Give {flag} as `workflow protection` takes it, or leave it out to use `gh api`.",
-    )
+    fix = fix or _given_fix(flag)
     if given == "":
         return _Answer(why=Words(f"the {flag} file was given no path", f"{flag} was given no path"), fix=fix)
-    elif given == "-":
-        shown = "standard input"
+    shown = _given_shown(i, given)
+    if given == "-":
         value, err = _stdin(what)
     else:
-        shown = _shown(_home(i, Path(given)), 120)
         value, err = _read_value(i.root, given, protection_mod.loads)
         if err is None and value is None:
             err = f"it holds null, not {what}" if _file(i.root, given)[0].exists() else "it isn't there"
@@ -1591,14 +1700,16 @@ def _substance(rep: protection_mod.Report) -> tuple:
 
 def _waits(i: Inputs, id_: str, what: Words, answer: _Answer | None, group: str = "GitHub") -> Line:
     """A line that can't be checked: GitHub's answer (or what else it reads)
-    couldn't be read, or (`answer` None) the profile couldn't."""
+    couldn't be read, or (`answer` None) the profile couldn't. The reason is
+    shown as it is, never matched again as text (`_relative`): `gh`'s text is
+    already (`_scrubbed`), and a given file is named by `_given_shown` (#1062)."""
     if answer is None:
         why = Words("the kit's profile can't be read", "the profile doesn't read (project.repo, project.base_branch)") if i.profile_error else Words(
             "the kit isn't set up here yet (it has no profile)", "no profile (project.repo, project.base_branch)")
         fix = PROFILE_FIRST if i.profile_error else SET_UP_FIRST
     else:
         why, fix = answer.why, answer.fix
-    return Line(group, id_, "cant_check", Words(f"Can't check {what.new}: {_relative(i, why.new)}.", f"{what.developer} unchecked: {_relative(i, why.developer)}."), fix)
+    return Line(group, id_, "cant_check", Words(f"Can't check {what.new}: {why.new}.", f"{what.developer} unchecked: {why.developer}."), fix)
 
 
 def _report(i: Inputs, id_: str, what: Words) -> tuple[protection_mod.Report | None, Line | None]:
@@ -1887,31 +1998,62 @@ def _read_checks(i: Inputs) -> _Answer:
     if status.why:
         return status
     sha = next((x.get("sha") for x in status.value if isinstance(x, dict) and isinstance(x.get("sha"), str)), None)
-    if sha is None or not re.fullmatch(r"[0-9a-fA-F]{40}", sha):
+    if not gitnames.is_commit_id(sha, any_case=True):
         return _Answer(why=Words("GitHub's answer didn't name the commit", "GET .../status has no sha"), fix=_again(GIVE_CHECKS))
     runs = _gh(i, f"repos/{repo}/commits/{sha}/check-runs?per_page=100", deadline, "--checks", paginate=True, give=GIVE_CHECKS)
     return runs if runs.why else _Answer((runs.value, status.value))
 
 
-def _checks_ran(i: Inputs, rep: protection_mod.Report) -> list[dict] | None:
+def _ran(i: Inputs, rep: protection_mod.Report) -> _Answer:
     """The checks that ran on the base branch's latest commit that the
     ruleset doesn't require (#66's "checks that ran", so never the try-it
-    link's), each with its result; None when they can't be read."""
+    link's), each with its result; or why they couldn't be read and how to
+    read them (#329): a read that failed or came back short is unread, never
+    none."""
     if i._checks is None:
         if i.checks_file is not None:
             given = _given(i, i.checks_file, "--checks", what="check runs")
             try:
                 i._checks = given if given.why else _Answer(_split_checks(given.value))
             except protection_mod.ProtectionError as e:
-                i._checks = _Answer(why=Words(f"the --checks file: {e}", f"--checks: {e}"))
+                i._checks = _checks_unread(i, e)
         else:
             i._checks = _read_checks(i)
     if i._checks.why:
-        return None
+        return i._checks
     try:
-        return protection_mod.checks_ran(*i._checks.value, rep.required_checks)
-    except protection_mod.ProtectionError:
-        return None
+        return _Answer(protection_mod.checks_ran(*i._checks.value, rep.required_checks))
+    except protection_mod.ProtectionError as e:
+        return _checks_unread(i, e)
+
+
+# `protection`'s reason a check-runs or statuses answer is short.
+_SHORT = re.compile(r"the (check runs|statuses) file holds (\d+) of the commit's (\d+):")
+
+
+def _checks_unread(i: Inputs, e: protection_mod.ProtectionError) -> _Answer:
+    """Why the checks that ran couldn't be read, worded for where they came
+    from (#329): the --checks file, named as `_given` names it, or GitHub's
+    answer, never called a file."""
+    text, given = str(e), i.checks_file is not None
+    short = _SHORT.match(text)
+    if short:
+        what, have, total = short.groups()
+        held = f"holds {have} of the commit's {total} {what}"
+        new, developer = (f"it {held}", f"it {held}{text[short.end() - 1:]}") if given else (f"GitHub's answer {held}", f"`gh api`'s answer {held}")
+    else:
+        reason = re.sub(r"^the (check runs|statuses) file\b", r"its \1", text)
+        new = developer = reason if given else f"GitHub's answer: {reason}"
+    if given:
+        shown = _given_shown(i, i.checks_file)
+        return _Answer(why=Words(f"the --checks file ({shown}): {new}", f"--checks {shown}: {developer}"), fix=_given_fix("--checks"))
+    return _Answer(why=Words(new, developer), fix=_again(GIVE_CHECKS))
+
+
+def _checks_ran(i: Inputs, rep: protection_mod.Report) -> list[dict] | None:
+    """`_ran`'s checks, or None when they can't be read."""
+    ran = _ran(i, rep)
+    return None if ran.why else ran.value
 
 
 def _open_prs(i: Inputs) -> _Answer:
@@ -1972,14 +2114,25 @@ def _most(shown) -> str:
     return ", ".join(shown[:MOST_NAMES]) + (f" and {more} more" if more > 0 else "")
 
 
-def _offerable(i: Inputs, rep: protection_mod.Report) -> list[dict]:
+def _offerable(i: Inputs, rep: protection_mod.Report) -> _Answer:
     """The checks to offer to require: those that ran on the base branch and
-    the ruleset doesn't require. Never in solo mode (the pull request that
-    leaves it comes first), nor while the base branch isn't protected (`protect_main`
-    or `restore_protection` come first), nor when they can't be read."""
+    the ruleset doesn't require, or why they couldn't be read (`_ran`).
+    None to offer in solo mode (the pull request that leaves it comes first),
+    nor while the base branch isn't protected (`protect_main` or
+    `restore_protection` come first), and then they aren't read."""
     if i.profile.ruleset is False or not rep.protected:
-        return []
-    return _checks_ran(i, rep) or []
+        return _Answer([])
+    return _ran(i, rep)
+
+
+def _unread_ran(i: Inputs, line: Line, unread: _Answer, base: str) -> Line:
+    """The line, saying the checks that ran on the base branch couldn't be
+    read, and why, so none is offered; its fix, then how to read them (#329)."""
+    fix = Words(line.fix.new + " " + unread.fix.new, line.fix.developer + " " + unread.fix.developer) if unread.fix else line.fix
+    return Line(line.group, line.id, line.status, Words(
+        line.message.new + f" The checks that ran on `{base}` couldn't be read, so none can be offered to require: {unread.why.new}.",
+        line.message.developer + f" Checks that ran on `{base}` unread: {unread.why.developer}.",
+    ), fix, offer=line.offer)
 
 
 def _with_offer(line: Line, ran: list[dict], base: str) -> Line:
@@ -2068,9 +2221,11 @@ def check_required_checks(i: Inputs) -> list[Line]:
                 "Add the checks GitHub requires to the kit's profile " + ("once you've left solo mode" if i.profile.ruleset is False else "first") + " (see the line on the profile's checks).",
                 "Add the ruleset's required checks to ci.required_checks " + ("after leaving solo mode" if i.profile.ruleset is False else "first") + " (github.profile_checks).",
             ))
-        ran = _offerable(i, rep)
-        if ran:
-            line = _with_offer(Line(g, id_, "note", line.message, _offer_fix(base, _queued_checks(rep))), ran, base)
+        offered = _offerable(i, rep)
+        if offered.why:
+            line = _unread_ran(i, line, offered, base)
+        elif offered.value:
+            line = _with_offer(Line(g, id_, "note", line.message, _offer_fix(base, _queued_checks(rep))), offered.value, base)
         return [line] + _profile_checks(i, rep)
     rep, wait = _report(i, id_, Words("whether GitHub requires the checks the kit's profile lists", "ci.required_checks against the ruleset"))
     if wait:
@@ -2084,7 +2239,8 @@ def check_required_checks(i: Inputs) -> list[Line]:
             f"They're required when you ask Claude to \"{OFFERS['protect_main']}\".",
             f"\"{OFFERS['protect_main']}\" adds them to the ruleset it creates.",
         ))] + _profile_checks(i, rep)
-    ran = _offerable(i, rep)
+    offered = _offerable(i, rep)
+    ran = offered.value or []
     missing = [c for c in listed if c not in rep.required_checks]
     if missing and i.profile.ruleset is False:
         # Solo mode with a ruleset on the base branch: "Require these checks"
@@ -2103,18 +2259,26 @@ def check_required_checks(i: Inputs) -> list[Line]:
             f"GitHub doesn't require {'this check' if len(missing) == 1 else 'these checks'} the kit's profile lists to pass before a pull request merges: {shown}.",
             f"ci.required_checks not required by any active ruleset on `{base}`: {shown}.",
         ), _gap_fix(base, missing, ran, _queued_checks(rep)))
+        line = _with_offer(line, ran, base) if ran else _unread_ran(i, line, offered, base) if offered.why else line
     elif ran:
         # The profile and the ruleset agree, but a check added to CI later has run.
+        one = len(ran) == 1
         line = Line(g, id_, "note", Words(
-            f"GitHub requires the checks the kit's profile lists ({names}), but neither lists every check that runs on `{base}`.",
-            f"Every ci.required_checks name is required on `{base}` ({names}); not every check that ran is.",
-        ), _offer_fix(base, _queued_checks(rep)))
+            f"GitHub requires the checks the kit's profile lists ({names}), but {'a check that runs' if one else 'checks that run'} on `{base}` {'is' if one else 'are'} in neither GitHub's required checks nor the kit's profile: {_ran_names(ran)}.",
+            f"Every ci.required_checks name is required on `{base}` ({names}); ran on `{base}` but in neither the ruleset nor ci.required_checks: {_ran_names(ran)}.",
+        ), _offer_fix(base, _queued_checks(rep)), offer="require_checks")
+    elif offered.why:
+        # Never fine on checks it couldn't see (#329).
+        line = Line(g, id_, "cant_check", Words(
+            f"GitHub requires the checks the kit's profile lists ({names}), but the checks that ran on `{base}` couldn't be read, so doctor can't tell whether others run there that aren't required: {offered.why.new}.",
+            f"Every ci.required_checks name is required on `{base}` ({names}); the checks that ran there unread: {offered.why.developer}.",
+        ), offered.fix)
     else:
         line = Line(g, id_, "fine", Words(
             f"GitHub requires the checks the kit's profile lists to pass before a pull request merges ({names}).",
             f"Every ci.required_checks name is required on `{base}` ({names}).",
         ))
-    return [_with_offer(line, ran, base) if ran else line] + _profile_checks(i, rep)
+    return [line] + _profile_checks(i, rep)
 
 
 def _profile_checks(i: Inputs, rep: protection_mod.Report) -> list[Line]:
@@ -2147,8 +2311,8 @@ def _profile_checks(i: Inputs, rep: protection_mod.Report) -> list[Line]:
         ))]
     if prs.why:
         return [Line(g, id_, "cant_check", Words(
-            f"GitHub requires {'a check' if one else 'checks'} the kit's profile doesn't list ({names}), and whether a pull request is adding {them} to the profile can't be checked: {_relative(i, prs.why.new)}.",
-            f"Required on `{base}` but not in ci.required_checks: {names}; open pull requests unchecked: {_relative(i, prs.why.developer)}.",
+            f"GitHub requires {'a check' if one else 'checks'} the kit's profile doesn't list ({names}), and whether a pull request is adding {them} to the profile can't be checked: {prs.why.new}.",
+            f"Required on `{base}` but not in ci.required_checks: {names}; open pull requests unchecked: {prs.why.developer}.",
         ), prs.fix)]
     if marked:
         refs, many = _listing(_refs(marked)), len(marked) > 1
@@ -2376,7 +2540,6 @@ CI_COMMITS = 5  # the base's last commits, and the open pull requests' heads, wh
 # the queue; these don't. Any other name is read as not known.
 ENTERPRISE_PLAN = "enterprise"
 PLANS_WITHOUT = ("free", "team", "pro")
-_SHA = re.compile(r"[0-9a-fA-F]{40}")
 UNCHECKED = {"status": "cant_check", "clean": False, "workflows": [], "checks": []}  # the merge_group check's JSON, not read
 _WORKFLOW_FILE = re.compile(r"\.github/workflows/[^/\x00-\x1f]+\.ya?ml")
 # The keys of a workflow's `on:` block, read line by line with no YAML library.
@@ -2592,7 +2755,7 @@ def _read_ci(i: Inputs) -> _Answer:
     heads = [s for s in heads if isinstance(s, str) and s not in base][:CI_COMMITS]
     repo, deadline, out = i.profile.repo, _gh_deadline(i), []
     for sha, on_base in [(s, True) for s in base] + [(s, False) for s in heads]:
-        if not _SHA.fullmatch(sha):
+        if not gitnames.is_commit_id(sha, any_case=True):
             if not on_base:
                 continue  # a pull request's head: the others still tell
             return _Answer(why=Words("GitHub named a commit the kit can't read", f"{_shown(sha)} isn't a commit sha"), fix=_again(GIVE_CI))
@@ -2818,7 +2981,7 @@ def _base_ref(i: Inputs) -> str | None:
     """`origin/<base>`'s commit in this checkout, or None when it isn't there."""
     ran = _run(i, ["git", "rev-parse", "--verify", "-q", f"refs/remotes/origin/{i.profile.base_branch}^{{commit}}"])
     sha = (ran.out or "").strip()
-    return sha if ran.state == "ok" and _SHA.fullmatch(sha) else None
+    return sha if ran.state == "ok" and gitnames.is_commit_id(sha, any_case=True) else None
 
 
 def _merge_group(i: Inputs, rep: protection_mod.Report) -> tuple[Line, dict]:
@@ -3305,6 +3468,21 @@ def _read_runs(i: Inputs) -> _Answer:
     ) if i.runs_file is not None else _again(GIVE_RUNS))
 
 
+def _quoted(name: str, toml: bool = False) -> str:
+    """`name` as a string for a code span: a JSON string, or with `toml` a
+    TOML basic string (`adopt.toml_string`), a backtick written `\\u0060`,
+    as both read it. In TOML, a character past U+FFFF that can't be printed
+    is written `\\UXXXXXXXX`, since TOML can't read JSON's surrogate pair.
+    What else can't be printed is left to `_printable` (or `Words`), which
+    escapes it once. `_named` and `_env_named` quote names through it
+    (#1121)."""
+    if toml:
+        text = "".join(f"\\U{ord(c):08X}" if ord(c) > 0xFFFF and not c.isprintable() else c for c in toml_string(name))
+    else:
+        text = json.dumps(name, ensure_ascii=False)
+    return text.replace("`", "\\u0060")
+
+
 def _named(name: str) -> str:
     """An environment's name in a code span, exactly: one with a backtick,
     a space at either end, or a character that can't be shown plainly is
@@ -3312,7 +3490,7 @@ def _named(name: str) -> str:
     if name == name.strip() and "`" not in name and name.isprintable():
         shown = name
     else:
-        shown = _printable(json.dumps(name, ensure_ascii=False).replace("`", "\\u0060"))
+        shown = _printable(_quoted(name))
     return f"`{shown if len(shown) <= 80 else shown[:39] + '…' + shown[-40:]}`"
 
 
@@ -3451,9 +3629,9 @@ def check_environments(i: Inputs) -> list[Line]:
         ), offer="set_up_unattended_runs")]
     return [Line(g, id_, "note", Words(
         f"Unattended runs don't look set up yet. Neither of their two cloud environments is ready: {new}. "
-        f"If you've already made a run, this is a gap; whether one has been made couldn't be read ({_relative(i, runs.why.new)}).",
+        f"If you've already made a run, this is a gap; whether one has been made couldn't be read ({runs.why.new}).",
         f"Neither environment is listed and active: {dev}. A gap if a run has been made, which couldn't be read "
-        f"({RUN_LABEL} issues: {_relative(i, runs.why.developer)}).",
+        f"({RUN_LABEL} issues: {runs.why.developer}).",
     ), Words(
         f"If you've never made a run, nothing to do until you want one: then ask Claude to \"{SET_UP_RUNS}\".{retype.new} To check for a run: {runs.fix.new}",
         f"No run made: upgrade-setup's \"{SET_UP_RUNS}\" when wanted.{retype.developer} To tell: {runs.fix.developer}",
@@ -3487,14 +3665,20 @@ def check_environment_contents(i: Inputs) -> list[Line]:
 # ---------- Previews ----------
 #
 # Try-it links (#41): the profile's `[previews]` section beside the project's
-# Wrangler config, both read from the checkout. Only `wrangler.toml` is read,
-# as TOML, and only when no `wrangler.json` or `wrangler.jsonc` is beside it,
-# which Cloudflare could read instead: with one, the block can't be checked.
+# Wrangler configs, both read from the checkout: a config at its root or in a
+# folder below it (a Worker in `apps/web/`), `node_modules` and hidden folders
+# left out (#331). The `[previews]` block is read in one folder's config, the
+# root's, else the one folder holding one (with several, it can't be checked):
+# only its `wrangler.toml`, as TOML, and only when no `wrangler.json` or
+# `wrangler.jsonc` is beside it, which Cloudflare could read instead: with
+# one, the block can't be checked. On a project with sensitive
+# data and try-it links off, every config is read for `preview_urls` (#331).
 # A project with neither a Wrangler config nor a section gets no line. What
 # Cloudflare holds (Access, Preview URLs, no live site) is #41's by-hand check.
 
-WRANGLER_TOML = "wrangler.toml"
-WRANGLER_JSON = ("wrangler.json", "wrangler.jsonc")
+# The Wrangler configs' names, from the one walk that finds them (#1117).
+WRANGLER_TOML = _old_python.WRANGLER_TOML
+WRANGLER_JSON = _old_python.WRANGLER_JSON
 # upgrade-setup's fourth path (#116), which the note's fix names.
 ADD_TRY_IT_LINKS = OFFERS["add_try_it_links"]
 NO_BLOCK = "missing a `previews` block"  # what Cloudflare's build log says without it
@@ -3511,9 +3695,53 @@ def _previews_page(i: Inputs) -> str:
         return f"the kit's `docs/previews.md` (`{_home(i, page)}`)"
 
 
-def _wrangler_configs(i: Inputs) -> list[str]:
-    """The Wrangler configs at the checkout's root, the JSON ones first."""
-    return [n for n in (*WRANGLER_JSON, WRANGLER_TOML) if os.path.lexists(_file(i.root, n)[0])]  # a broken link counts, to be named
+def _wrangler_configs(i: Inputs) -> tuple[list[str], list[str]]:
+    """The Wrangler configs in the checkout, as paths from its root (POSIX),
+    and the folders that couldn't be listed (#1122), as
+    `_old_python.wrangler_configs` finds them: the one walk, which the
+    old-Python short report reads too (#1117)."""
+    return _old_python.wrangler_configs(i.root)
+
+
+def _jsonc_text(text: str) -> str:
+    """JSONC as JSON: each comment (`//` to the line's end, `/* … */`) left
+    out, its line breaks kept so an error's line still matches, and each comma
+    just before a `}` or `]` left out, nothing inside a string touched.
+    Both JSON configs are read through it: plain JSON reads the same. An
+    unclosed `/*` raises `json.JSONDecodeError`. One pass over the text: a
+    comma is dropped when a `}` or `]` follows it with only blank space or
+    comments between."""
+    out, at, n, in_str = [], 0, len(text), False
+    comma = None  # where in `out` the last comma outside a string is, while only blank space follows it
+    while at < n:
+        c = text[at]
+        if in_str:
+            if c == "\\":
+                out.append(text[at:at + 2])
+                at += 2
+                continue
+            in_str = c != '"'
+        elif text.startswith("//", at):
+            end = text.find("\n", at)
+            at = n if end == -1 else end
+            continue
+        elif text.startswith("/*", at):
+            end = text.find("*/", at + 2)
+            if end == -1:
+                raise json.JSONDecodeError("Unterminated comment", text, at)
+            out.append("\n" * text.count("\n", at, end) or " ")
+            at = end + 2
+            continue
+        elif c in "}]" and comma is not None:
+            out[comma], comma = "", None
+        elif c == ",":
+            comma = len(out)
+        elif not c.isspace():
+            comma = None
+            in_str = c == '"'
+        out.append(c)
+        at += 1
+    return "".join(out)
 
 
 def _access_gap(page: str) -> Line:
@@ -3536,13 +3764,16 @@ def check_previews(i: Inputs) -> list[Line]:
     """With `[previews] on = true`, the Wrangler config has a `[previews]`
     block: a gap without it, `cant_check` when only a JSON config could say.
     With `[sensitive]` patterns, `access` is true too: a gap otherwise, as
-    `profile check` says. A Wrangler config and no section is a note offering
-    "Add try-it links"; a section not turning them on is a note with no offer
-    (chosen states are notes). Neither a config nor a section: no line."""
+    `profile check` says. A Wrangler config at the root and no section is a
+    note offering "Add try-it links", which needs one there; a section not
+    turning them on is a note with no offer (chosen states are notes). Neither
+    a config at the root nor a section: no `previews.setup` line. Without a
+    profile that reads, any config, at the root or below it, is `cant_check`
+    until it reads."""
     g, id_ = "Previews", "previews.setup"
     if not i.root.is_dir():
         return []  # kit.profile says the folder isn't there
-    page, configs = _previews_page(i), _wrangler_configs(i)
+    page, (configs, unlisted) = _previews_page(i), _wrangler_configs(i)
     if i.profile is None:
         lines = [_access_gap(page)] if (i.profile_error or "").startswith(profile_mod.ACCESS_REFUSED) else []
         if configs:
@@ -3553,30 +3784,33 @@ def check_previews(i: Inputs) -> list[Line]:
         return lines
     p = i.profile.previews
     if not p.on:
+        urls = _preview_urls_line(i, page, configs, unlisted) if i.profile.sensitive_patterns and configs else []
+        at_root = [c for c in configs if "/" not in c]
         if p.section:  # turned off on purpose: no offer, so never a nag
-            # The upgrade needs a Wrangler config, so it's named only beside one.
+            # The upgrade needs a Wrangler config at the root, so it's named only beside one.
             fix = Words(
                 f"To turn them on, ask Claude to \"{ADD_TRY_IT_LINKS}\": it follows {page} and turns them on in a pull request of its own.",
                 f"upgrade-setup's \"{ADD_TRY_IT_LINKS}\" turns them on ({page}).",
-            ) if configs else Words(
+            ) if at_root else Words(
                 f"To turn them on, follow {page}.",
                 f"Follow {page}, then set `on = true`.",
             )
             return [Line(g, id_, "note", Words(
                 "Try-it links aren't turned on in the kit's profile (its `[previews]` section doesn't say `on = true`).",
                 "`[previews]` doesn't say `on = true`: previews off.",
-            ), fix)]
-        if not configs:
-            return []
+            ), fix)] + urls
+        if not at_root:  # the upgrade stops without a config at the root: no offer
+            return urls
+        first = _one_line(at_root[0])
         return [Line(g, id_, "note", Words(
-            f"Your project has a Wrangler config (`{configs[0]}`) but no try-it links yet: a working copy of each pull request's change, "
+            f"Your project has a Wrangler config (`{first}`) but no try-it links yet: a working copy of each pull request's change, "
             "to try before you merge it. That's fine until you want them.",
-            f"`{configs[0]}` found, and no `[previews]` section in the profile: previews not set up.",
+            f"`{first}` found, and no `[previews]` section in the profile: previews not set up.",
         ), Words(
             f"When you want a try-it link on each pull request, ask Claude to \"{ADD_TRY_IT_LINKS}\": it takes you through the steps "
             f"in {page} one screen at a time, then turns them on in a pull request of its own.",
             f"Set previews up when wanted: upgrade-setup's \"{ADD_TRY_IT_LINKS}\" guides {page}, then opens the `[previews] on = true` PR.",
-        ), offer="add_try_it_links")]
+        ), offer="add_try_it_links")] + urls
     lines = []
     if i.profile.sensitive_patterns:  # on = true there needs access = true, or the profile is refused
         lines.append(Line(g, "previews.access", "fine", Words(
@@ -3589,22 +3823,41 @@ def check_previews(i: Inputs) -> list[Line]:
 
 def _previews_block(i: Inputs, page: str, configs: list[str]) -> Line:
     """`previews.setup` with `on = true`: whether the Wrangler config has
-    its `[previews]` block."""
+    its `[previews]` block, read at the root when it holds one, else in the
+    one folder below it holding one: with none at the root and several
+    folders holding one, which Cloudflare builds can't be told (`cant_check`)."""
     g, id_ = "Previews", "previews.setup"
     on = "Try-it links are on in the kit's profile (`on = true`)"
     if not configs:
         return Line(g, id_, "gap", Words(
-            f"{on}, but there's no Wrangler config (`{WRANGLER_TOML}`) at the project's root with the `[previews]` block "
-            "Cloudflare's preview builds need.",
-            f"on = true, but there's no {WRANGLER_TOML}, {' or '.join(WRANGLER_JSON)} at the root, so no `[previews]` block.",
+            f"{on}, but there's no Wrangler config (`{WRANGLER_TOML}`) in the project, at its root or in a folder below it "
+            f"(leaving out {', '.join(f'`{d}`' for d in _old_python.WRANGLER_SKIPPED)} and hidden folders), "
+            "with the `[previews]` block Cloudflare's preview builds need.",
+            f"on = true, but there's no {WRANGLER_TOML}, {' or '.join(WRANGLER_JSON)} at the root or below it "
+            f"({', '.join(_old_python.WRANGLER_SKIPPED)} and hidden folders skipped), so no `[previews]` block.",
         ), Words(
             f"Ask Claude to add a `{WRANGLER_TOML}` ending in an empty `[previews]` block, in a pull request: {page} shows it (step 6). "
             f"Without it, each preview build fails with \"{NO_BLOCK}\".",
             f"Add {WRANGLER_TOML} with `[previews]` ({page}, step 6); without it the build fails: \"{NO_BLOCK}\".",
         ))
-    json_ones = [n for n in configs if n in WRANGLER_JSON]
+    folder = posixpath.dirname(configs[0])
+    folders = list(dict.fromkeys(posixpath.dirname(c) for c in configs))
+    if folder and len(folders) > 1:  # no config at the root, and several folders hold one
+        shown = ", ".join(f"`{_one_line(f)}`" for f in folders)
+        return Line(g, id_, "cant_check", Words(
+            f"Can't check which Wrangler config has the `[previews]` block try-it links need: there's none at the project's root, "
+            f"and several folders hold one ({shown}), so the check can't tell which Worker Cloudflare builds.",
+            f"No root Wrangler config and several folders with one ({shown}): which one Cloudflare builds is unknown.",
+        ), Words(
+            f"Check that the Wrangler config of the Worker Cloudflare builds has a `[previews]` block; if it's missing, ask Claude "
+            f"to add it in a pull request: {page} shows it (step 6).",
+            f"Check the built Worker's config has `[previews]` ({page}, step 6).",
+        ))
+    here = [c for c in configs if posixpath.dirname(c) == folder]
+    toml = posixpath.join(folder, WRANGLER_TOML)
+    json_ones = [c for c in here if posixpath.basename(c) in WRANGLER_JSON]
     if json_ones:
-        name = json_ones[0]
+        name = _one_line(json_ones[0])
         return Line(g, id_, "cant_check", Words(
             f"Can't check `{name}` for the `\"previews\"` setting try-it links need: the check reads only a `{WRANGLER_TOML}`, "
             "and only when there's no JSON Wrangler config beside it.",
@@ -3614,44 +3867,203 @@ def _previews_block(i: Inputs, page: str, configs: list[str]) -> Line:
             f"in a pull request: {page} has it (step 6).",
             f"Check `{name}` has a top-level `\"previews\"` object (`\"previews\": {{}}`); {page}, step 6.",
         ))
-    text, err = _read_text(i.root, WRANGLER_TOML)
-    data, detail = None, ""
-    if text is not None:
-        try:
-            data = tomllib.loads(text)
-        except tomllib.TOMLDecodeError as e:
-            err, detail = "it isn't valid TOML", f" ({e})"
-        except RecursionError:
-            err, detail = "it isn't valid TOML", " (nested too deeply)"
-    if data is None:
-        why = err or "it links to a file that isn't there"  # listed, but missing: a broken link
+    shown = _one_line(toml)
+    data, why = _wrangler_data(i, toml)
+    if why:
         fix = Words(
-            f"Ask Claude to correct `{WRANGLER_TOML}` so it reads as TOML, then run this again ({page}, step 6, shows the block).",
-            f"Make {WRANGLER_TOML} valid TOML, with `[previews]` ({page}, step 6).",
-        ) if detail else Words(
-            f"Ask Claude to look at what `{WRANGLER_TOML}` is: it should be a text file Cloudflare can read ({page}, step 6).",
-            f"Make {WRANGLER_TOML} a readable UTF-8 regular file ({page}, step 6).",
+            f"Ask Claude to correct `{shown}` so it reads as TOML, then run this again ({page}, step 6, shows the block).",
+            f"Make {shown} valid TOML, with `[previews]` ({page}, step 6).",
+        ) if why.new == NOT_TOML else Words(
+            f"Ask Claude to look at what `{shown}` is: it should be a text file Cloudflare can read ({page}, step 6).",
+            f"Make {shown} a readable UTF-8 regular file ({page}, step 6).",
         )
         return Line(g, id_, "cant_check", Words(
-            f"Can't check `{WRANGLER_TOML}` for the `[previews]` block try-it links need: {why}.",
-            f"{WRANGLER_TOML} unreadable: {why}{detail}.",
+            f"Can't check `{shown}` for the `[previews]` block try-it links need: {why.new}.",
+            f"{shown} unreadable: {why.developer}.",
         ), fix)
     block = data.get("previews")
     if isinstance(block, dict):
         return Line(g, id_, "fine", Words(
-            f"Try-it links are on, and `{WRANGLER_TOML}` has the `[previews]` block Cloudflare's preview builds need.",
-            f"on = true; {WRANGLER_TOML} has `[previews]`.",
+            f"Try-it links are on, and `{shown}` has the `[previews]` block Cloudflare's preview builds need.",
+            f"on = true; {shown} has `[previews]`.",
         ))
     what = Words("has no `[previews]` block", "has no `[previews]` table") if block is None else Words(
         "has a `previews` setting that isn't a `[previews]` block", "has `previews` as a value, not a `[previews]` table")
     return Line(g, id_, "gap", Words(
-        f"{on}, but `{WRANGLER_TOML}` {what.new}, which Cloudflare's preview builds need.",
-        f"on = true, but {WRANGLER_TOML} {what.developer}.",
+        f"{on}, but `{shown}` {what.new}, which Cloudflare's preview builds need.",
+        f"on = true, but {shown} {what.developer}.",
     ), Words(
-        f"Ask Claude to add an empty `[previews]` block at the end of `{WRANGLER_TOML}`, in a pull request: {page} shows it (step 6). "
+        f"Ask Claude to add an empty `[previews]` block at the end of `{shown}`, in a pull request: {page} shows it (step 6). "
         f"Without it, each preview build fails with \"{NO_BLOCK}\".",
-        f"Append `[previews]` to {WRANGLER_TOML} ({page}, step 6); without it the build fails: \"{NO_BLOCK}\".",
+        f"Append `[previews]` to {shown} ({page}, step 6); without it the build fails: \"{NO_BLOCK}\".",
     ))
+
+
+NOT_TOML = "it isn't valid TOML"  # `_wrangler_data`'s reason, new to building, for a `wrangler.toml` TOML can't read
+
+
+def _wrangler_data(i: Inputs, rel: str) -> tuple[dict | None, Words | None]:
+    """A Wrangler config's settings (TOML, or JSON read as JSONC), and why it
+    can't be read, in both wordings (the parser's detail the developer's).
+    Doctor's one reader of a Wrangler config: the `[previews]` block check
+    and the `preview_urls` line both read through it."""
+    text, err = _read_text(i.root, rel)
+    if err or text is None:
+        why = err or "it links to a file that isn't there"  # listed, but missing: a broken link
+        return None, Words(why, why)
+    if posixpath.basename(rel) == WRANGLER_TOML:
+        try:
+            return tomllib.loads(text), None
+        except tomllib.TOMLDecodeError as e:
+            return None, Words(NOT_TOML, f"{NOT_TOML} ({e})")
+        except RecursionError:
+            return None, Words(NOT_TOML, f"{NOT_TOML} (nested too deeply)")
+    data, why = _parse_json(text, lambda t: json.loads(_jsonc_text(t)))
+    if why:
+        return None, Words(why.split(" (")[0], why)
+    if not isinstance(data, dict):
+        return None, Words("it doesn't hold a JSON object", "it doesn't hold a JSON object")
+    return data, None
+
+
+BARE_KEY = _old_python.BARE_KEY  # a TOML key that needs no quotes, the one copy (#1150)
+
+
+def _env_named(name: str, json_config: bool) -> str:
+    """A Wrangler environment as its config writes it (#1121): in a JSON
+    config `"env": {"<name>": …}`, the name as JSON writes it; else TOML's
+    table `[env.<name>]`, the name quoted when it isn't a bare key, so
+    `[env."a.b"]` never reads as another table; both through `_quoted`."""
+    if json_config:
+        return '"env": {' + _quoted(name) + ": …}"
+    return "[env." + (name if BARE_KEY.fullmatch(name) else _quoted(name, toml=True)) + "]"
+
+
+def _preview_urls_open(data: dict, json_config: bool) -> list[Words]:
+    """Where a Wrangler config leaves `preview_urls` other than `false`, each
+    in both wordings and in the config's notation (TOML's, or JSON's with
+    `json_config`), none when it says `false` throughout: at its top, where
+    leaving it out keeps what Cloudflare has (Wrangler's docs: "If omitted,
+    Wrangler does not change an existing setting", and a new Worker's follows
+    `workers_dev`), and in each environment (`env`) that sets it, since an
+    environment inherits the top's. Only `true` is worded as on: any other
+    value (a string `"false"` among them) is something other than `false`
+    (#1121)."""
+    key, true = ('"preview_urls"', '"preview_urls": true') if json_config else ("preview_urls", "preview_urls = true")
+    other = Words(f"sets `{key}` to something other than `false`", f"`{key}` not false")
+    found = []
+    if "preview_urls" not in data:
+        found.append(Words(
+            f"leaves `{key}` out, so Wrangler leaves the setting on Cloudflare as it is (on, for a new Worker with `workers_dev` on)",
+            f"no `{key}`: Wrangler keeps Cloudflare's setting, a new Worker's following workers_dev"))
+    elif data["preview_urls"] is True:
+        found.append(Words(f"says `{true}`", f"`{true}`"))
+    elif data["preview_urls"] is not False:
+        found.append(other)
+    envs = data.get("env")
+    for name, env in (envs.items() if isinstance(envs, dict) else ()):
+        if isinstance(env, dict) and "preview_urls" in env and env["preview_urls"] is not False:
+            where = f"`{_env_named(str(name), json_config)}`"
+            on = env["preview_urls"] is True
+            found.append(Words(
+                (f"turns `{key}` on" if on else other.new) + f" in the environment {where}",
+                f"{where}: " + (f"`{true}`" if on else other.developer)))
+    return found
+
+
+def _preview_urls_line(i: Inputs, page: str, configs: list[str], unlisted: list[str]) -> list[Line]:
+    """`previews.preview_urls`, on a project with `[sensitive]` patterns and
+    try-it links off in the profile (#331): every Wrangler config must say
+    `preview_urls = false`, or its pull requests can still get public links.
+    A gap naming each config that doesn't, and what leaves it on there, at
+    its top and in each environment, in the config's notation, with a fix in
+    the notation of the configs it names (#1121); fine when each says `false`. A
+    folder the search couldn't list (`unlisted`) may hold one: with none
+    open, `cant_check` naming the first (#1122). A config it can't read is
+    never counted as saying `false`: with none open and every folder listed,
+    `cant_check` naming each and why; beside the gap or the folder's line, each
+    is named in its message (#1118)."""
+    g, id_ = "Previews", "previews.preview_urls"
+    open_, unread = [], []
+    for rel in configs:
+        data, why = _wrangler_data(i, rel)
+        if why:
+            unread.append((f"`{_one_line(rel)}`", why))
+        else:
+            json_config = posixpath.basename(rel) in WRANGLER_JSON
+            if found := _preview_urls_open(data, json_config):
+                open_.append((f"`{_one_line(rel)}`", json_config, found))
+    files = ", ".join(n for n, _, _ in open_)
+    names = ", ".join(n for n, _ in unread)
+    unread_new, unread_dev = ("; ".join(f"{n} ({getattr(w, k)})" for n, w in unread) for k in ("new", "developer"))
+    them = _s(len(unread), 'it', 'them')
+    # Beside the gap or the folder's line, the configs it couldn't read, named, and how to mend them (#1118).
+    also = Words(f" It couldn't read {unread_new} to check {them} too.", f" Unread: {unread_dev}.") if unread else NONE
+    mend = Words(
+        f"Ask Claude to correct {names} so Cloudflare can read {them} and say `preview_urls = false` "
+        f"(in a JSON config, `\"preview_urls\": false`), in a pull request, then run this again ({page}, step 7).",
+        f"Make {names} readable, with `preview_urls = false` (JSON: `\"preview_urls\": false`), and rerun ({page}, step 7).",
+    )
+    # Try-it links come through upgrade-setup's "Add try-it links", which needs a config at the root.
+    at_root = any("/" not in c for c in configs)
+    if open_:
+        # The fix in the notation of the configs it names: TOML's, JSON's, or both (#1121).
+        kinds = {j for _, j, _ in open_}
+        if len(kinds) > 1:
+            to = Words("`preview_urls = false` (in a JSON config, `\"preview_urls\": false`)",
+                       "`preview_urls = false` (JSON: `\"preview_urls\": false`)")
+            envs = Words("in each environment too (`[env.*]`, or under `\"env\"` in a JSON config)",
+                         "`[env.*]` and `\"env\"` entries included")
+        elif True in kinds:
+            to = Words("`\"preview_urls\": false`", "`\"preview_urls\": false`")
+            envs = Words("in each environment under `\"env\"` too", "`\"env\"` entries included")
+        else:
+            to = Words("`preview_urls = false`", "`preview_urls = false`")
+            envs = Words("in each `[env.*]` environment too", "`[env.*]` included")
+        return [Line(g, id_, "gap", Words(
+            "Your project has sensitive data and try-it links are off in the kit's profile, but Cloudflare can still give its "
+            "pull requests public links, which anyone with the link can open: "
+            + "; ".join(f"{n} " + " and ".join(w.new for w in found) for n, _, found in open_) + "." + also.new,
+            "[sensitive] patterns with previews off, but preview_urls isn't false in: "
+            + "; ".join(f"{n} (" + "; ".join(w.developer for w in found) + ")" for n, _, found in open_) + "." + also.developer,
+        ), Words(
+            f"Ask Claude to set {to.new} in {files}, {envs.new}, in a pull request, and turn **Preview URLs** off in the "
+            f"Worker's dashboard ({page}, step 7)."
+            + (f" Or, to have try-it links, put Cloudflare Access on them first ({page}, step 7)." if at_root else ""),
+            f"Set {to.developer} in {files}, {envs.developer}, and Preview URLs "
+            f"off in the dashboard" + ("; or put Cloudflare Access on them" if at_root else "") + f" ({page}, step 7).",
+        ))]
+    if unlisted:
+        folder = f"`{_shown_middle(unlisted[0])}`"
+        more = len(unlisted) - 1
+        more_ = Words(f" (and {more} more {_s(more, 'folder', 'folders')})", f" (+{more})") if more else NONE
+        return [Line(g, id_, "cant_check", Words(
+            "Can't check that Cloudflare gives your pull requests no public links: your project has sensitive data and try-it links "
+            f"are off in the kit's profile, but the check couldn't search the folder {folder}{more_.new}, where a Wrangler config "
+            "could still leave `preview_urls` on." + also.new,
+            f"[sensitive] with previews off, but {folder}{more_.developer} couldn't be listed: a Wrangler config there is unchecked for preview_urls."
+            + also.developer,
+        ), Words(
+            f"Look in {folder} for a Wrangler config (`{WRANGLER_TOML}`, {' or '.join(f'`{n}`' for n in WRANGLER_JSON)}) and, if there's one, "
+            f"ask Claude to set `preview_urls = false` in it, in a pull request ({page}, step 7). Or make the folder readable, "
+            "or its path shorter, and run this again." + (" " + mend.new if unread else ""),
+            f"Make {folder} listable (permissions, path length) and rerun, or check any `{WRANGLER_TOML}` or "
+            f"{' or '.join(f'`{n}`' for n in WRANGLER_JSON)} in it says `preview_urls = false` ({page}, step 7)."
+            + (" " + mend.developer if unread else ""),
+        ))]
+    if unread:
+        return [Line(g, id_, "cant_check", Words(
+            "Can't check that Cloudflare gives your pull requests no public links: your project has sensitive data and try-it links "
+            f"are off in the kit's profile, but the check couldn't read {_s(len(unread), 'this Wrangler config', 'these Wrangler configs')}, "
+            f"which could still leave `preview_urls` on: {unread_new}.",
+            f"[sensitive] with previews off, but preview_urls is unchecked in {unread_dev}.",
+        ), mend)]
+    names = ", ".join(f"`{_one_line(c)}`" for c in configs)
+    return [Line(g, id_, "fine", Words(
+        f"Your project has sensitive data and try-it links are off, and each Wrangler config says `preview_urls = false` ({names}), "
+        "so Cloudflare gives its pull requests no public links.",
+        f"[sensitive] with previews off: preview_urls = false in {names}.",
+    ))]
 
 
 # Every check, in the order its lines show when they are equally serious: the

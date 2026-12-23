@@ -30,10 +30,12 @@ refuses the tool when WORKFLOW_ROLE is firm, and doctor still gives its gap.
 
 import argparse
 import collections
+import datetime
 import errno
 import fnmatch
 import json
 import os
+import pathlib
 import posixpath
 import re
 import shutil
@@ -212,8 +214,16 @@ class _Words(collections.namedtuple("_Words", "new developer")):
 # Every line but `computer.python3`, in the full doctor's check order: its
 # group, its id, the install mode it is given in (None: both; in the other
 # mode the full doctor gives it only when something is wrong; "wrangler": only
-# in a project with a Wrangler config at its root or a `[previews]` section in
-# its profile, read as text, so roughly as the full doctor gives it;
+# where the full doctor gives a Previews line, as `_previews_line` tells it
+# from the profile's text: in a project with a Wrangler config at its root or
+# below it, found through `wrangler_configs` as the full doctor finds them,
+# the one below it counting only with a profile that doesn't load or that
+# lists `[sensitive]` patterns, or with a `[previews]` section in its profile,
+# #1144. A known difference: a text read can't always tell whether the
+# profile loads, so for a config only below the root, a profile whose text
+# reads as loading but that TOML or the profile's check refuses (a key or a
+# table given twice, a value the check refuses but `project.repo`, read through
+# the check's own `REPO`, #1148) gives the full doctor's line and not this one;
 # "architecture": only with a `docs/architecture/` folder, #615; "overview":
 # only in plugin mode with a profile whose `project.rules`, read as text,
 # doesn't list the architecture overview, #639), and what it checks.
@@ -244,14 +254,65 @@ _DOCTOR_LINES = (
     ("Cloud", "cloud.contents", None, _Words("what the cloud environments hold", "Environment contents")),
     ("Previews", "previews.setup", "wrangler", _Words("the project's try-it links", "Previews")),
 )
-# The Wrangler configs whose presence gives the Previews line ("wrangler"
-# above): doctor's WRANGLER_TOML and WRANGLER_JSON, which this module can't import.
-_WRANGLER_CONFIGS = ("wrangler.toml", "wrangler.json", "wrangler.jsonc")
+# The Wrangler configs `wrangler_configs` looks for, and the folders it never
+# goes into besides hidden ones. Doctor names them from here (#1117).
+WRANGLER_TOML = "wrangler.toml"
+WRANGLER_JSON = ("wrangler.json", "wrangler.jsonc")
+WRANGLER_SKIPPED = ("node_modules",)
 # A `[previews]` table anywhere, or, above the first table, `previews = {…}` or
 # `previews.on = …` (below it, a `previews` key is another table's, an area's).
 _PREVIEWS_TABLE = re.compile(r"^[ \t]*\[[ \t]*[\"']?previews[\"']?[ \t]*[\].]", re.M)
 _PREVIEWS_KEY = re.compile(r"^[ \t]*[\"']?previews[\"']?[ \t]*[.=]", re.M)
 _FIRST_TABLE = re.compile(r"^[ \t]*\[", re.M)
+# The hex digits of a TOML `\uXXXX` and `\UXXXXXXXX` escape naming a Unicode
+# scalar value, as TOML needs: not a surrogate, nor above U+10FFFF (#1144).
+_U4 = r"(?![dD][89a-fA-F])[0-9A-Fa-f]{4}"
+_U8 = r"(?!0000[dD][89a-fA-F])(?:000[0-9A-Fa-f]|0010)[0-9A-Fa-f]{4}"
+# A TOML key that needs no quotes, the one copy (#1150): the bare part of
+# `_KEY`, and doctor's `BARE_KEY`, which names it from here and quotes a
+# Wrangler environment's name in a fix when it isn't one (#1121).
+_BARE_KEY = r"[A-Za-z0-9_-]+"
+BARE_KEY = re.compile(_BARE_KEY)
+# The profile's text read as TOML, roughly (`_statements`, #1144): a key
+# (bare, or quoted), dotted, and each of its parts; a table's header, `[t]` or
+# `[[t]]`; `key =`; a line holding nothing, or only a comment; the spaces
+# between values, with line breaks in an array; and a control character TOML
+# refuses anywhere (all but a tab, and a line break's, `\n` or `\r\n`).
+_KEY = "(?:" + _BARE_KEY + r"""|"(?:[^"\\\n]|\\(?:[btnfr"\\]|u""" + _U4 + "|U" + _U8 + r"""))*"|'[^'\n]*')"""
+_KEY_PART = re.compile(_KEY)
+_DOTTED = _KEY + r"(?:[ \t]*\.[ \t]*" + _KEY + r")*"
+_LINE_END = r"[ \t]*(?:#[^\n]*)?\r?(?=\n|$)"
+_HEADER = re.compile(r"[ \t]*(?:\[\[[ \t]*(?P<array>" + _DOTTED + r")[ \t]*\]\]|\[[ \t]*(?P<table>" + _DOTTED + r")[ \t]*\])"
+                     + _LINE_END)
+_ASSIGN = re.compile(r"[ \t]*(?P<key>" + _DOTTED + r")[ \t]*=[ \t]*")
+_NOTHING = re.compile(_LINE_END)
+_SPACE = re.compile(r"[ \t]*")
+_SPACE_LINES = re.compile(r"[ \t\r\n]*")
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\r(?!\n)")
+# A TOML value that isn't a string, an array or an inline table, in the order
+# tomllib tries them (#1144): a date, with a time after it or not; a time; a
+# number; inf or nan; a bool.
+_TIME = r"(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?"
+_BARE = re.compile(
+    r"(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
+    r"(?:[Tt ]" + _TIME + r"(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?)?"
+    r"|" + _TIME
+    + r"|0(?:x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*|b[01](?:_?[01])*|o[0-7](?:_?[0-7])*)"
+    r"|[+-]?(?:0|[1-9](?:_?[0-9])*)(?:\.[0-9](?:_?[0-9])*)?(?:[eE][+-]?[0-9](?:_?[0-9])*)?"
+    r"|[+-]?(?:inf|nan)|true|false")
+# A TOML basic string's escapes (#1144): a short one, `\uXXXX`, `\UXXXXXXXX`
+# (`_U4`, `_U8`), and a multi-line string's line-ending backslash, which drops
+# the line break and the whitespace after it.
+_ESCAPE = re.compile(r"\\(?:([btnfr\"\\])|u(" + _U4 + ")|U(" + _U8 + r")|([ \t]*\r?\n[ \t\r\n]*))")
+_SHORT_ESCAPES = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r", '"': '"', "\\": "\\"}
+# A GitHub login, and `owner/name` as GitHub names a repository: the profile's
+# check of `project.repo`, and `workflow adopt`'s `--repo` and `--owner` (#327).
+# The one copy, in Python 3.7's syntax, so the short report's text read of the
+# profile (`_loads`) reads `project.repo` as the check does: `profile.py` names
+# them from here and keeps none of its own (#1148).
+_LOGIN = r"(?=.{1,39}/|.{1,39}$)[A-Za-z0-9](?:-?[A-Za-z0-9])*"
+LOGIN = re.compile("^" + _LOGIN + "$")
+REPO = re.compile("^" + _LOGIN + r"/(?!\.\.?$)(?!.*\.[Gg][Ii][Tt]$)[A-Za-z0-9._-]{1,100}$")  # `x.git` is a clone URL's ending
 # The architecture documents (architecture.DIR and OVERVIEW, which this module
 # can't import), and `rules = [...]` in the profile's [project] table.
 _ARCH_DIR = "docs/architecture"
@@ -466,11 +527,12 @@ def missing(path):
     return False
 
 
-def _profile_text(root):
+def _profile_text(root, strict=False):
     """The profile's text, its bytes that aren't UTF-8 read as U+FFFD and a
     byte-order mark left out; "" when it is there but isn't a regular file
     (a directory, or a pipe, never opened) or can't be read, and when `missing`
-    raises; None with no profile."""
+    raises; None with no profile. With `strict`, as the kit reads it: "" for
+    bytes that aren't UTF-8, and a byte-order mark kept (#1144)."""
     path = os.path.join(root, ".claude", "workflow", "profile.toml")
     try:
         if missing(path):
@@ -480,13 +542,55 @@ def _profile_text(root):
     if not os.path.isfile(path):
         return ""
     try:
-        f = _open_file(path, encoding="utf-8", errors="replace")
+        f = _open_file(path, encoding="utf-8", errors="strict" if strict else "replace")
         if f is None:
             return ""
         with f:
-            return f.read().lstrip("\ufeff")
+            text = f.read()
+        return text if strict else text.lstrip("\ufeff")
     except (OSError, ValueError, TypeError):
         return ""
+
+
+def wrangler_configs(root):
+    """The Wrangler configs in the checkout at `root`, as POSIX paths from
+    it, and the folders it couldn't list (permission denied, a path too long
+    to open), as paths from it too, since they may hold one (#1122): the
+    root's first, then each folder below it, in order, the JSON ones first in
+    each folder. Hidden folders (a name starting with `.`) and
+    `WRANGLER_SKIPPED` are never searched, and a link to a folder is never
+    followed. A config that isn't a regular file counts (a folder, a broken
+    link), to be named. The one walk (#1117): the short report's Previews
+    line and the full doctor's (`doctor._wrangler_configs`) read through it.
+    A loop over its own list of folders, never `os.walk`, which recurses
+    before Python 3.12, so a deep tree never exhausts the stack."""
+    found, unlisted = [], []
+
+    def from_root(parts, *names):  # a folder's names from the root (and a name in it) as a POSIX path
+        return pathlib.PurePosixPath(*parts, *names).as_posix()
+
+    def is_folder(entry):  # as os.walk sorts an entry: a link to a folder is one, an error isn't
+        try:
+            return entry.is_dir()
+        except OSError:
+            return False
+
+    # The folders still to list, the next one last, each with its names from
+    # the root, so a path from it never needs the current folder (#1117).
+    left = [(os.fspath(root), ())]
+    while left:
+        folder, parts = left.pop()
+        try:
+            with os.scandir(folder) as entries:
+                here = {e.name: is_folder(e) for e in entries}
+        except OSError:
+            unlisted.append(from_root(parts))
+            continue
+        found.extend(from_root(parts, n) for n in WRANGLER_JSON + (WRANGLER_TOML,) if n in here)
+        below = sorted(n for n, d in here.items() if d and not n.startswith(".") and n not in WRANGLER_SKIPPED)
+        left.extend((os.path.join(folder, n), parts + (n,)) for n in reversed(below)
+                    if not os.path.islink(os.path.join(folder, n)))
+    return found, unlisted
 
 
 def _overview_unlisted(root):
@@ -516,11 +620,234 @@ def _lists_overview(text):
     return False
 
 
+def _previews_line(root):
+    """Whether the full doctor gives a Previews line in the checkout at
+    `root`, as far as the profile's text can tell (#1144), the configs found
+    through `wrangler_configs`: with a Wrangler config at the root, or a
+    `[previews]` section (a path from `_statements` starting with it, a
+    table's header, dotted keys or an inline table, when the profile's text
+    reads as TOML, else `_has_previews`' read); and with a config only below
+    the root, when the profile doesn't load (`_loads`), where the full
+    doctor's line waits on it, or lists `[sensitive]` patterns, where its
+    `preview_urls` line reads each config. A folder it couldn't list, with no
+    config found, counts for nothing, as in the full doctor. Never raises."""
+    configs = wrangler_configs(root)[0]
+    if any("/" not in c for c in configs):
+        return True
+    text = _profile_text(root, strict=True)
+    values = _statements(text) if text else None
+    if _has_previews(root) if values is None else any(path[:1] == ("previews",) for path, _ in values):
+        return True
+    if not configs:
+        return False
+    return not _loads(text) or _lists_patterns(text)
+
+
+def _loads(text):
+    """Whether a profile with this text (`_profile_text`'s, read strictly)
+    loads, as far as a text read can tell (#1144): it is there, as UTF-8 with
+    no byte-order mark, reads as TOML (`_statements`), and gives a
+    `project.name` that isn't empty and a `project.repo` the profile's own
+    check takes (`REPO`, #1148), in a [project] table, as dotted keys or in an
+    inline table. A key or a table given twice, or another value the check
+    refuses, it can't see: the known difference the `_DOCTOR_LINES` comment
+    names. Never raises."""
+    if not text or text.startswith("\ufeff"):
+        return False
+    values = _statements(text)
+    if values is None:
+        return False
+    got = dict((path, _value(text, at)) for path, at in values if path in (("project", "name"), ("project", "repo")))
+    name, repo = got.get(("project", "name")), got.get(("project", "repo"))
+    return isinstance(name, str) and bool(name) and isinstance(repo, str) and bool(REPO.fullmatch(repo))
+
+
+def _lists_patterns(text):
+    """The profile's `sensitive.patterns`, read as TOML roughly
+    (`_statements`), in a [sensitive] table, as dotted keys or in an inline
+    table, lists a pattern: a string that isn't empty, or an array holding a
+    string, as `profile.parse` reads it."""
+    values = _statements(text or "") or ()
+    return any(path == ("sensitive", "patterns") and bool(_value(text, at)) for path, at in values)
+
+
+def _statements(text):
+    """The values in `text` read as TOML, roughly, without tomllib (#1144),
+    each as its key's full path and where it starts: its table's path (from
+    the header above it, `[[t]]`'s with None after it), then its own dotted
+    key's, quoted parts read, and an inline table's keys followed into
+    (`_value_end`); and each table's header, as its path and None. None when
+    it doesn't read as TOML: it holds a control character TOML refuses
+    (`_CONTROL`), or a line outside a value holds more than nothing (or only
+    a comment), a table's header or `key = value`, each value reading as TOML
+    reads one (`_value_end`), with at most a comment after it on its line.
+    What only parsing sees (a key or a table given twice, a value of the
+    wrong type) it misses. Never raises."""
+    if _CONTROL.search(text):
+        return None
+    out, table, at, n = [], (), 0, len(text)
+    while at < n:
+        m = _NOTHING.match(text, at)
+        if not m:
+            m = _HEADER.match(text, at)
+            if m:
+                table = _key_path(m.group("table") or m.group("array"))
+                out.append((table, None))
+                table += () if m.group("table") else (None,)
+        if m:
+            at = m.end() + 1
+            continue
+        m = _ASSIGN.match(text, at)
+        end = _value_end(text, m.end(), table + _key_path(m.group("key")), out) if m else -1
+        m = _NOTHING.match(text, end) if end >= 0 else None
+        if not m:
+            return None
+        at = m.end() + 1
+    return out
+
+
+def _key_path(key):
+    """A dotted TOML key (`_DOTTED`'s) as the tuple of its parts, a quoted
+    part read: `a . "b c"` is ("a", "b c")."""
+    return tuple(_basic(p[1:-1]) if p[0] == '"' else p[1:-1] if p[0] == "'" else p for p in _KEY_PART.findall(key))
+
+
+def _value(text, at):
+    """The TOML value that starts at `at`: a string's text (`_string`), an
+    array's strings (`_array_strings`), else None, as for a table's header
+    (`at` None, `_statements`')."""
+    if at is None:
+        return None
+    c = text[at]
+    if c in "\"'":
+        end = _string_end(text, at)
+        return _string(text, at, end) if end >= 0 else None
+    return _array_strings(text, at + 1) if c == "[" else None
+
+
+def _value_end(text, at, path=(), out=None):
+    """Where the TOML value that starts at `at` ends, as TOML reads it, or -1
+    when it doesn't read as one (#1144): a string (`_string_end`); a date, a
+    time, a number, inf, nan or a bool (`_BARE`'s, a date a day of the
+    calendar); an array, its values split by commas, one after the last
+    allowed, across lines, a comment in it skipped (`_comment_end`); or an
+    inline table, its `key = value`s split by commas on its one line, none
+    after the last. Each value in an array or an inline table is read the
+    same way. With `out`, it adds to it the value, as (`path`, where it
+    starts), and, for an inline table, each of its keys' values, followed
+    into, their full paths after `path`; an array's values it doesn't. A
+    loop, never recursion, so a deep array or inline table never exhausts
+    the stack."""
+    def skip(at, lines):  # past spaces and tabs, and in an array (`lines`) line breaks and comments too
+        while True:
+            at = (_SPACE_LINES if lines else _SPACE).match(text, at).end()
+            if not lines or not text.startswith("#", at):
+                return at
+            at = _comment_end(text, at)
+
+    def key(at, path):  # past an inline table's `key =` at `at`, and its key's full path; -1 for none
+        m = _ASSIGN.match(text, at)
+        return (m.end(), path + _key_path(m.group("key"))) if m else (-1, path)
+
+    def bare(at):  # past a value `_BARE` reads at `at`, a date a day of the calendar; -1 for none
+        m = _BARE.match(text, at)
+        try:
+            if m and m.group("year"):
+                datetime.date(int(m.group("year")), int(m.group("month")), int(m.group("day")))
+        except ValueError:
+            return -1
+        return m.end() if m else -1
+
+    open_, arrays = [], 0  # the arrays and inline tables around `at`, innermost last: (`[` or `{`, its key's path)
+    while at >= 0:
+        # A value starts at `at`, its key's full path `path`.
+        c = text[at:at + 1]
+        if out is not None and not arrays:
+            out.append((path, at))
+        if c in ("[", "{"):
+            at = skip(at + 1, c == "[")
+            if not text.startswith("]" if c == "[" else "}", at):
+                open_.append((c, path))
+                arrays += c == "["
+                if c == "{":
+                    at, path = key(at, path)
+                continue
+            at += 1
+        elif c in ('"', "'"):
+            at = _string_end(text, at)
+        else:
+            at = bare(at)
+        # A value ends at `at`: each array or inline table it ends closes, or goes on after a comma.
+        while at >= 0 and open_:
+            b, path = open_[-1]
+            at = skip(at, b == "[")
+            if text.startswith(",", at):
+                at = skip(at + 1, b == "[")
+                if b == "{":
+                    at, path = key(at, path)
+                    break
+                if not text.startswith("]", at):  # a comma after an array's last value allowed
+                    break
+            elif not text.startswith("]" if b == "[" else "}", at):
+                return -1
+            at += 1
+            open_.pop()
+            arrays -= b == "["
+        else:
+            return at
+    return -1
+
+
+def _string_end(text, at, lenient=False):
+    """Where the TOML string whose quote is at `at` ends, after its closing
+    quotes, as TOML reads it: a basic string's escapes (`_ESCAPE`'s), and a
+    multi-line string's last quotes (up to two) before the three; -1 when it
+    doesn't end, a one-line string meets its line's end, or a basic string
+    holds an escape TOML doesn't know, which, with `lenient`, it skips
+    instead, its backslash and the character after it. The one read
+    of a string's end (#1144): `_value_end`, `_array_strings` and `_value`
+    read through it."""
+    c, n = text[at], len(text)
+    quote = c * 3 if text.startswith(c * 3, at) else c
+    j = at + len(quote)
+    while not text.startswith(quote, j):
+        if j >= n or (len(quote) == 1 and text[j] == "\n"):
+            return -1
+        if c == '"' and text[j] == "\\":
+            m = _ESCAPE.match(text, j)
+            if m and not (len(quote) == 1 and m.group(4)):
+                j = m.end()
+            elif lenient:
+                j += 2
+            else:
+                return -1
+            continue
+        j += 1
+    j += len(quote)
+    extra = 0
+    while len(quote) == 3 and extra < 2 and text.startswith(c, j):  # a string's last quotes, before the three
+        j, extra = j + 1, extra + 1
+    return j
+
+
+def _comment_end(text, at):
+    """Where the comment whose `#` is at `at` ends: at its line break, or the
+    text's end. `_value_end` and `_array_strings` skip one through it."""
+    end = text.find("\n", at)
+    return len(text) if end < 0 else end
+
+
 def _array_strings(text, at):
-    """The strings in the TOML array whose `[` ends at `at`, read as TOML
-    reads them: `#` comments outside strings skipped, and the array ending at
-    the first `]` outside a string. None when it doesn't end, or a string in
-    it doesn't, since the full doctor can't read such a profile either."""
+    """The strings in the TOML array whose `[` ends at `at`: `#` comments
+    outside strings skipped (`_comment_end`), each string ending where
+    `_string_end` says, an escape TOML doesn't know skipped (its `lenient`),
+    and the array ending at the first `]` outside a string. A basic string's
+    escapes read as JSON reads them, the string kept as written when one
+    isn't JSON's (`_string`'s `lenient`), as `_lists_overview` read
+    `project.rules` before #1144; what changed is where a multi-line string
+    ends, now as TOML reads it: after an escaped quote, and after its last
+    quotes before the three. None when it doesn't end, or a string in it
+    doesn't, since the full doctor can't read such a profile either."""
     out = []
     i, n = at, len(text)
     while i < n:
@@ -528,43 +855,48 @@ def _array_strings(text, at):
         if c == "]":
             return out
         if c == "#":
-            end = text.find("\n", i)
-            i = n if end < 0 else end + 1
-        elif text.startswith('"""', i) or text.startswith("'''", i):
-            quote = text[i:i + 3]
-            end = text.find(quote, i + 3)
+            i = _comment_end(text, i)
+        elif c in "\"'":
+            end = _string_end(text, i, lenient=True)
             if end < 0:
                 return None
-            raw = text[i + 3:end]
-            raw = raw[1:] if raw.startswith("\n") else raw
-            out.append(_basic(raw) if quote == '"""' else raw)
-            i = end + 3
-        elif c == '"':
-            j = i + 1
-            while j < n and text[j] not in '"\n':
-                j += 2 if text[j] == "\\" else 1
-            if j >= n or text[j] != '"':
-                return None
-            out.append(_basic(text[i + 1:j]))
-            i = j + 1
-        elif c == "'":
-            end = text.find("'", i + 1)
-            if end < 0 or "\n" in text[i + 1:end]:
-                return None
-            out.append(text[i + 1:end])
-            i = end + 1
+            out.append(_string(text, i, end, lenient=True))
+            i = end
         else:
             i += 1
     return None
 
 
-def _basic(raw):
-    """A TOML basic string's text, its escapes read (as written when they
-    aren't JSON's too)."""
+def _string(text, at, end, lenient=False):
+    """The text of the TOML string from its quote at `at` to `end`
+    (`_string_end`'s): a multi-line one's first line break left out, a basic
+    one's escapes read (`_basic`); with `lenient` (`_array_strings`'), read
+    as JSON reads them instead, the string kept as written when one isn't
+    JSON's, as `_lists_overview` read `project.rules` before #1144."""
+    c = text[at]
+    three = text.startswith(c * 3, at)
+    raw = text[at + 3:end - 3] if three else text[at + 1:end - 1]
+    if three:
+        raw = raw[2:] if raw.startswith("\r\n") else raw[1:] if raw.startswith("\n") else raw
+    if c != '"':
+        return raw
+    if not lenient:
+        return _basic(raw)
     try:
         return json.loads('"' + raw + '"', strict=False)
     except ValueError:
         return raw
+
+
+def _basic(raw):
+    """A TOML basic string's text, its escapes read as TOML reads them
+    (`_ESCAPE`'s, #1144), one TOML doesn't know kept as written."""
+    def read(m):
+        short, code = m.group(1), m.group(2) or m.group(3)
+        if short:
+            return _SHORT_ESCAPES[short]
+        return chr(int(code, 16)) if code else ""
+    return _ESCAPE.sub(read, raw)
 
 
 def _doctor_line(group, id_, status, message, fix, wording):
@@ -592,7 +924,7 @@ def _doctor_report(root, env, version):
     wording = level or "new"
     plugin = bool(root) and not os.path.exists(os.path.join(root, ".claude", "workflow", "lock.json"))
     mode = "plugin" if plugin else "vendored"
-    wrangler = bool(root) and (any(os.path.lexists(os.path.join(root, n)) for n in _WRANGLER_CONFIGS) or _has_previews(root))
+    wrangler = bool(root) and _previews_line(root)
     architecture = bool(root) and os.path.isdir(os.path.join(root, _ARCH_DIR))
     overview = bool(root) and plugin and _overview_unlisted(root)
     until = "until `python3` is {} or newer".format(NEEDS)

@@ -52,6 +52,7 @@ from __future__ import annotations
 import argparse
 import json
 import contextlib
+import io
 import os
 import re
 import shutil
@@ -66,6 +67,7 @@ from pathlib import Path
 _STARTED = time.monotonic()  # the guard's time budget counts from here, before the kit's modules load
 
 from . import adopt as adopt_mod
+from ._old_python import _drop
 from . import architecture as architecture_mod
 from . import charter as charter_mod
 from . import context as context_mod
@@ -74,7 +76,7 @@ from . import estimate as estimate_mod
 from . import evidence as evidence_mod
 from . import fetch as fetch_mod
 from . import findings as findings_mod
-from . import _old_python, fallback
+from . import _old_python, fallback, gitnames
 from . import gate as gate_mod
 from . import graph as graph_mod
 from . import guard as guard_mod
@@ -225,21 +227,114 @@ def _out(obj) -> None:
     print(json.dumps(obj, indent=2) if not isinstance(obj, str) else obj)
 
 
+def _escaped(text: str, encoding: str | None) -> str:
+    """`text` with each character `encoding` can't take written as Python's
+    backslash escape (`\\U0001f600`, `\\u2026`, `\\xe4`), the rest as it is; in
+    ASCII, escaped the same way, for no encoding or one Python can't round-trip."""
+    try:
+        return text.encode(encoding or "ascii", "backslashreplace").decode(encoding or "ascii")
+    except (LookupError, UnicodeError):
+        return text.encode("ascii", "backslashreplace").decode("ascii")
+
+
+def _taken(c: str, encoding: str | None, errors: str) -> bool:
+    """Whether an output in `encoding` (ASCII for none) with the error handler
+    `errors` writes `c` rather than refusing it."""
+    try:
+        c.encode(encoding or "ascii", errors)
+    except (LookupError, UnicodeError):
+        return False
+    return True
+
+
+def _write_text(write, stream, text: str):
+    """The one rule for a command's text meeting an output that can't take a
+    character (#1067): `text` is written as it is, and only where the output
+    refuses a character (`UnicodeEncodeError`) is it written again, each
+    character the output's encoding with its own error handler refuses through
+    `_escaped`, the rest as it is for the handler to write. So an output with
+    its own error handler keeps it (`replace` gives `?`, `surrogateescape` the
+    raw byte), a strict one gets the escapes, and the command's exit code is
+    unchanged. `write` writes to `stream`, whose `encoding` and `errors` name
+    what it takes; a text stream encodes the whole text before writing any of
+    it, so nothing is written twice."""
+    try:
+        return write(text)
+    except UnicodeEncodeError:
+        encoding = getattr(stream, "encoding", None)
+        errors = getattr(stream, "errors", None) or "strict"
+        return write("".join(c if _taken(c, encoding, errors) else _escaped(c, encoding) for c in text))
+
+
 def _print_text(text: str, file=None) -> None:
-    """Print a command's text with each character the stream's encoding can't
-    take written as Python's backslash escape (`\\U0001f600`, `\\u2026`,
-    `\\xe4`), the rest as it is, so a standard output in cp1252 or ASCII never
-    ends the command in a traceback (#786). A stream that names no encoding
-    takes the text as it is; one whose encoding Python can't round-trip gets
-    it in ASCII, escaped the same way."""
+    """Print a command's text through `_write_text`, on any stream: standard
+    output inside `main` or not, so a cp1252 or ASCII output never ends the
+    command in a traceback (#786), and an output with its own error handler
+    keeps it (#1067). A stream that names no encoding takes the text as it is;
+    no stream at all (`sys.stdout` None) takes nothing, as with `print`."""
     stream = sys.stdout if file is None else file
-    encoding = getattr(stream, "encoding", None)
-    if encoding:
+    if stream is None:
+        return
+    _write_text(stream.write, stream, text)
+    stream.write("\n")
+
+
+class _OutputError(Exception):
+    """Standard output couldn't be written; its `OSError` is the cause."""
+
+
+class _Stdout:
+    """Standard output while `main` runs a command (#328): text is written
+    through `_write_text` (#1067), and a failed write raises `_OutputError`,
+    told apart from the command's own `OSError`s; its byte `buffer` too."""
+
+    def __init__(self, stream):
+        self._stream = stream
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+    @property
+    def buffer(self):
+        return _Stdout(self._stream.buffer)
+
+    def write(self, s):
+        return _write_text(lambda t: self._do("write", t), self._stream, s)
+
+    def flush(self):
+        return self._do("flush")
+
+    def _do(self, name, *args):
         try:
-            text = text.encode(encoding, "backslashreplace").decode(encoding)
-        except (LookupError, UnicodeError):
-            text = text.encode("ascii", "backslashreplace").decode("ascii")
-    print(text, file=stream)
+            return getattr(self._stream, name)(*args)
+        except OSError as e:
+            raise _OutputError() from e
+
+
+class _Nowhere(io.TextIOBase):
+    """Standard output while `main` runs a command with none (#1066): descriptor
+    1 closed at start leaves `sys.stdout` None, and what a command writes, text
+    or its byte `buffer`'s bytes, goes nowhere, as `print` already sends it."""
+
+    def writable(self):
+        return True
+
+    def write(self, s):
+        return len(s)
+
+    @property
+    def buffer(self):
+        return _NowhereBytes()
+
+
+class _NowhereBytes(io.RawIOBase):
+    """`_Nowhere`'s byte `buffer`."""
+
+    def writable(self):
+        return True
+
+    def write(self, b):
+        return len(b)
 
 
 # How deep `_fetch` reads lists: `--paginate --slurp`'s pages of items, as
@@ -898,7 +993,8 @@ def cmd_charter(a) -> int:
         try:
             plan = charter_mod.parse_tickets(a.tickets) if a.tickets else None
             est = _json(a.estimate) if a.estimate else None
-            new = charter_mod.splice(_read(a.body), charter_mod.to_markdown(c, plan, _page_profile(), est))
+            page = charter_mod.to_markdown(c, plan, _page_profile(), est)
+            new = charter_mod.splice(_read(a.body), page, charter_mod.page_texts(c, plan, est))
         except (ValueError, OSError) as e:
             print(f"workflow charter splice: {e}", file=sys.stderr)
             return 1
@@ -1043,6 +1139,8 @@ def cmd_state(a) -> int:
                 "as if new; pass the id of its newest comment (or 0 when it has none)",
                 file=sys.stderr,
             )
+        if a.issue is not None:
+            state_mod.record_issue(project_root(), a.issue)
         _out(s)
         return 0
     body = _read(a.body)
@@ -1072,10 +1170,18 @@ def cmd_state(a) -> int:
         s = state_mod.patch(cur, _json(a.patch))
     # The body and the state's own problems first, then the charter against the profile.
     new = state_mod.put(body, s)
+    # A body without its charter section is one the run can't resume from (#324), and a state
+    # block inside that section is one the next `charter splice` drops (#1046).
+    section = charter_mod.section_problem(new) if a.action == "put" else None
+    if section:
+        print(f"workflow state: refusing to write the state. The body's charter section is wrong: {section}", file=sys.stderr)
+        return 1
     problems = _charter_change_problems(cur, s)
     if problems:
         print("workflow state: refusing to write the state. The charter has problems:\n- " + "\n- ".join(problems), file=sys.stderr)
         return 1
+    if a.issue is not None:
+        state_mod.record_issue(project_root(), a.issue)
     if a.out:
         Path(a.out).write_text(new, encoding="utf-8")
     else:
@@ -1362,6 +1468,13 @@ def _head(v: str) -> str:
     if not state_mod.is_head(v.lower()):
         raise argparse.ArgumentTypeError(f"'{reviews_mod._shown(v, 50)}' isn't a head commit's full SHA (40 hex characters)")
     return v.lower()
+
+
+def _issue(v: str) -> int:
+    n = state_mod.issue_number(v)
+    if n is None:
+        raise argparse.ArgumentTypeError(f"'{reviews_mod._shown(v, 50)}' isn't the tracking issue's number, a whole number above 0")
+    return n
 
 
 def _sha(v: str) -> str:
@@ -1986,7 +2099,7 @@ def _measure(a) -> int:
         print(f"workflow review-record: --measure writes no record: leave out {', '.join(given)}", file=sys.stderr)
         return 2
     commit = (a.commit or [""])[0].strip().lower()
-    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+    if not gitnames.is_commit_id(commit):
         print("workflow review-record: --measure needs --commit, the full 40-character SHA to measure (`git rev-parse HEAD`)", file=sys.stderr)
         return 2
     try:
@@ -2062,6 +2175,14 @@ def cmd_vendor(a) -> int:
             problems.append("missing: " + ", ".join(r["missing"]))
         if not r["hooks_ok"]:
             problems.append("the kit's hooks aren't all in .claude/settings.json; run `vendor update`")
+        if not r["guard_ok"]:
+            how = "; ".join(r["guard_differs"]) or (
+                "its matcher, or a field of its hook such as timeout, onFailure or command")
+            problems.append(
+                f"the guard's hook entry in .claude/settings.json differs from the kit's: {how}. "
+                "`vendor update` writes the kit's guard back; if this line is still there after the update, "
+                "a PreToolUse hook naming the kit's CLI stays until you remove it or move it to another event"
+            )
         if r["plugin_also_enabled"]:
             problems.append(f"the {vendor_mod.PLUGIN_KEY} plugin is enabled too: pick one mode")
         if r["conflicts"]:
@@ -2074,8 +2195,8 @@ def cmd_vendor(a) -> int:
             )
         if a.strict and r["mattpocock"] == "not_vendored":
             problems.append(vendor_mod.MP_MISSING)
-        for x in problems:
-            print(f"workflow vendor verify: {x}", file=sys.stderr)
+        for x in problems:  # paths from the lock among them: escaped, one line each
+            print(f"workflow vendor verify: {issues_mod.escape_unprintable(x)}", file=sys.stderr)
         return 1 if problems else 0
     if a.action == "resolve":
         _out(vendor_mod.resolve(project, a.path, keep=a.keep))
@@ -2091,8 +2212,8 @@ def cmd_vendor(a) -> int:
         strict_pin=a.strict_pin,
         no_mattpocock=a.no_mattpocock,
     )
-    for w in r["warnings"]:
-        print(f"warning: {w}", file=sys.stderr)
+    for w in r["warnings"]:  # a hook's command from the settings among them: escaped, one line each
+        print(f"warning: {issues_mod.escape_unprintable(w)}", file=sys.stderr)
     # Counts for the routine lists; every path that needs a look in full, the
     # project's own edits kept over the kit's included.
     _out({k: (len(v) if k in ("written", "unchanged") else v) for k, v in r.items()})
@@ -2395,6 +2516,8 @@ def cmd_hook(a) -> int:
         event = {}  # the guard decides what a malformed event means
     try:
         return _hook_guard(event, raw) if a.name == "guard" else HOOKS[a.name](event)
+    except _OutputError:
+        raise  # standard output's, not the hook's: `main` says it
     except Exception as e:  # a bug in a hook must not stop the session; say so
         if a.name == "guard":
             firm = roles.env_role()
@@ -2539,6 +2662,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--state")
     s.add_argument("--patch")
     s.add_argument("--out")
+    s.add_argument(
+        "--issue",
+        type=_issue,
+        metavar="N",
+        help="init, put: the tracking issue's number, recorded in .workflow/run/issue (git-ignored) for the guard",
+    )
     s.set_defaults(fn=cmd_state)
 
     s = sub.add_parser("render")
@@ -2722,34 +2851,57 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("name", choices=sorted(HOOKS))
     s.set_defaults(fn=cmd_hook)
 
-    a = p.parse_args(argv)
-    if a.cmd == "charter" and a.action in {"validate", "markdown", "diff", "reuse", "pin-plan", "estimate"} and not a.file:
-        p.error("give the charter file")
-    if a.cmd == "charter" and a.action == "diff" and not a.other:
-        p.error("charter diff needs OLD and NEW")
-    if a.cmd == "charter" and a.action == "splice" and not (a.body and a.charter):
-        p.error("charter splice needs --body and --charter")
-    if a.cmd == "state" and a.action == "init" and not (a.charter and a.run_id):
-        p.error("state init needs --charter and --run-id")
-    if a.cmd == "state" and a.action != "init" and not a.body:
-        p.error("give --body (the tracking issue's body, a file or -)")
-    if a.cmd == "state" and a.action == "put" and not a.state:
-        p.error("state put needs --state")
-    if a.cmd == "state" and a.action == "patch" and not a.patch:
-        p.error("state patch needs --patch")
-    if a.cmd == "state" and a.action == "drop" and (None in (a.ticket, a.head, a.answer) or not a.out):
-        p.error("state drop needs --ticket, --head, --answer and --out")
-    if a.cmd == "state" and a.action == "queue" and not (a.queue and a.out):
-        p.error("state queue needs --queue and --out")
-    if a.cmd == "state" and a.action == "join" and not (a.out and (a.fetch or (a.issues and a.permissions))):
-        p.error("state join needs --out, and --issues and --permissions (or --fetch)")
-    if a.cmd == "state" and a.action == "join" and a.fetch and (a.issues or a.permissions):
-        p.error("state join: give --fetch or --issues and --permissions, not both")
+    out = sys.stdout
+    # argparse's help is written as a command's text is (#1067); with no standard
+    # output, argparse writes it as it always has.
+    sys.stdout = None if out is None else _Stdout(out)
     try:
-        return a.fn(a)
+        try:
+            a = p.parse_args(argv)
+        except SystemExit:  # argparse's help, or a usage error
+            if sys.stdout is not None:
+                sys.stdout.flush()  # help meets a closed pipe here, not at exit
+            raise
+        if a.cmd == "charter" and a.action in {"validate", "markdown", "diff", "reuse", "pin-plan", "estimate"} and not a.file:
+            p.error("give the charter file")
+        if a.cmd == "charter" and a.action == "diff" and not a.other:
+            p.error("charter diff needs OLD and NEW")
+        if a.cmd == "charter" and a.action == "splice" and not (a.body and a.charter):
+            p.error("charter splice needs --body and --charter")
+        if a.cmd == "state" and a.action == "init" and not (a.charter and a.run_id):
+            p.error("state init needs --charter and --run-id")
+        if a.cmd == "state" and a.action != "init" and not a.body:
+            p.error("give --body (the tracking issue's body, a file or -)")
+        if a.cmd == "state" and a.issue is not None and a.action not in ("init", "put"):
+            p.error("--issue is for state init and state put")
+        if a.cmd == "state" and a.action == "put" and not a.state:
+            p.error("state put needs --state")
+        if a.cmd == "state" and a.action == "patch" and not a.patch:
+            p.error("state patch needs --patch")
+        if a.cmd == "state" and a.action == "drop" and (None in (a.ticket, a.head, a.answer) or not a.out):
+            p.error("state drop needs --ticket, --head, --answer and --out")
+        if a.cmd == "state" and a.action == "queue" and not (a.queue and a.out):
+            p.error("state queue needs --queue and --out")
+        if a.cmd == "state" and a.action == "join" and not (a.out and (a.fetch or (a.issues and a.permissions))):
+            p.error("state join needs --out, and --issues and --permissions (or --fetch)")
+        if a.cmd == "state" and a.action == "join" and a.fetch and (a.issues or a.permissions):
+            p.error("state join: give --fetch or --issues and --permissions, not both")
+        # None: descriptor 1 was closed at start, and the command writes nowhere (#1066).
+        sys.stdout = _Stdout(_Nowhere() if out is None else out)
+        code = a.fn(a)
+        sys.stdout.flush()  # what the buffer holds meets a closed pipe here, not at exit
+        return code
+    except _OutputError as e:
+        _drop(out)  # so the rest isn't written again at exit
+        if isinstance(e.__cause__, BrokenPipeError):
+            return 141  # 128 + SIGPIPE, as a shell gives a command a closed pipe stopped
+        print(f"workflow: couldn't write the output: {e.__cause__.strerror or e.__cause__}", file=sys.stderr)
+        return 1
     except (InputUnreadable, InputNotText) as e:
         print(_read_refusal(e), file=sys.stderr)
         return 1
     except (ProfileError, state_mod.StateError, render_mod.RenderError, evidence_mod.EvidenceError, vendor_mod.VendorError) as e:
         print(f"workflow: {e}", file=sys.stderr)
         return 1
+    finally:
+        sys.stdout = out

@@ -5,7 +5,10 @@ cloud environment for ticket sessions, and CODEOWNERS on protected paths
 (docs/enforcement.md). The guard catches a well-meaning session's mistakes and
 the obvious tricks, says plainly why, and never blocks ordinary work.
 
-**How it reads a command.** Its own shell lexer: quotes, escapes, `$'…'`,
+**How it reads a command.** First the gate (`shellgate`, #422): a strict
+reader of a short list of forms reads the whole command, and anything it can't
+place, or a split into simple commands that differs from the lexer's, makes
+the command unsure (`_gate`). Then its own shell lexer: quotes, escapes, `$'…'`,
 comments, line continuations, fd redirects (`2>&1` is one redirect), glued
 operators (`);`, `&&(`), heredocs (the delimiter read whole, quotes removed;
 the body kept as data unless a shell reads it, or its delimiter can't be
@@ -121,6 +124,7 @@ and the environment come first.
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import fnmatch
 import functools
 import glob as _glob
@@ -139,7 +143,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import fallback, modes
+from . import fallback, gitnames, masks, modes, shellgate
+from . import issues as issues_mod
 from . import profile as profile_mod
 from . import roles as roles_mod
 from .posts import AGENT_MARKER
@@ -208,10 +213,6 @@ class SoloRefusal:
     hint: str = ""  # for "unknown": what to do instead (by default, push the branch by name)
 
 
-# Credentials a command may carry: a URL's user:password@, a token variable's value.
-_URL_CREDENTIALS = re.compile(r"(?<=://)[^/\s@'\"]+@")
-_SECRET_VARS = re.compile(r"(?i)\b(\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|CREDENTIALS?)\w*)([ \t]+=[ \t]*|=(?:[ \t]+(?=['\"]))?)(?:'[^']*'|\"[^\"]*\"|\S+)")
-_SECRET_HEADERS = re.compile(r"(?i)(authorization:\s*(?:\w+\s+)?|bearer\s+|extraheader=)[^\s\"']+")
 _WITHOUT_SENSITIVE = "without the text that matches the project's sensitive-data pattern"
 _HAND_MAX = 400  # longer than this, the hand command isn't repeated
 
@@ -219,7 +220,7 @@ _HAND_MAX = 400  # longer than this, the hand command isn't repeated
 def _hand_command(command: str) -> str:
     """The command to run by hand, as code, with credentials masked; or a
     pointer back to it when it's too long to repeat."""
-    text = _SECRET_HEADERS.sub(r"\1…", _SECRET_VARS.sub(r"\1\2…", _URL_CREDENTIALS.sub("…@", command.strip())))
+    text = masks.mask(command.strip())
     if len(text) > _HAND_MAX:
         return " the command as you gave it (too long to repeat here)."
     code = _code_span(text)
@@ -337,16 +338,9 @@ def could_match(rel: str, patterns: list[str]) -> str | None:
 
 
 def _strings(obj) -> list[str]:
-    out: list[str] = []
-    if isinstance(obj, str):
-        out.append(obj)
-    elif isinstance(obj, dict):
-        for v in obj.values():
-            out += _strings(v)
-    elif isinstance(obj, list):
-        for v in obj:
-            out += _strings(v)
-    return out
+    """Every text in a tool's input, in order, read through `issues.strings_at`
+    without paths."""
+    return [text for _, text in issues_mod.strings_at(obj, None)]
 
 
 _PWD = re.compile(r"^(?:\$PWD\b|\$\{PWD(?:%/)?\}|\$\(\s*pwd(?:\s+-[LP])?\s*\)|`\s*pwd(?:\s+-[LP])?\s*`)(?=/|$)")
@@ -436,8 +430,14 @@ def global_git_config() -> list[tuple[str, bool]]:
 
 def global_config_hit(abspath: str, tree: bool = False) -> str | None:
     """`abspath` is (or, written as a tree, holds) the global git config."""
+    return _place_hit(abspath, global_git_config(), tree)
+
+
+def _place_hit(abspath: str, places: list[tuple[str, bool]], tree: bool = False) -> str | None:
+    """The first of `places` (real path, is a folder) that `abspath` is or
+    is inside, or, written as a tree, holds; else None."""
     a = abspath.rstrip("/") or "/"
-    for p, is_dir in global_git_config():
+    for p, is_dir in places:
         if a == p or (is_dir and a.startswith(p + "/")) or (tree and p.startswith(a.rstrip("/") + "/")):
             return p
     return None
@@ -475,14 +475,38 @@ def _start_cwd(root: Path, cwd: str | os.PathLike | None) -> str:
 class Op(str):
     """An unquoted shell operator; a quoted word that looks like one is a plain str."""
 
+    hoisted: bool = False  # the `(` or `)` around a substitution's commands put before their command
+
 
 class Word(str):
     """A word as the lexer read it. `splits`: outside quotes it holds what the
     shell expands into other words, or more of them (a variable or substitution,
-    a glob, a brace list, a leading tilde). A word built anywhere else is a plain
-    str, which says nothing either way."""
+    a glob, a brace list, a leading tilde). `plain`: its text is all ordinary
+    characters outside quotes, with no `$`, backtick, backslash, brace or glob
+    character, so the guard reads it exactly as bash builds it (a tilde
+    allowed). `unsure`: the lexer may decode its text otherwise than bash,
+    so the words read again from it may split and aren't plain
+    (`_unsure_word`). A word built anywhere else is a plain str, which says
+    nothing either way."""
 
     splits: bool = False
+    quoted: bool = False  # any of it quoted or escaped (`"time"`, `\{`): never a reserved word
+    plain: bool = False
+    unsure: bool = False
+
+
+def _unsure_word(text: str) -> Word:
+    """A word read again from an `unsure` one: it may split, and isn't plain."""
+    w = Word(text)
+    w.splits = w.unsure = True
+    return w
+
+
+class EnvWord(str):
+    """A word `_strip_prefix` split from an `env -S` line. env splits it
+    again as it runs: on whitespace and a `\\_`, reading quotes and
+    backslash escapes and expanding `${NAME}`, but it never globs or
+    brace-expands (`_may_split`)."""
 
 
 _UNQUOTED_SPLITS = re.compile(r"[$*?\[]|^~|[=:]~")
@@ -564,9 +588,30 @@ def _read_delim(s: str, i: int) -> tuple[str, bool, int]:
     return "".join(out), quoted, i
 
 
-def _expansions(text: str) -> list[list]:
-    """Command substitutions in text the shell expands (an unquoted heredoc)."""
+def _join_lines(text: str) -> str:
+    """Text with its backslash-newlines taken out, as bash joins them before
+    it reads anything, an escaped backslash kept (#1125): the one join the
+    guard makes (`_expansions`, `_unfollowed`)."""
+    if "\\\n" not in text:
+        return text
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        if text[i] == "\\" and i + 1 < n:
+            if text[i + 1] != "\n":
+                out.append(text[i : i + 2])
+            i += 2
+            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
+def _expansions(text: str, hashes: list[int] | None = None, zsh: bool = False) -> list[list]:
+    """Command substitutions in text the shell expands (an unquoted heredoc),
+    `hashes` and `zsh` as `_lex` takes them."""
     out: list[list] = []
+    text = _join_lines(text)
     i, n = 0, len(text)
     while i < n:
         c = text[i]
@@ -574,51 +619,96 @@ def _expansions(text: str) -> list[list]:
             i += 2
             continue
         if text.startswith("$(", i):
-            toks, j = _lex(text, i + 2, stop_paren=True)
+            toks, j = _lex(text, i + 2, stop_paren=True, hashes=hashes, zsh=zsh, arith=_opens_paren(text, i + 2))
             out.append(toks)
             i = j + 1
             continue
         if c == "`":
             j = _backtick_end(text, i)
-            out.append(_lex(_unbacktick(text[i + 1 : j]))[0])
+            out.append(_lex(_unbacktick(text[i + 1 : j]), hashes=hashes, zsh=zsh)[0])
             i = j + 1
             continue
         i += 1
     return out
 
 
-def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
+def _lex(
+    s: str,
+    i: int = 0,
+    stop_paren: bool = False,
+    hashes: list[int] | None = None,
+    zsh: bool = False,
+    arith: bool = False,
+) -> tuple[list, int]:
     """Tokens of a shell command from s[i]: plain words (str), operators (Op)
     and heredocs (Heredoc). Command substitutions are lexed too and put, as a
     subshell, before the command they appear in; the word keeps their text.
-    With stop_paren, stops at the `)` closing a `$(`, returning its index."""
+    With stop_paren, stops at the `)` closing a `$(`, returning its index.
+    Into `hashes`, a `#` (its index in its own text) read as a comment while
+    a `(` glued to a word is open, which zsh reads as its pattern's; with
+    `zsh`, such a `#` is read so, as a word's (`segments` reads both).
+    Inside what may be arithmetic (an unquoted `((` outside a word, `$((`,
+    `$[`; with `arith`, the text after a `$(` opens with a `(`, read from it
+    to its `)`) a `<<` is a shift, never a heredoc, and a `#`, a quote or a
+    backslash is recorded in `hashes` too: bash and zsh may read it as
+    arithmetic or as nested subshells, and read a quote there differently
+    (#418). Backslash-newlines are skipped there as the shell joins them."""
     out: list = []
+    lex_start = i  # where this text starts (a substitution's, after its `$(`)
+    arith_at = _skip_joins(s, i) if arith else -1  # where the `(` of a `$((` stands
     cmd_start = 0
     word: list[str] = []
     unquoted: list[str] = []  # the word's text outside quotes ("\0" for an unquoted substitution)
     in_word = False
     quoted = False
+    close_end = -1  # where the last `)` operator ended (a backslash-newline after it skipped)
+    odd = False  # the word holds more than ordinary characters (`Word.plain`)
+    unsure = False  # `Word.unsure`
     pending: list[tuple[str, bool, Heredoc]] = []
     depth = 0
+    globs: list[int] = []  # the depths of the open `(` groups that are part of a word (zsh's, extglob's)
+    braces = 0  # unquoted `${` not yet closed: the shell reads a blank or `#` inside one as the word's
+    ariths: list[int] = []  # the depths of the open `((` (or `$((`) that may be arithmetic
+    brackets = 0  # unquoted `$[` (and `[` inside one) not yet closed: arithmetic too
+    # `_leads_subshell` of the command's tokens, each read once: the command's start, the tokens read, the result.
+    lead_start, lead_upto, lead_ok = 0, 0, True
     n = len(s)
 
     def end_word() -> None:
-        nonlocal word, in_word, quoted, unquoted
+        nonlocal word, in_word, quoted, unquoted, odd, unsure
         if in_word:
             w = Word("".join(word))
             bare = "".join(unquoted)
             w.splits = "\0" in bare or bool(_UNQUOTED_SPLITS.search(bare)) or _brace_list(bare)
+            w.quoted = quoted
+            w.plain = not odd
+            w.unsure = unsure
             out.append(w)
-        word, in_word, quoted, unquoted = [], False, False, []
+        word, in_word, quoted, unquoted, odd, unsure = [], False, False, [], False, False
 
     def hoist(inner: list) -> None:
-        nonlocal cmd_start
-        block = [Op("("), *inner, Op(")")]
+        nonlocal cmd_start, lead_start, lead_upto
+        opens, closes = Op("("), Op(")")
+        opens.hoisted = closes.hoisted = True
+        block = [opens, *inner, closes]
         out[cmd_start:cmd_start] = block
+        if lead_start == cmd_start:
+            lead_start, lead_upto = lead_start + len(block), lead_upto + len(block)
         cmd_start += len(block)
 
+    def leads_subshell() -> bool:
+        """`_leads_subshell(out, cmd_start)`, reading only the tokens added since it last did."""
+        nonlocal lead_start, lead_upto, lead_ok
+        if lead_start != cmd_start:
+            lead_start, lead_upto, lead_ok = cmd_start, cmd_start, True
+        if lead_ok:
+            lead_ok = _leads_subshell(out, lead_upto)
+        lead_upto = len(out)
+        return lead_ok
+
     def substitution(start: int, inner_from: int) -> int:
-        toks, j = _lex(s, inner_from, stop_paren=True)
+        arith = s[start] == "$" and _opens_paren(s, inner_from)  # `$((`, maybe arithmetic
+        toks, j = _lex(s, inner_from, stop_paren=True, hashes=hashes, zsh=zsh, arith=arith)
         word.append(s[start : j + 1])
         hoist(toks)
         return j + 1
@@ -626,8 +716,88 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
     def backtick(start: int, in_dquotes: bool = False) -> int:
         j = _backtick_end(s, start)
         word.append(s[start : j + 1])
-        hoist(_lex(_unbacktick(s[start + 1 : j], in_dquotes))[0])
+        hoist(_lex(_unbacktick(s[start + 1 : j], in_dquotes), hashes=hashes, zsh=zsh)[0])
         return j + 1
+
+    def dquoted(i: int) -> int:
+        """A double-quoted string's text from s[i] into the word; the index
+        after its closing `"`. Inside it a `${…}` is read whole, as the shell
+        reads it: a `"…"` there is a string of its own (`"${x:-"a b"}"`), a
+        backslash escapes any character (`\\}`). What bash and zsh read
+        differently, or the guard doesn't follow, is recorded in `hashes`, as
+        where it can't be sure: a `'` there whose span the two may end
+        differently, a `$[…]` holding a quote, a `$` before a
+        backslash-newline."""
+        params = 0  # `${` opened in this string, not yet closed
+        sums = 0  # `$[` (and `[` inside one) opened in this string, not yet closed
+        outer: list[tuple[int, int]] = []  # the strings this one is nested in: their `params` and `sums`
+        while i < n:
+            ch = s[i]
+            if sums and hashes is not None and (ch in "\"'`" or s.startswith("$(", i) or ch == "\\" and s[i + 1 : i + 2] in "\"'"):
+                hashes.append(i)  # bash reads a `"` in `$[…]` as a string of its own, zsh as a character
+            if ch == '"':
+                if params:  # a string of its own inside the `${…}`
+                    outer.append((params, sums))
+                    params = sums = 0
+                elif outer:
+                    params, sums = outer.pop()
+                else:
+                    return i + 1
+                i += 1
+                continue
+            if ch == "\\" and i + 1 < n:
+                nx = s[i + 1]
+                if nx == "\n":
+                    i += 2
+                elif nx in '$`"\\' or params:
+                    word.append(nx)
+                    i += 2
+                else:
+                    word.append(ch)
+                    i += 1
+                continue
+            if s.startswith("$$", i):  # the shell's pid: the next `{` or `(` is text
+                word.append("$$")
+                i += 2
+                continue
+            if s.startswith("$\\\n", i) and hashes is not None:  # `$\⏎(` is `$(` to bash
+                hashes.append(i)
+            if s.startswith("$[", i):
+                sums += 1
+                word.append("$[")
+                i += 2
+                continue
+            if s.startswith("$(", i):
+                i = substitution(i, i + 2)
+                continue
+            if ch == "`":
+                i = backtick(i, in_dquotes=True)
+                continue
+            if ch == "$" and re.match(r"\$(?:@|\{!|\{[^}]*\[@\])", s[i : i + 256]):
+                unquoted.append("\0")  # "$@", "${A[@]}", "${!p@}": several words, quoted or not
+            if s.startswith("${", i):
+                params += 1
+                word.append("${")
+                i += 2
+                continue
+            if ch == "[" and sums:
+                sums += 1
+            elif ch == "]" and sums:
+                sums -= 1
+            if ch == "}" and params:
+                params -= 1
+            elif ch == "'" and params:
+                end = s.find("'", i + 1)
+                if end < 0 or any(c in s[i + 1 : end] for c in '"}\\`$'):
+                    if hashes is not None:
+                        hashes.append(i)  # bash and zsh may end the `${…}` at different places
+                else:  # plain text to its closing `'`, read alike by both
+                    word.append(s[i : end + 1])
+                    i = end + 1
+                    continue
+            word.append(ch)
+            i += 1
+        return n
 
     def read_heredocs(pos: int) -> int:
         """Bodies of the pending heredocs, from the line after pos."""
@@ -663,27 +833,32 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
                 pending.clear()
                 return pos + 1
             if not hd.quoted:
-                for inner in _expansions(hd.body):
+                for inner in _expansions(hd.body, hashes, zsh):
                     hoist(inner)
         pending.clear()
         return k
 
     while i < n:
         c = s[i]
+        if (ariths or brackets) and hashes is not None and (c in "'\"" or c == "\\" and not s.startswith("\\\n", i)):
+            hashes.append(i)  # a quote or backslash in arithmetic, which bash and zsh may read differently
         if c == "\\":
+            odd = odd or in_word
             if i + 1 < n and s[i + 1] == "\n":
+                if close_end == i:
+                    close_end = i + 2
                 i += 2
                 continue
             if i + 1 < n:
                 word.append(s[i + 1])
-                in_word = quoted = True
+                in_word = quoted = odd = True
             i += 2
             continue
         if c == "'":
             j = s.find("'", i + 1)
             j = n if j < 0 else j
             word.append(s[i + 1 : j])
-            in_word = quoted = True
+            in_word = quoted = odd = True
             i = j + 1
             continue
         if s.startswith("$'", i):
@@ -691,56 +866,48 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
             while j < n and s[j] != "'":
                 j += 2 if s[j] == "\\" else 1
             word.append(_ansi_c(s[i + 2 : min(j, n)]))
-            in_word = quoted = True
+            in_word = quoted = odd = unsure = True
             i = j + 1
             continue
         if c == '"' or s.startswith('$"', i):
-            i += 1 if c == '"' else 2
-            in_word = quoted = True
-            while i < n and s[i] != '"':
-                ch = s[i]
-                if ch == "\\" and i + 1 < n:
-                    nx = s[i + 1]
-                    if nx == "\n":
-                        i += 2
-                    elif nx in '$`"\\':
-                        word.append(nx)
-                        i += 2
-                    else:
-                        word.append(ch)
-                        i += 1
-                    continue
-                if s.startswith("$(", i):
-                    i = substitution(i, i + 2)
-                    continue
-                if ch == "`":
-                    i = backtick(i, in_dquotes=True)
-                    continue
-                if ch == "$" and re.match(r"\$(?:@|\{!|\{[^}]*\[@\])", s[i : i + 256]):
-                    unquoted.append("\0")  # "$@", "${A[@]}", "${!p@}": several words, quoted or not
-                word.append(ch)
-                i += 1
-            i += 1
+            in_word = quoted = odd = True
+            i = dquoted(i + (1 if c == '"' else 2))
             continue
         if s.startswith("$(", i):
-            in_word = True
+            in_word = odd = True
             unquoted.append("\0")
             i = substitution(i, i + 2)
             continue
         if c == "`":
-            in_word = True
+            in_word = odd = True
             unquoted.append("\0")
             i = backtick(i)
             continue
         if c in "<>" and s.startswith("(", i + 1):  # process substitution
             end_word()
-            in_word = True
+            in_word = odd = True
             i = substitution(i, i + 2)
             continue
+        # A `#` inside a `(` group glued to a word (`(src|#); git commit …`), right after anything but a blank (a
+        # backslash-newline skipped: `(src)#(N)`, zsh's `<->#`, `;#`), or inside `${…}` (`${x:-a #}`), the shell
+        # may read as part of a word, where the lexer starts a comment: recorded (`check_bash` asks), and read so
+        # in the reading `zsh` asks for.
         if c == "#" and not in_word:
-            j = s.find("\n", i)
-            i = n if j < 0 else j
-            continue
+            k = i - 1  # the character before it, backslash-newlines skipped (an odd run of backslashes)
+            while k > lex_start and s[k] == "\n":
+                m = k - 1
+                while m >= lex_start and s[m] == "\\":
+                    m -= 1
+                if (k - 1 - m) % 2 == 0:
+                    break
+                k -= 2
+            either = bool(globs or ariths) or braces > 0 or brackets > 0 or k >= lex_start and s[k] not in " \t\n"
+            if not (zsh and either):
+                if either and hashes is not None:
+                    hashes.append(i)
+                j = s.find("\n", i)
+                i = n if j < 0 else j
+                continue
         if c in " \t":
             end_word()
             i += 1
@@ -755,12 +922,31 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
             cmd_start = len(out)
             continue
         if c in ";&|()<>":
+            # A `(` inside a word, right after a `)`, or after a word of the command (zsh: `*(e:…:)`, `(src)(e:…:)`,
+            # `echo (…)`), or zsh's numeric glob before one (`<->(…)`).
+            # A `((` outside a word, or the `(` a `$((` opens with, may be arithmetic (`(( … ))`, `for ((`, `f() ((`).
+            # A `((` right after a word: after a reserved word that may lead a command (`if((`, `while((`), bash ends the
+            # word and reads arithmetic; after any other, the guard can't be sure, and reads it as arithmetic too.
+            opens_arith = c == "(" and (not in_word and i == arith_at or _opens_paren(s, i + 1))
+            if opens_arith and in_word and hashes is not None:
+                if odd or quoted or "".join(word) not in _SUBSHELL_LEADERS or not leads_subshell():
+                    hashes.append(i)
+            glued = not opens_arith and (
+                c == "(" and (in_word or close_end == i or len(out) > cmd_start and not leads_subshell())
+                or c == "<" and bool(re.match(r"<\d*-\d*>\(", s[i : i + 64]))
+            )
             fd = ""
             if c in "<>" and in_word and not quoted and word and "".join(word).isdigit():
                 fd = "".join(word)
-                word, in_word, quoted, unquoted = [], False, False, []
+                word, in_word, quoted, unquoted, odd, unsure = [], False, False, [], False, False
             else:
                 end_word()
+            if s.startswith("<<", i) and not s.startswith("<<<", i) and (ariths or brackets or braces):
+                if braces and hashes is not None:
+                    hashes.append(i)  # #1124
+                out.append(Op(fd + "<<"))  # a shift in arithmetic: the lines after it are commands
+                i += 2
+                continue
             if s.startswith("<<", i) and not s.startswith("<<<", i):
                 strip_tabs = s.startswith("<<-", i)
                 j = i + (3 if strip_tabs else 2)
@@ -780,21 +966,88 @@ def _lex(s: str, i: int = 0, stop_paren: bool = False) -> tuple[list, int]:
             if op == ")" and stop_paren and depth == 0:
                 end_word()
                 return out, i
+            # A glob group's `(`, `|` and `)` are a word's (zsh's), so the command goes on: `echo (a|#) (b|#)`.
+            pattern = False
             if op == "(":
                 depth += 1
+                if opens_arith:
+                    ariths.append(depth)
+                if glued:  # an array's `A=(…)` too: zsh's reading of its comments only adds commands
+                    globs.append(depth)
+                    pattern = True
             elif op == ")":
+                if globs and globs[-1] == depth:
+                    globs.pop()
+                    pattern = True
+                if ariths and ariths[-1] == depth:
+                    ariths.pop()
                 depth -= 1
+            elif op == "|" and globs:
+                pattern = True
             out.append(Op(fd + op))
-            if op in _SEPARATORS:
+            if op in _SEPARATORS and not pattern:
                 cmd_start = len(out)
             i += len(op)
+            if op == ")":
+                close_end = i
             continue
+        if c == "$" and s.startswith("$\\\n", i) and hashes is not None:
+            hashes.append(i)  # `$\⏎{` is `${` to bash, which the guard doesn't follow
+        if c == "$" and s.startswith("$$", i):
+            word += ["$", "$"]
+            unquoted += ["$", "$"]
+            in_word = odd = True
+            i += 2
+            continue
+        if c == "$" and s.startswith("${", i):
+            braces += 1
+        elif c == "}" and braces:
+            braces -= 1
+        elif c == "$" and s.startswith("$[", i) or c == "[" and brackets:
+            brackets += 1
+            if c == "$":
+                word += ["$", "["]
+                unquoted += ["$", "["]
+                in_word = odd = True
+                i += 2
+                continue
+        elif c == "]" and brackets:
+            brackets -= 1
         word.append(c)
         unquoted.append(c)
         in_word = True
+        odd = odd or c in "$*?[{}"
         i += 1
     end_word()
     return out, n
+
+
+# Words after which a `(` still opens a subshell, as at a command's start: `{ (…); }`, `! (…)`, `time (…)`.
+_SUBSHELL_LEADERS = {"{", "!", "if", "then", "else", "elif", "do", "while", "until", "time"}
+
+
+def _leads_subshell(toks: list, start: int = 0) -> bool:
+    """The tokens so far of a simple command are only unquoted words after
+    which a `(` opens a subshell: anything else there (another word, a
+    quoted `"time"`, `time -p`, whose `-p` zsh runs as the command, a
+    redirect, a heredoc) makes zsh read a `(` as part of a word, a pattern
+    with glob qualifiers. From toks[start], so nothing is copied."""
+    return all(
+        type(toks[k]) is Word and not toks[k].quoted and toks[k] in _SUBSHELL_LEADERS for k in range(start, len(toks))
+    )
+
+
+def _skip_joins(s: str, i: int) -> int:
+    """The index from s[i] past any backslash-newlines, which the shell
+    joins before it reads the text."""
+    while s.startswith("\\\n", i):
+        i += 2
+    return i
+
+
+def _opens_paren(s: str, i: int) -> bool:
+    """A `(` at s[i], backslash-newlines before it skipped."""
+    return s.startswith("(", _skip_joins(s, i))
 
 
 def _tokens(command: str) -> list:
@@ -962,7 +1215,7 @@ def _strip_prefix(toks: list[str], wrappers: list[str] | None = None) -> tuple[l
             takes = _WRAPPERS[name]
             toks = toks[1:]
             while toks and (toks[0].startswith("-") or re.match(r"^\d+(\.\d+)?[smhd]?$", toks[0]) or _ASSIGN.match(toks[0])):
-                t = toks[0]
+                t = src = toks[0]
                 toks = toks[1:]
                 if _ASSIGN.match(t):
                     assigns.append(t)
@@ -972,6 +1225,7 @@ def _strip_prefix(toks: list[str], wrappers: list[str] | None = None) -> tuple[l
                 val = None
                 if t in takes and toks:
                     val, toks = toks[0], toks[1:]
+                    src = val
                 elif "=" in t and t.split("=", 1)[0] in takes:
                     val = t.split("=", 1)[1]
                 elif name == "env" and re.fullmatch(r"-C.+", t):
@@ -984,7 +1238,9 @@ def _strip_prefix(toks: list[str], wrappers: list[str] | None = None) -> tuple[l
                 if val is not None and ((name == "env" and key in ("-C", "--chdir")) or (name == "sudo" and key in ("-D", "--chdir"))):
                     chdir = val if chdir is None or os.path.isabs(val) else posixpath.join(chdir, val)
                 if val is not None and name == "env" and key in ("-S", "--split-string"):
-                    toks = val.split() + toks
+                    unsure = getattr(src, "unsure", False)
+                    exact = isinstance(src, Word) and not src.splits and not unsure and not re.search(r"[$`\\]", src)
+                    toks = [EnvWord(w) if exact else _unsure_word(w) if unsure else w for w in re.findall(r"[^ \t\n\v\f\r]+", val)] + toks
             for _ in range(_WRAPPER_POSITIONALS.get(name, 0)):
                 if toks and not toks[0].startswith("-"):
                     toks = toks[1:]
@@ -1113,10 +1369,21 @@ def segments(command: str, root: Path, cwd: str | None = "", depth: int = 0) -> 
     that hold git/gh commands, and command words holding a whole command."""
     if cwd == "":
         cwd = os.path.realpath(str(root))
-    return _segments_of(_tokens(command), root, cwd, depth)
+    hashes: list[int] = []
+    segs = _segments_of(_lex(command, hashes=hashes)[0], root, cwd, depth)
+    if hashes:  # read as zsh reads it too, each reading from the same directory
+        segs += _segments_of(_lex(command, zsh=True)[0], root, cwd, depth)
+        unsure = _COMMENT_UNSURE.get()
+        if unsure is not None:
+            unsure.append(command)
+    return segs
 
 
-_CHANGES_DIR = ("cd", "pushd", "popd", "chdir")  # the words that move the shell, which the parser follows
+# The texts, read by `segments` during one `check_bash`, holding a `#` the shell may not read as a comment.
+_COMMENT_UNSURE: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("_COMMENT_UNSURE", default=None)
+
+
+_CHANGES_DIR = shellgate.MOVERS  # the words that move the shell, which the parser follows
 
 
 def _segments_of(toks: list, root: Path, cwd: str | None, depth: int) -> list[Seg]:
@@ -1127,32 +1394,45 @@ def _segments_of(toks: list, root: Path, cwd: str | None, depth: int) -> list[Se
     prev: Seg | None = None
     piped = False
     case_pattern = False  # between `case … in` / `;;` and the pattern's `)`
+    in_pattern = False  # after a pattern's `(` or `|`, where `esac` is a pattern (`(esac)`, `x|esac)`), not the end
+    held: list[tuple] = []  # the whole state at each substitution's start, which nothing inside it changes
     for item in _simple(toks):
+        if isinstance(item, Op) and item.hoisted:
+            if item == "(":
+                held.append((cwd, oldpwd, list(saved), list(dirs), case_pattern))
+                case_pattern = False  # a pattern's substitution runs as the shell tries the pattern
+            elif held:  # its `)`, whatever its own text opened or closed (`` `)` ``, `$(popd)`)
+                cwd, oldpwd, saved, dirs, case_pattern = held.pop()
+            piped, prev = False, None
+            continue
         if isinstance(item, Op):
             if case_pattern and item == ")":
-                case_pattern = False
-            elif case_pattern and item == "(":
-                pass
+                case_pattern = in_pattern = False
+            elif case_pattern and item in ("(", "|"):
+                in_pattern = True
             elif item == "(":
                 saved.append((cwd, oldpwd))
             elif item == ")":
                 if saved:
                     cwd, oldpwd = saved.pop()
             elif item in (";;", ";&", ";;&"):
-                case_pattern = True
+                case_pattern, in_pattern = True, False
             piped = item in ("|", "|&")
             if not piped:
                 prev = None
             continue
         words = item.words
         if case_pattern:
-            if "esac" in words:
-                case_pattern = False
-            continue
+            if in_pattern or "esac" not in words:
+                continue
+            # Its redirects and heredoc are the whole `case`'s (`case … esac > path`): kept as a part (#417).
+            case_pattern = False
+            words = words[words.index("esac") + 1 :]
+            item = replace(item, words=words)
         stripped: list[str] = []
         toks2, assigns, chdir = _strip_prefix(words, stripped)
         if toks2 and toks2[0] == "case":
-            case_pattern = True
+            case_pattern, in_pattern = True, False
             continue
         if toks2 and toks2[0] in _CHANGES_DIR:
             if toks2[0] == "popd":
@@ -1193,11 +1473,16 @@ def _reread(text: str, root: Path, cwd: str | None, depth: int, words: list[str]
     expanded it first (a `$`, a backtick or a backslash in it, or one of the
     outer `words` it came from expands: a brace list or glob can open a quote),
     the quoting the lexer sees isn't the one that runs: the words lose their
-    marks (`Word`), so what reads them falls back to their text."""
+    marks (`Word`), so what reads them falls back to their text. An
+    `unsure` word stays one, and may split, and where an outer word is
+    unsure, every word is (`_unsure_word`)."""
     segs = segments(text, root, cwd, depth + 1)
-    if re.search(r"[$`\\]", text) or any(getattr(w, "splits", True) for w in words or []):
+    if any(getattr(w, "unsure", False) for w in words or []):
         for sg in segs:
-            sg.words = [str(w) for w in sg.words]
+            sg.words = [_unsure_word(w) for w in sg.words]
+    elif re.search(r"[$`\\]", text) or any(getattr(w, "splits", True) for w in words or []):
+        for sg in segs:
+            sg.words = [_unsure_word(w) if getattr(w, "unsure", False) else str(w) for w in sg.words]
     return segs
 
 
@@ -1371,7 +1656,25 @@ def _solo_alias(glob: list[str], args: list[str], d: str | None, elsewhere: bool
 
 # ---------- git ----------
 
-_GIT_GLOBAL_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--super-prefix", "--list-cmds"}
+# git's global options, as git's own `handle_options` reads them: those taking the next word as their value
+# (read as taking none when spelled `--name=value`), and those taking none. `--exec-path` alone prints and stops.
+# git stops reading its options at `_GIT_GLOBAL_STOPS`, and runs `help` or `version` with the rest as arguments.
+_GIT_GLOBAL_VALUE = {
+    "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--super-prefix", "--list-cmds",
+    "--shallow-file", "--attr-source",
+}  # fmt: skip
+_GIT_GLOBAL_FLAGS = {
+    "-p", "--paginate", "-P", "--no-pager", "--bare", "--no-replace-objects", "--no-lazy-fetch", "--no-optional-locks",
+    "--no-advice", "--literal-pathspecs", "--no-literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs",
+    "--icase-pathspecs", "--html-path", "--man-path", "--info-path",
+}  # fmt: skip
+# After a stop, only these words, the options `help` or `version` itself takes, end the walk there.
+_GIT_HELP_OPTIONS = {
+    "-a", "--all", "-c", "--config", "-g", "--guides", "-i", "--info", "-m", "--man", "-w", "--web",
+    "--user-interfaces", "--developer-interfaces", "--verbose", "--no-verbose", "--external-commands",
+    "--no-external-commands", "--aliases", "--no-aliases",
+}  # fmt: skip
+_GIT_GLOBAL_STOPS = {"-h": _GIT_HELP_OPTIONS, "--help": _GIT_HELP_OPTIONS, "-v": {"--build-options"}, "--version": {"--build-options"}}
 _GIT_DASHED = {"git-push": "push", "git-send-pack": "send-pack", "git-http-push": "http-push", "git-config": "config"}
 
 
@@ -1415,6 +1718,44 @@ def _git(toks: list[str]) -> tuple[list[str], list[str], str | None] | None:
         else:
             i += 1
     return glob, toks[i:], cdir
+
+
+def _unknown_global(glob: list[str], rest: list[str]) -> str | None:
+    """The first of git's global options `glob` (as `_git` gives them, with
+    `rest` after them) that isn't one git reads, or None: the guard can't tell
+    whether it takes the next word, so which subcommand runs. At a stop
+    (`_GIT_GLOBAL_STOPS`), where git's own reading stops, None only when
+    nothing follows the options and every option after it is one the stop
+    allows; otherwise the walk reads on past it."""
+    i = 0
+    while i < len(glob):
+        o = glob[i]
+        if o in _GIT_GLOBAL_STOPS:
+            if not rest and all(w in _GIT_GLOBAL_STOPS[o] for w in glob[i + 1 :]):
+                return None
+            i += 1
+        elif o in _GIT_GLOBAL_VALUE:
+            i += 2
+        elif o in _GIT_GLOBAL_FLAGS or (o.startswith("--") and "=" in o and o.split("=", 1)[0] in _GIT_GLOBAL_VALUE):
+            i += 1
+        else:
+            return o
+    return None
+
+
+def _unknown_git_option(command: str, root: Path, cwd: str | os.PathLike | None) -> str | None:
+    """Why a git command in `command` is unsure for a global option the guard
+    doesn't know (`_unknown_global`), or None. Read where a git word is
+    the command, behind the wrappers the guard strips."""
+    for seg in segments(command, root, _start_cwd(root, cwd)):
+        g = _git(seg.words)
+        odd = _unknown_global(g[0], g[1]) if g else None
+        if odd:
+            return (
+                f"`git {_brief(odd)}` is an option of git's the guard doesn't know, so it can't tell which git command "
+                "runs; write the command without it"
+            )
+    return None
 
 
 # git push's long options: name -> takes a separate value. Each also has a
@@ -1680,7 +2021,7 @@ def _git_config_problem(glob: list[str], args: list[str], role: str, solo: bool 
         if g == "-c" and j + 1 < len(glob):
             key = glob[j + 1]
             pushes = bool(args) and args[0] in _PUSH_CMDS
-            if solo and pushes and re.match(r"(?i)include(if)?\.", key):
+            if solo and pushes and _INCLUDE_KEYS.match(key):
                 return SoloRefusal(f"`git -c {key}` reads config the kit can't see into the push", "unknown")
             if (_INJECT_KEYS if firm else _PUSH_SETTINGS).match(key):
                 if solo and re.match(r"(?i)remote\.pushdefault\b", key):
@@ -1985,6 +2326,7 @@ class _ApiCall:
     files: list[str]  # @file fields and --input
     stdin: bool
     word: str = ""  # the path as written
+    at: int = 0  # the path word's place in the call's words (their count when it has none)
 
 
 _STDIN_RE = re.compile(r"-|/dev/stdin|/dev/fd/0|/proc/(?:self|thread-self|\d+|\$\$|\$BASHPID)/fd/0")
@@ -2021,6 +2363,7 @@ def _api(toks: list[str]) -> _ApiCall | None:
     fields: list[str] = []
     files: list[str] = []
     stdin = False
+    at = len(toks)
     i = start
     while i < len(toks):
         t = toks[i]
@@ -2069,12 +2412,12 @@ def _api(toks: list[str]) -> _ApiCall | None:
             i += 2
             continue
         if not t.startswith("-") and path is None:
-            path = t
+            path, at = t, i
         i += 1
     has_body = bool(fields) or bool(files) or stdin
     method = (method or ("POST" if has_body else "GET")).upper()
     p = re.sub(r"^https?://[^/]+/(api/v3/)?", "", path or "").lstrip("/").split("?", 1)[0].rstrip("/")
-    return _ApiCall(method, p, " ".join(toks[start:]), fields, files, stdin, path or "")
+    return _ApiCall(method, p, " ".join(toks[start:]), fields, files, stdin, path or "", at)
 
 
 def _field_values(call: _ApiCall, name: str) -> list[str]:
@@ -2598,7 +2941,6 @@ def _command_reads(segs: list[Seg]) -> list[str]:
 # `enable_pr_auto_merge` or the session route `ccr/auto_merge`, which take no
 # pin GitHub is known to check, has the pull request's head read back instead
 # (`_pr_head`), whatever pin the call names.
-_SHA = re.compile(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}")
 _PIN_HOW = (
     "`--match-head-commit <sha>` (`gh pr merge`), `-f sha=<sha>` (the REST merge) or `expectedHeadSha` "
     "(`merge_pull_request`), with `<sha>` from `git rev-parse HEAD` once the branch is pushed"
@@ -2630,7 +2972,7 @@ def _pin_problem(what: str, pins: list[str], root: Path, profile: Profile, how: 
     if not pins:
         return f"a ticket session merges or queues only its own pull request, so this {what} must be pinned to its ticket branch's head: add {how}"
     for pin in pins:
-        if not _SHA.fullmatch(pin):
+        if not gitnames.is_commit_id(pin, sha256=True, any_case=True):
             return f"pin this {what} to the full commit sha that `git rev-parse HEAD` prints, not " + (f"`{pin}`" if pin else "an empty one")
     branch, head, problem = _own_head(root, profile)
     if problem:
@@ -3140,8 +3482,8 @@ def _merge_async_problem(seg: Seg, toks: list[str], profile: Profile, role: str,
         split = f"the shell fills in the path `{call.word}`, which may be `merge-async`"
     if split:
         return (
-            "write this `merge-async` call out, quoting what the shell fills in (`-f sha=\"$SHA\"`, "
-            f"`pulls/\"$N\"/merge-async`) and with its fields as plain `-f name=value` fields: {split}, so the guard can't tell which fields it sends"
+            "write this `merge-async` call out, with the pull request's number written out (`pulls/<n>/merge-async`), "
+            f"quoting only a `sha` the shell fills in (`-f sha=\"$SHA\"`), and with its fields as plain `-f name=value` fields: {split}, so the guard can't tell which fields it sends"
         )
     unplain = next((k for k in keys if not re.fullmatch(r"[A-Za-z_]\w*", k)), None)
     if unplain is not None:
@@ -3160,7 +3502,7 @@ def _merge_async_problem(seg: Seg, toks: list[str], profile: Profile, role: str,
     pins = _field_values(call, "sha")
     if role == "ticket":
         return _pin_problem("`merge-async` call", pins, root, profile, _ASYNC_PIN_HOW)
-    if not pins or not all(_SHA.fullmatch(v) or _FILLED.search(v) for v in pins):
+    if not pins or not all(gitnames.is_commit_id(v, sha256=True, any_case=True) or _FILLED.search(v) for v in pins):
         return (
             "pin this `merge-async` call to the head you checked with `-f sha=<sha>`, the full commit sha "
             "(or one the shell fills in), so GitHub never queues a head nobody checked"
@@ -4405,16 +4747,28 @@ def _global_config_problem(seg: Seg, t: _Targets) -> str | None:
             hit = global_config_hit(a, tree) if a else (_global_config_name(c.strip()) and c)
             if hit:
                 return f"writing `{tgt}` changes the global git config ({hit}), which can hold aliases, hooks and push settings; it isn't changed in these sessions"
-    toks = seg.words
-    if toks and _INTERP.match(Path(toks[0]).name):
-        code = _inline_code(toks)
-        if _WRITE_CALL.search(code):
-            for lit in re.findall(r"""['"]([^'"\n]+)['"]""", code):
-                p = lit.strip().lstrip("+<>").strip()
-                a = _abspath(p, seg.cwd) if p and not re.search(r"\s", p) else None
-                if a and global_config_hit(a):
-                    return f"this one-liner writes the global git config `{p}`; it isn't changed in these sessions"
+    for p in _one_liner_paths(seg):
+        a = _abspath(p, seg.cwd)
+        if a and global_config_hit(a):
+            return f"this one-liner writes the global git config `{p}`; it isn't changed in these sessions"
     return None
+
+
+def _one_liner_paths(seg: Seg) -> list[str]:
+    """The paths an interpreter one-liner (`python3 -c …`) names in quotes,
+    as written, when it calls a write; else none."""
+    toks = seg.words
+    if not (toks and _INTERP.match(Path(toks[0]).name)):
+        return []
+    code = _inline_code(toks)
+    if not _WRITE_CALL.search(code):
+        return []
+    out = []
+    for lit in re.findall(r"""['"]([^'"\n]+)['"]""", code):
+        p = lit.strip().lstrip("+<>").strip()
+        if p and not re.search(r"\s", p):
+            out.append(p)
+    return out
 
 
 def _shell_protected(seg: Seg, patterns: list[str], root: Path, t: _Targets | None = None) -> str | None:
@@ -4453,16 +4807,10 @@ def _shell_protected(seg: Seg, patterns: list[str], root: Path, t: _Targets | No
         hit = _protected_hit(src, seg, root, patterns, tree=True)
         if hit:
             return f"linking to `{src}` would let a protected path ({hit}) be written through the link"
-    toks = seg.words
-    if toks and _INTERP.match(Path(toks[0]).name):
-        code = _inline_code(toks)
-        if _WRITE_CALL.search(code):
-            for lit in re.findall(r"""['"]([^'"\n]+)['"]""", code):
-                p = lit.strip().lstrip("+<>").strip()
-                if p and not re.search(r"\s", p):
-                    rel = _norm(p, root, seg.cwd)
-                    if not _outside(rel) and matches(rel, patterns):
-                        return f"this one-liner writes the protected path `{p}`"
+    for p in _one_liner_paths(seg):
+        rel = _norm(p, root, seg.cwd)
+        if not _outside(rel) and matches(rel, patterns):
+            return f"this one-liner writes the protected path `{p}`"
     return None
 
 
@@ -5560,27 +5908,49 @@ def _solo_gh(toks: list[str], seg: Seg, profile: Profile, raw: str, read, depth:
     path = _api_path(call.path) if call.path else ""
     if seg.fed and call.method != "GET" and not (path and _plain_resource(path)):
         return SoloRefusal("xargs gives this `gh api` call its path or fields, which the kit can't see", "unknown", _SOLO_API_HINT)
+    body, queries = _api_body(call, toks, seg)
+    if path == "graphql":
+        return _solo_gql(queries, lambda: call.rest + "\n" + raw + "\n" + read(), base, seg.cwd)
+    return _solo_rest(call.method, path, base, body, profile.repo)
+
+
+def _api_body(call: _ApiCall, toks: list[str], seg: Seg, branch=None, read=None, stdin=None) -> tuple[_Body, list[str | None]]:
+    """What a `gh api` call sends, as far as the guard can read it, and its
+    GraphQL queries: each `-f`/`-F` field (an `@file` one's text, trimmed
+    unless it is a query) and each `--input` body, stdin's as the command
+    gives it. `branch`, when given, fills in a `-F` value's `{branch}` (or
+    `:branch`) as gh does, from the checkout (None: one it can't read).
+    `read` and `stdin`, when given, give a file's text and stdin's in place
+    of the guard's own reading (None: unread)."""
+    def text_of(f: str) -> str | None:
+        return read(f) if read is not None else _read_text(f, seg.cwd)
+
     body = _Body([])
     queries: list[str | None] = []
+    typed = _raw_fields(toks)
     for f in call.fields:
         k, _, v = f.partition("=")
         if _EXPANDS.search(k):
             body.unread = True
         val: str | None = v
-        if v.startswith("@") and f in _raw_fields(toks):
-            val = None if _STDIN_FILE.fullmatch(v[1:]) else _read_text(v[1:], seg.cwd)
+        if v.startswith("@") and f in typed:
+            val = None if _STDIN_FILE.fullmatch(v[1:]) else text_of(v[1:])
             val = val.strip() if val is not None and k != "query" else val
+        elif branch is not None and f in typed and "{branch}" in _gh_placeholders(v):
+            b = branch()
+            val = _gh_placeholders(v).replace("{branch}", b) if b is not None else None
         body.fields.append((k, val))
         if k == "query":
             queries.append(val)
     for f in _input_files(toks):
-        text = (_stdin_text(seg) or _echoed(seg)) if _STDIN_FILE.fullmatch(f) else _read_text(f, seg.cwd)
+        if not _STDIN_FILE.fullmatch(f):
+            text = text_of(f)
+        else:
+            text = stdin() if stdin is not None else (_stdin_text(seg) or _echoed(seg))
         body.add_text(text)
         pairs = _json_pairs(text) if text is not None else None
         queries += [v if isinstance(v, str) else None for k, v in pairs or [] if k == "query"] if text is not None and pairs is not None else [None]
-    if path == "graphql":
-        return _solo_gql(queries, lambda: call.rest + "\n" + raw + "\n" + read(), base, seg.cwd)
-    return _solo_rest(call.method, path, base, body, profile.repo)
+    return body, queries
 
 
 def _echoed(seg: Seg) -> str | None:
@@ -5680,8 +6050,16 @@ def _solo_curl_ask(seg: Seg, profile: Profile, raw: str, read) -> str | None:
     return None
 
 
-def _mcp_ref(v) -> str:
+def _github_branch_name(v) -> str:
+    """A branch's name as GitHub reads one: spaces, `refs/` and `heads/` dropped."""
     return str(v or "").strip().removeprefix("refs/").removeprefix("heads/")
+
+
+def _mcp_repo(inp: dict, default: str) -> str:
+    """The repository (OWNER/REPO) a GitHub MCP call's `owner` and `repo`
+    name, else `default` (the project's)."""
+    owner, repo = inp.get("owner"), inp.get("repo")
+    return f"{owner}/{repo}" if isinstance(owner, str) and isinstance(repo, str) and owner and repo else default
 
 
 def _solo_mcp(name: str, inp: dict, profile: Profile) -> tuple[SoloRefusal, str] | bool | None:
@@ -5692,8 +6070,7 @@ def _solo_mcp(name: str, inp: dict, profile: Profile) -> tuple[SoloRefusal, str]
     low = name.lower()
     if low.startswith(_READ_PREFIXES):
         return None
-    owner, repo = inp.get("owner"), inp.get("repo")
-    r = f"{owner}/{repo}" if isinstance(owner, str) and isinstance(repo, str) and owner and repo else profile.repo
+    r = _mcp_repo(inp, profile.repo)
     if _another_repo(r, profile.repo):
         return None
     q = shlex.quote
@@ -5701,12 +6078,12 @@ def _solo_mcp(name: str, inp: dict, profile: Profile) -> tuple[SoloRefusal, str]
     def is_base(v) -> bool:
         if v is not None and not isinstance(v, str):
             return True  # not a name the kit can read
-        b = _mcp_ref(v)
+        b = _github_branch_name(v)
         return not b or b.casefold() == base.casefold()  # as check_mcp's file writes compare it
 
     path = str(inp.get("path") or "…").lstrip("/")
     if name in GITHUB_WRITE_FILES and is_base(inp.get("branch")):
-        what = f"`{name}` writes files straight to `{base}`" + ("" if _mcp_ref(inp.get("branch")) else " (the default branch, as no branch is named)")
+        what = f"`{name}` writes files straight to `{base}`" + ("" if _github_branch_name(inp.get("branch")) else " (the default branch, as no branch is named)")
         hand = {
             "create_or_update_file": f"gh api -X PUT {q(f'repos/{r}/contents/{path}')} -f {q('branch=' + base)} -f message=… -f content=…",
             "delete_file": f"gh api -X DELETE {q(f'repos/{r}/contents/{path}')} -f {q('branch=' + base)} -f message=… -f sha=…",
@@ -5733,7 +6110,7 @@ def _solo_mcp(name: str, inp: dict, profile: Profile) -> tuple[SoloRefusal, str]
             "delete": f"gh api -X DELETE {q(f'repos/{r}/git/refs/heads/{base}')}",
             "rename": f"gh api -X POST {q(f'repos/{r}/branches/{base}/rename')} -f {q('new_name=' + str(inp.get('new_name') or '…'))}",
         }[m.group(1)]
-        return SoloRefusal(f"`{name}` changes the branch `{base}`" + ("" if isinstance(ref, str) and _mcp_ref(ref) else ", or one the kit can't read")), hand
+        return SoloRefusal(f"`{name}` changes the branch `{base}`" + ("" if isinstance(ref, str) and _github_branch_name(ref) else ", or one the kit can't read")), hand
     if "default_branch" in inp and re.search(r"(?:update|edit)_repo", low):
         return SoloRefusal(f"`{name}` changes the default branch, which is `{base}`"), f"gh repo edit {q(r)} --default-branch {q(str(inp.get('default_branch') or '…'))}"
     return None
@@ -5783,7 +6160,7 @@ def _solo_scan(segs: list[Seg], profile: Profile, start: str, current_branch: st
             switched[repo] = to
         env_here = env_set or any(_GIT_ENV.match(a) for a in seg.assigns)
         config_elsewhere = any(o == "--config-env" or o.startswith("--config-env=") for o in glob) or any(
-            glob[j] == "-c" and re.match(r"(?i)include(if)?\.", glob[j + 1]) for j in range(len(glob) - 1)
+            glob[j] == "-c" and _INCLUDE_KEYS.match(glob[j + 1]) for j in range(len(glob) - 1)
         )
         refusal = _solo_alias(glob, args, d, env_here or config_elsewhere)
         if refusal:
@@ -5850,10 +6227,184 @@ def check_bash(
     cwd: str | os.PathLike | None = None,
     code: "_Code | None" = None,
 ) -> Decision:
+    """`_check_bash`'s decision, and where the gate leaves the command unsure
+    (`_gate`, #422), the guard can't be sure where a comment starts (a `#`
+    that zsh, or bash inside `${…}`, may read as part of a word, so what
+    follows it may run), or a git command has a global option the guard
+    doesn't know (`_unknown_git_option`): a refusal it reached
+    stands; else asked in an attended session, refused in a ticket or
+    conductor's."""
+    unsure: list[str] = []
+    gate = _gate(command)
+    token = _COMMENT_UNSURE.set(unsure)
+    try:
+        d = _check_bash(command, profile, role, root, current_branch, role_from_env, cwd, code)
+    finally:
+        _COMMENT_UNSURE.reset(token)
+    if d.action == "deny":
+        return d
+    odd = _unknown_git_option(command, root, cwd)
+    if not (unsure or gate or odd):
+        return d
+    whys = [gate] if gate else []
+    if unsure:
+        whys.append(_COMMENT_WHY)
+    if odd:
+        whys.append(odd)
+    why = "\n".join(whys)
+    if role in ("ticket", "conductor"):
+        return Decision("deny", why, d.sensitive)
+    return Decision("ask", f"{d.reason}\n{why}" if d.action == "ask" else why, d.sensitive)
+
+
+def _gate(command: str) -> str | None:
+    """Why the gate (`shellgate`) leaves the command unsure, or None: a form it
+    can't place, or a split into simple commands that differs from the
+    lexer's (#422, `_split_differs`)."""
+    g = shellgate.read(command)
+    if g.unsure is not None:
+        return g.reason()
+    differs = _split_differs(command, g)
+    return None if differs is None else shellgate.Gated(differs).reason()
+
+
+def _split_differs(text: str, g: "shellgate.Gated") -> "shellgate.Unsure | None":
+    """Where the lexer's split of `text` differs from the gate's reading `g`,
+    or None. Each simple command the gate reads must be one the lexer reads,
+    in the same order: its words alike, where a word the shell may change
+    stands for one or more of the lexer's. Each other command the lexer reads
+    must be in the parts the gate knows hold no command (`Gated.regions`:
+    its words in them, in order), never one that moves the shell, and a
+    `case` only at the start of one the gate read (`Gated.cases`). Each
+    text the gate reads again (`Gated.inner`: `eval`, `bash -c`, `env -S`, a
+    heredoc fed to a shell) must be split alike too."""
+    lexed = [_unkeyed(c.words) for c in _simple(_lex(text)[0]) if isinstance(c, _Cmd)]
+
+    def differs(words) -> "shellgate.Unsure":
+        return shellgate.Unsure(
+            f"`{' '.join(w or '…' for w in words)[:60]}`, which the guard's two readings of the command split differently",
+            "Split the command into simpler ones.",
+        )
+
+    regions = "\0".join(g.regions)
+    starts, at = [], 0
+    for r in g.regions:
+        starts.append(at)
+        at += len(r) + 1
+    heads = [starts[k] for k in g.cases]  # where each `case` header the gate read starts, in order
+
+    def within(words: list[str], pos: int) -> bool:
+        """Each word in the parts holding no command, in order, from `pos`."""
+        for w in words:
+            pos = regions.find(w, pos)
+            if pos < 0:
+                return False
+            pos += len(w)
+        return True
+
+    def junk(words: list[str]) -> bool:
+        """A command only the lexer reads that is part of one holding none (above)."""
+        if not words:
+            return True
+        stripped: list[str] = []
+        toks, _assigns, chdir = _strip_prefix(list(words), stripped)
+        if chdir is not None or toks and toks[0] in _CHANGES_DIR:
+            return False
+        if toks and toks[0] == "case":
+            if stripped or words[0] != "case" or not heads:
+                return False
+            return within(words, heads.pop(0))
+        return within(words, 0)
+
+    for words in lexed:
+        stripped: list[str] = []
+        toks, _assigns, _chdir = _strip_prefix(list(words), stripped)
+        if stripped and toks and toks[0] in _CHANGES_DIR:
+            return shellgate.mover_unsure("run by a wrapper, by another shell, or by its path")
+    junks = [junk(words) for words in lexed]  # each read once, in order
+    k = 0
+    for cmd in g.commands:
+        # a command of words the shell may change only (`x=$(( n + 1 ))`) matches anything: the parts holding no
+        # command the lexer reads before it are passed first
+        loose = all(w is None for w in cmd)
+        while k < len(lexed) and (not _same_words(cmd, lexed[k]) or loose and junks[k] and k + 1 < len(lexed)):
+            if not junks[k]:
+                return differs(lexed[k])
+            k += 1
+        if k == len(lexed):
+            return differs(cmd)
+        k += 1
+    for j in range(k, len(lexed)):
+        if not junks[j]:
+            return differs(lexed[j])
+    for _owner, again, reading, _runs in g.inner:
+        if again is not None:
+            u = _split_differs(again, reading)
+            if u is not None:
+                return u
+    return None
+
+
+def _unkeyed(words: list[str]) -> list[str]:
+    """A simple command's words as the lexer read them, the reserved words that lead it left out."""
+    k = 0
+    while k < len(words) and words[k] in _LEADING_KEYWORDS:
+        k += 1
+    return words[k:]
+
+
+_LEADING_KEYWORDS = _KEYWORDS | {"time"}
+
+
+def _same_words(gated: tuple, lexed: list[str]) -> bool:
+    """The gate's words are the lexer's: a literal word the same, and a word
+    the shell may change (None) standing for one or more of the lexer's,
+    up to the next literal word. Read in one pass: where that reads two
+    alike commands as different, the command is only unsure."""
+    j, m = 0, len(lexed)
+    for i, w in enumerate(gated):
+        if j >= m:
+            return False
+        if w is not None:
+            if lexed[j] != w:
+                return False
+            j += 1
+            continue
+        j += 1
+        if i + 1 == len(gated):
+            j = m
+            continue
+        nxt = gated[i + 1]
+        if nxt is not None:
+            while j < m and lexed[j] != nxt:
+                j += 1
+    return j == m
+
+
+_COMMENT_WHY = (
+        "the guard can't be sure where a comment starts in this command, or where a quoted part ends: a `#` right after "
+        "`)`, `;`, `|` or another operator, inside a `(` group glued to a word (zsh's patterns, an array), inside "
+        "`${…}` or inside arithmetic (`(( … ))`, `$[…]`) may be read as part of a word, and a `'` inside a double-quoted "
+        "`${…}`, a quote inside `$[…]` or arithmetic or a `$` before a backslash-newline is read differently by bash and "
+        "zsh, so what follows may run. Put a comment after a blank, outside such a group, and write the expansion more "
+        "simply"
+)
+
+
+def _check_bash(
+    command: str,
+    profile: Profile,
+    role: str,
+    root: Path,
+    current_branch: str | None,
+    role_from_env: bool = True,
+    cwd: str | os.PathLike | None = None,
+    code: "_Code | None" = None,
+) -> Decision:
     start = _start_cwd(root, cwd)
     segs = segments(command, root, start)
     if code is not None:
-        if code.planning():  # the prototype exception holds only while no git command may move HEAD (#393)
+        if code.planning():  # the prototype exception holds only while nothing may change the branch (#393)
             code = _prototype_rule(code, segs, root, command)
         # Refused wherever it sits in the command: an ask earlier on never hides it.
         p = _shell_code(segs, code, root)
@@ -5865,16 +6416,21 @@ def check_bash(
         p, unsure_push = _push_code(segs, code, root, command)
         if p:
             return Decision("deny", p)
+        p, unsure_ref = _ref_writes_code(segs, code, root, command)  # GitHub's own ref writes (#423)
+        if p:
+            return Decision("deny", p)
         unsure = unsure or unsure_push
-        if unsure:
+        if unsure or unsure_ref:
             # The rest of the command first: its refusal stands over this ask, and its ask joins it.
-            d = check_bash(command, profile, role, root, current_branch, role_from_env, cwd)
-            u = _unsure_code(unsure, role, code)
+            d = _check_bash(command, profile, role, root, current_branch, role_from_env, cwd)
             if d.action == "deny":
                 return d
-            if d.action == "ask" and u.action == "ask":
-                return Decision("ask", f"{d.reason}\n{u.reason}", d.sensitive)
-            return u
+            us = [u for u in (unsure and _unsure_code(unsure, role, code), unsure_ref and _unsure_ref(unsure_ref, role, code)) if u]
+            refused = next((u for u in us if u.action == "deny"), None)
+            if refused:
+                return refused
+            asks = ([d] if d.action == "ask" else []) + us
+            return Decision("ask", "\n".join(a.reason for a in asks), d.sensitive)
     protected = list(profile.protected_paths) + (GIT_INTERNALS if role == "ticket" else [])
     # Solo mode: no ruleset protects the base branch, so what touches it is
     # refused, not asked, wherever it sits in the command (an ask earlier on
@@ -6039,7 +6595,7 @@ def check_write(
 # ---------- MCP (GitHub) ----------
 
 
-def check_mcp(tool: str, inp: dict, profile: Profile, role: str, root: Path) -> Decision:
+def check_mcp(tool: str, inp: dict, profile: Profile, role: str, root: Path, code: "_Code | None" = None) -> Decision:
     m = re.match(r"^mcp__(.+?)__(.+)$", tool)
     if not m:
         return ALLOW
@@ -6052,6 +6608,17 @@ def check_mcp(tool: str, inp: dict, profile: Profile, role: str, root: Path) -> 
             return Decision("ask", f"`{name}` creates a ruleset, which changes what protects the branches; allow it only if you mean to")
         if s:
             return _solo_deny(s[0], profile, root, s[1], _text_holds_sensitive("\n".join(_strings(inp)), profile))
+    if code is not None:  # a `prototype/*` branch's code onto another branch through GitHub (#423)
+        p, unsure = _mcp_ref_write(name, inp, code, root)
+        if p:
+            return Decision("deny", p)
+        if unsure:
+            # The rest of the call first, as `check_bash` decides it: its refusal stands over this ask, and its ask joins it.
+            d = check_mcp(tool, inp, profile, role, root)
+            u = _unsure_ref(unsure, role, code)
+            if d.action == "deny" or u.action == "deny":
+                return d if d.action == "deny" else u
+            return Decision("ask", "\n".join(a.reason for a in ([d] if d.action == "ask" else []) + [u]), d.sensitive)
     if role == "ticket" and (name in _TICKET_MCP_DENY or any(w in name.lower() for w in _TICKET_MCP_DENY_WORDS)):
         return Decision("deny", f"`{name}` isn't something a ticket session uses (it runs workflows, makes repositories, deletes files or touches secrets)")
     if name in GITHUB_WRITE_FILES:
@@ -6098,7 +6665,8 @@ def check_powershell(inp: dict, profile: Profile, role: str, root: Path, cwd: st
     conductor sessions are refused it; an attended session gets the can't-decide
     rule (#53) on its text: a push or a merge is asked (refused in solo mode),
     anything else is left alone. A session that doesn't write code (#340) is
-    refused any PowerShell whose text names a code path, even to read it."""
+    refused any PowerShell whose text names a code path, even to read it, and
+    asked one naming `gh`, whose `gh api` calls may move a ref (#423)."""
     # The guard can't read PowerShell, so it can't tell the branch stays as it is: no prototype exception (#393).
     hit = _powershell_code(inp, replace(code, no_prototype="PowerShell"), root, cwd) if code is not None else None
     if hit:
@@ -6110,17 +6678,34 @@ def check_powershell(inp: dict, profile: Profile, role: str, root: Path, cwd: st
     if role != "attended":
         return Decision("deny", POWERSHELL_REFUSAL)
     what = fallback.push_or_merge({"tool_name": "PowerShell", "tool_input": inp})
-    if not what:
-        return ALLOW
     command = inp.get("command") if isinstance(inp.get("command"), str) else ""
-    if profile.ruleset is False:
+    ref = code is not None and _powershell_ref_write(command)  # GitHub's own ref writes (#423)
+    if not what and not ref:
+        return ALLOW
+    if what and profile.ruleset is False:
         refusal = SoloRefusal(f"a {what} in PowerShell, which the kit can't read", "unknown", "run it through Bash instead, where the kit can tell")
         return _solo_deny(refusal, profile, root, command, _text_holds_sensitive(command, profile))
-    return Decision(
-        "ask",
+    asks = [
         f"the guard can't read PowerShell, so it can't check this {what} (which branch, which pull request); "
-        "allow it only if you mean to, or run it through Bash, which the guard can check",
-    )
+        "allow it only if you mean to, or run it through Bash, which the guard can check"
+    ] if what else []
+    if ref:
+        asks.append(
+            "the guard can't read PowerShell, so it can't tell what this `gh` command puts on a branch; "
+            f"{code.writes_none}: allow it only if it puts no `prototype/*` branch's code on a branch that isn't one, "
+            "or run it through Bash, which the guard can check"
+        )
+    return Decision("ask", "\n".join(asks))
+
+
+# `gh` as a word, in any case (`gh.exe` too, not `gh-pages`): PowerShell may build any `gh api` call from its text.
+_PS_GH = re.compile(r"(?<![\w-])gh(?![\w-])", re.I)
+
+
+def _powershell_ref_write(text: str) -> bool:
+    """Whether PowerShell's text names `gh`, whose `gh api` calls may move a
+    ref: the guard can't read which route PowerShell builds, so it reads none."""
+    return bool(_PS_GH.search(text))
 
 
 # ---------- who writes code (#340) ----------
@@ -6240,8 +6825,9 @@ def _code_session(
         return role, None, None
     odd = roles_mod.unrecognised()
     firm_ticket = role == "ticket" and role_from_env and odd is None
-    # A ticket session only by its branch or a mistyped role gets an attended session's MCP rules too.
-    if firm_ticket or not (tool in _CODE_TOOLS or (role == "ticket" and tool.startswith("mcp__"))):
+    # A ticket session only by its branch or a mistyped role gets an attended session's MCP rules too, and an MCP
+    # call may move a `prototype/*` branch's code through GitHub (#423).
+    if firm_ticket or not (tool in _CODE_TOOLS or tool.startswith("mcp__")):
         return role, None, None
     rule = profile_mod.code_rule(root)
     if rule.code_writers != "ticket" or rule.writes_code():
@@ -6675,7 +7261,7 @@ _CONTINUE_COMMITS = ("merge", "cherry-pick", "revert", "rebase", "am")  # `git <
 _GIT_REPO_GLOBALS = {"--git-dir", "--work-tree"}
 _GIT_PATHSPEC_GLOBALS = {"--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs"}
 # Variables that change which repository, index or work tree git reads: the guard's reads wouldn't match.
-_GIT_REPO_ENV = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"}  # which repository
+# Those naming which repository are `gitnames.GIT_REPO_ENV`, shared with `vendor` (#1100).
 _GIT_INDEX_ENV = {"GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"}  # what it reads there
 # Variables that change how pathspecs read: their values are passed to the guard's reads.
 _GIT_PATHSPEC_ENV = {"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"}
@@ -6909,7 +7495,6 @@ _REMERGE = [
 ]  # fmt: skip
 _OCTOPUS = ["--min-parents=3", _COMMIT_FORMAT, "--cc", "-U0", "--inter-hunk-context=0", "--text", "--diff-algorithm=myers", "--no-indent-heuristic", *_LOG_PLAIN]
 _REMERGE_CONFIG = ["-c", "merge.renormalize=false"]  # merging again runs no clean filter
-_OBJECT_NAME = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _C_ESCAPES = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13, '"': 34, "\\": 92}
 _OCTAL = re.compile(r"[0-3][0-7][0-7]")
 _FULL_INDEX = ["-c", "core.splitIndex=false"]  # the guard's copy of the index is written whole, adding no shared index
@@ -6974,7 +7559,8 @@ def _heads_in_progress(d: str, glob: list[str], name: str = "MERGE_HEAD") -> lis
             heads = f.read(64 * 1024).decode("ascii").split()
     except (OSError, ValueError):
         return []
-    return heads if heads and all(_OBJECT_NAME.fullmatch(h) for h in heads) else []
+    # SHA-1 or SHA-256, in lower case, as git writes one
+    return heads if heads and all(gitnames.is_commit_id(h, sha256=True) for h in heads) else []
 
 
 def _merge_driver(d: str, glob: list[str]) -> tuple[str, str]:
@@ -7736,7 +8322,7 @@ def _commit_code(segs: list[Seg], code: _Code, root: Path, command: str) -> tupl
             note = note or f"{cant}: it runs in `{d}`, where a later part of the command makes a repository or worktree, which may run first"
         inside = _checkout_of(d, root) is not None
         assigned = _assigned(seg)
-        env = sorted(set(assigned) & _GIT_REPO_ENV)
+        env = sorted(set(assigned) & gitnames.GIT_REPO_ENV)
         if env:
             unsure = unsure or f"{cant}: it sets `{env[0]}`, which changes what git reads"
             continue
@@ -8023,7 +8609,7 @@ def _unfollowed(segs: list[Seg], command: str) -> str | None:
     assigned = next((s.assigns[0].partition("=")[0].removesuffix("+") for s in segs if not s.words and s.assigns), None)
     if assigned:
         return f"it sets `{_brief(assigned)}` for the rest of the command{alone}"
-    joined = command.replace("\\\n", "")  # bash joins a backslash-newline before it reads anything
+    joined = _join_lines(command)  # bash joins a backslash-newline before it reads anything
     if _CURRENT_SHELL_SUB.search(joined):
         return f"it runs a command substitution in the shell itself (`${{ …; }}`){alone}"
     # zsh reads a `(` after a word as glob qualifiers, some of which run code in the shell (`*(e:…:)`): where it
@@ -8038,18 +8624,7 @@ def _unfollowed(segs: list[Seg], command: str) -> str | None:
     return None
 
 
-# bash's builtins, and those that change nothing in the shell (its directory, variables, options, what words run).
-_BUILTINS = {
-    # zsh's too, where its precommand modifiers (`noglob cd …`) and option or variable builtins change the shell.
-    "noglob", "nocorrect", "-", "setopt", "unsetopt", "emulate", "zmodload", "autoload", "functions", "integer", "float",
-    "print", "chdir", "bindkey", "zstyle", "vared", "pushln", "rehash", "unhash", "zle", "zparseopts", "sched",
-    "getln", "zformat", "zregexparse", "strftime", "zstat", "sysread", "disable", "unfunction",
-    ".", ":", "[", "alias", "bg", "bind", "break", "builtin", "caller", "cd", "command", "compgen", "complete", "compopt",
-    "continue", "declare", "dirs", "disown", "echo", "enable", "eval", "exec", "exit", "export", "false", "fc", "fg",
-    "getopts", "hash", "help", "history", "jobs", "kill", "let", "local", "logout", "mapfile", "popd", "printf", "pushd",
-    "pwd", "read", "readarray", "readonly", "return", "set", "shift", "shopt", "source", "suspend", "test", "times",
-    "trap", "true", "type", "typeset", "ulimit", "umask", "unalias", "unset", "wait", "[[",
-}  # fmt: skip
+_BUILTINS = shellgate.BUILTINS  # bash's builtins, and zsh's that change the shell: one list, the gate's too
 # (Not `[[`, whose `-eq X=1` assigns; `printf`, `wait` and `jobs` only without the option that sets or runs.)
 _STATELESS_BUILTINS = {":", "echo", "pwd", "true", "false", "type", "help", "times", "dirs"}
 # `printf -v VAR`, `wait -p VAR`, `jobs -x CMD`, `test -v 'A[X=1]'` (an arithmetic subscript): stateless without them.
@@ -8159,6 +8734,325 @@ def _prototype_dst(ref: str) -> bool:
     return _prototype_branch(ref) and not _NOT_IN_REFS.search(ref) and ref.count("*") <= 1
 
 
+def _push_recurses(p: _Push, cfg: dict[str, list[str]], given: list[tuple[str, str]] = ()) -> bool:
+    """Whether git may push submodules too (`--recurse-submodules=on-demand`
+    or `only`). git reads `push.recurseSubmodules` and `submodule.recurse`
+    (true: on-demand) in config order, the last one set winning, a `-c` of
+    either (`given`, a push's pairs as `_config_pairs` gives them) after
+    every config file, and the option over all: counted as no recursion only
+    when every value it could read means none (`no`, `check`, a false value
+    or an empty one). A key with no value (`-c submodule.recurse`, a config
+    line with no `=`: `_push_config`'s None) is true (#1090). What it can't
+    read counts as on: a `--config-env` of either key, a value the shell
+    spells of either key, a key the shell spells, any `-c` or
+    `--config-env` word the shell may split into more words (`_may_split`),
+    or, beside a `-c` of either key, a `-c` that brings in other config
+    (`include.path`), which git reads in its place. And where a `-c` of
+    either key or an empty value turns it off, any word of git's options or
+    the push's own that isn't plain text (`_plain`: any quoting, escape or
+    expansion, a tilde aside; `p.spelled`) counts as on."""
+    mine = [(o, k) for o, k in given if _RECURSE_KEYS.match(k)]
+    if p.recurse is not None:
+        values: list[str | None] = [p.recurse or "no"]
+    elif (
+        any(_may_split(k) or _key_spelled(k) or (_RECURSE_KEYS.match(k) and _shell_spelled(k)) for _, k in given)
+        or any(o != "-c" for o, _ in mine)
+        or (mine and any(_INCLUDE_KEYS.match(k.lstrip()) for _, k in given))
+    ):
+        return True
+    elif mine:
+        key, eq, value = mine[-1][1].partition("=")
+        values = [value if eq else None]
+    else:
+        values = [*(cfg.get("push.recursesubmodules") or []), *(cfg.get("submodule.recurse") or [])]
+    if any(v is None or v.lower() not in ("", "no", "check", *_FALSE) for v in values):
+        return True
+    return p.recurse is None and p.spelled and (bool(mine) or "" in values)
+
+
+# The settings that turn a push's submodule recursion on (#420), as `-c`, `--config-env` or a config variable sets them.
+_RECURSE_KEYS = re.compile(r"(?i)\s*(push\.recursesubmodules|submodule\.recurse)(=|$)", re.S)
+_INCLUDE_KEYS = re.compile(r"(?i)include(if)?\.")  # a `-c` that may bring in other config, any include key: not `_INCLUDE_PATH`
+_RECURSE_SECTIONS = re.compile(r"(?i)submodule(\.|$)")
+_READS_CONFIG_KEYS = re.compile(r"(?i)\s*(core|extensions)(\.|$)", re.S)  # what may change which files git reads (#420)
+_RECURSES = (
+    "with submodule recursion on (`--recurse-submodules`, `push.recurseSubmodules` or `submodule.recurse`), git also "
+    "pushes the submodules' new commits, which the guard doesn't read"
+)
+
+
+def _may_recurse(
+    p: _Push, cfg: dict[str, list[str]], given: list[tuple[str, str]], segs: list[Seg], seg: Seg, d: str, glob: list[str],
+    tags: bool = False, srcs: tuple[str, ...] = (),
+) -> tuple[bool, str, str]:
+    """(whether a `git push` may push submodules too (#420); what else in
+    the command makes it so, worded for its reason, else ""; how far the
+    guard can read the commits git reads to find them: "" (as they are),
+    "all" (every commit the push's refs reach), "none"). Its
+    `--recurse-submodules` decides; without it, the repository's settings
+    and its `-c` and `--config-env` pairs (`given`), as `_push_recurses`
+    reads them, a config variable that sets either key or that the guard
+    can't read, or another part's `git config` of either key. Whatever recursion was, a variable that
+    changes which files git reads (`HOME`, `GIT_CONFIG_GLOBAL`), and what
+    `_reads_changed` finds, decide too (the guard)."""
+    if p.recurse is not None and not _push_recurses(p, cfg, given):
+        return False, "", ""  # its own option turns it off
+    env = _push_env(segs, seg, _PUSH_ENV)
+    changed, sets, tracked, moved, redirect = _reads_changed(segs, seg, d, glob, cfg)
+    if env:
+        return True, f"the command sets `{env}`, which may change what git reads", "none"
+    if redirect:
+        return True, f"its redirect to `{_brief(redirect)}` may change what git reads", "none"
+    if changed:
+        return True, f"another part of the command, `{changed}`, may change what git reads", "none"
+    own = _push_recurses(p, cfg, given) or (p.recurse is None and bool(_push_env_config(segs, seg, _RECURSE_KEYS)))
+    if not (own or (p.recurse is None and sets)):
+        return False, "", ""
+    if moved or (tracked and (tags or not all(_fixed_source(d, glob, src) for src in srcs))):
+        return True, f"another part of the command, `{moved or tracked}`, may move the refs git reads to find them", "none"
+    cause = f"another part of the command, `{sets}`, may turn submodule recursion on" if sets and not own else ""
+    return True, cause, "all" if tracked else ""
+
+
+def _fixed_source(d: str, glob: list[str], src: str) -> bool:
+    """Whether a push's source is a local branch, a tag or HEAD, which no
+    part that moves only remote-tracking refs moves (the guard, #420)."""
+    got, _ = _memo_read(d, glob, "rev-parse", "--symbolic-full-name", src, "--", sep="\n") if not src.startswith("-") else (None, "")
+    names = [n for n in got or [] if n != "--"]
+    return len(names) == 1 and (names[0] == "HEAD" or names[0].startswith(("refs/heads/", "refs/tags/")))
+
+
+# A fetch's options that move no ref but remote-tracking refs (the guard, #420).
+_FETCH_PLAIN = {"-q", "--quiet", "-v", "--verbose", "-p", "--prune", "--all", "--multiple", "--no-tags", "-n", "--progress", "--no-progress", "--atomic", "--dry-run"}
+_INCLUDE_PATH = re.compile(r"(?i)include(if\..*)?\.path")  # a config file's key naming a file git includes, exactly: not `_INCLUDE_KEYS`
+
+
+def _part_label(s: Seg) -> str:
+    """A part of the command, by its command, for a reason: `git <sub> <word>` or its program's name."""
+    args = _part_git(s)
+    label = "git " + " ".join(_brief(a) for a in args[:2]) if args else posixpath.basename(s.words[0])
+    return f"xargs {label}" if s.fed else label
+
+
+def _push_memo(key: tuple, read):
+    """`read()`, once for each `key` while the push rule runs (`_PUSH_MEMO`)."""
+    if _PUSH_MEMO is None:
+        return read()
+    if key not in _PUSH_MEMO:
+        _PUSH_MEMO[key] = read()
+    return _PUSH_MEMO[key]
+
+
+def _reads_changed(segs: list[Seg], seg: Seg, d: str, glob: list[str], cfg: dict[str, list[str]]) -> tuple[str, str, str, str, str]:
+    """What else in the command may change what git reads to push the
+    submodules of the repository at `d` (the guard, #420), each the first
+    such part, by `_part_label`, else "": (one the guard can't be sure
+    leaves it unchanged), (a `git config` of a recursion key), (a git
+    command that moves only remote-tracking refs: a fetch, `git remote
+    update`, `prune` or `set-head`, another push), (one that may move
+    others). Each part is read once for the command (`_parts_read`), however
+    many pushes it holds. Then the guard's own reading of the push's
+    redirects, else ""."""
+    firsts = _push_memo(("parts read", id(segs), d, tuple(glob)), lambda: _parts_read(segs, d, glob, cfg))
+    got = [next((label for s, label in kind if s is not seg), "") for kind in firsts]
+    own = next((r for r in seg.redirects if r != "/dev/null" and _writes_git_file(seg, r, d, glob)), "")  # the guard
+    return got[0], got[1], got[2], got[3], own
+
+
+def _parts_read(segs: list[Seg], d: str, glob: list[str], cfg: dict[str, list[str]]) -> list[list[tuple[Seg, str]]]:
+    """For each of `_reads_changed`'s kinds, the first two parts of the
+    command of that kind, with their labels: one push among them, the other
+    is the first that isn't it."""
+    firsts: list[list[tuple[Seg, str]]] = [[], [], [], []]
+    for s in segs:
+        if not s.words:
+            continue
+        for kind, label in zip(firsts, _part_reads(s, d, glob, cfg)):
+            if label and len(kind) < 2:
+                kind.append((s, label))
+    return firsts
+
+
+def _tracking_only(d: str, glob: list[str], cfg: dict[str, list[str]]) -> bool:
+    """Whether a fetch in the repository at `d` moves only remote-tracking
+    refs: no remote defined in a file of its own, no fetch refspec filling
+    another ref (the guard, #420)."""
+    common = _git_common(d, glob)
+    if common is None or any(_holds_entries(os.path.join(common, sub)) for sub in ("remotes", "branches")):
+        return False
+    return all(
+        not dst or dst.startswith("refs/remotes/")
+        for k, values in cfg.items() if k.startswith("remote.") and k.endswith(".fetch")
+        for v in values if ":" in v and not v.strip().startswith("^")
+        for dst in [v.rpartition(":")[2].strip()]
+    )  # fmt: skip
+
+
+def _part_reads(s: Seg, d: str, glob: list[str], cfg: dict[str, list[str]]) -> tuple[str, str, str, str]:
+    """One part of the command, as `_reads_changed` reads it: its label for
+    each kind it is, else "". The guard is sure only of a read
+    (`_reads_only`) and of the git commands it reads exactly, with no
+    wrapper and no redirect but to `/dev/null`: a `git config` by its key, a
+    fetch, `git remote update`, `prune` or `set-head`, a push. Every other
+    part (a program, a write, a link, a copy, a move, a removal) may change
+    what git reads (the guard)."""
+    if _reads_only(s):
+        return "", "", "", ""
+    label = _part_label(s)
+    args = _part_git(s)
+    if s.fed or not args or s.wrappers or any(r != "/dev/null" for r in s.redirects):
+        return label, "", "", ""
+    if args[0] == "config":
+        what = _config_changes(args[1:])
+        return ("", label, "", "") if what == "recurse" else (label if what else "", "", "", "")
+    words = [a for a in args[1:] if not a.startswith("-")]
+    if not (args[0] == "fetch" or args[0] in _PUSH_CMDS or (args[0] == "remote" and words[:1] in (["update"], ["prune"], ["set-head"]))):
+        return label, "", "", ""
+    plain = args[0] != "fetch" or all(a in _FETCH_PLAIN for a in args[1:] if a.startswith("-")) and ("--multiple" in args or len(words) <= 1)
+    g = _commit_git(s.words)
+    own = s.assigns or any(o in ("-c", "--config-env") or o.startswith("--config-env=") for o in (g[0] if g else []))
+    if plain and not own and _push_memo(("tracking only", d, tuple(glob)), lambda: _tracking_only(d, glob, cfg)):
+        return "", "", label, ""
+    return "", "", "", label
+
+
+def _writes_git_file(s: Seg, tgt: str, d: str, glob: list[str]) -> bool:
+    """Whether a part's write `tgt` may change a file git reads for the
+    repository at `d` (`_git_files`, `_place_hit`, `_more_links`), or one
+    the guard can't place (the guard, #420)."""
+    places = _push_memo(("git files", d, tuple(glob)), lambda: _git_files(d, glob))
+    full = _expand_known(tgt)
+    cands = [] if _brace_overflow(full) or "$" in full or "`" in full else _candidates(full, s.cwd)
+    paths = [_abspath(c, s.cwd) for c in cands if c.strip()]
+    return places is None or not paths or any(a is None or _place_hit(a, places) or _more_links(a) for a in paths)
+
+
+def _more_links(path: str) -> bool:
+    """The guard (#420): `path`."""
+    try:
+        return stat.S_ISREG((st := os.stat(path)).st_mode) and st.st_nlink > 1
+    except (OSError, ValueError):
+        return False
+
+
+def _git_files(d: str, glob: list[str]) -> list[tuple[str, bool]] | None:
+    """The files and folders git reads for the repository at `d`, as (real
+    path, is a folder) (the guard, #420); None when it can't read them."""
+    gitdir, common = _git_dir_abs(d, glob), _git_common(d, glob)
+    got, _ = _memo_read(d, glob, "config", "-z", "--show-origin", "--list", ok=(0, 1))
+    if gitdir is None or common is None or got is None:
+        return None
+    top, _ = _memo_read(d, glob, "rev-parse", "--show-toplevel", sep="\n", ok=(0, 128))
+    out = [(gitdir, True), (common, True), *global_git_config(), ("/etc/gitconfig", False)]
+    for g in dict.fromkeys((gitdir, common)):  # the guard
+        links = _git_dir_links(g)
+        if links is None:
+            return None
+        out += [(x, True) for x in links]
+    if os.environ.get("GIT_CONFIG_SYSTEM"):
+        out.append((os.path.realpath(os.environ["GIT_CONFIG_SYSTEM"]), False))
+    bases = [b for b in ((top or [None])[0], d, gitdir) if b]
+    for k in range(0, len(got) - 1, 2):
+        origin, (key, _, value) = got[k], got[k + 1].partition("\n")
+        if not origin.startswith("file:"):
+            continue
+        files = [origin[5:]] if os.path.isabs(origin[5:]) else [os.path.join(b, origin[5:]) for b in bases]
+        out += [(os.path.realpath(f), False) for f in files]
+        if _INCLUDE_PATH.fullmatch(key) and value:
+            v = os.path.expanduser(value)
+            out += [(os.path.realpath(os.path.join(os.path.dirname(f), v)), False) for f in files]
+    return out
+
+
+def _git_dir_links(gitdir: str) -> list[str] | None:
+    """The guard (#420): the real paths of the links in `gitdir`, at its
+    top and under `refs`, `info` and `objects/info`; None when there are
+    more than `_GIT_DIR_WALK` entries to read."""
+    out, seen = [], 0
+    try:
+        with os.scandir(gitdir) as entries:
+            for e in entries:
+                seen += 1
+                if e.is_symlink():
+                    out.append(os.path.realpath(e.path))
+    except OSError:
+        return None
+    todo = [os.path.join(gitdir, sub) for sub in ("refs", "info", os.path.join("objects", "info")) if os.path.isdir(os.path.join(gitdir, sub))]
+    while todo:
+        try:
+            with os.scandir(todo.pop()) as entries:
+                for e in entries:
+                    seen += 1
+                    if seen > _GIT_DIR_WALK:
+                        return None
+                    if e.is_symlink():
+                        out.append(os.path.realpath(e.path))
+                    if e.is_dir():
+                        todo.append(e.path)
+        except OSError:
+            return None
+    return out
+
+
+_GIT_DIR_WALK = 10_000  # the guard (#420)
+_GITLINK = re.compile(r":[0-7]{6} 160000 \S+ \S+ \S+\t(.*)")  # a `--raw` change whose new side is a submodule
+_REPLACE_ENV = re.compile(r"GIT_REPLACE_REF_BASE|GIT_GRAFT_FILE")
+_UNSEEN = "git may find submodules the guard doesn't read"
+
+
+def _submodules(d: str, glob: list[str], srcs: list[str], pseudo: set[str], remote: str | None, unseen: bool = False) -> tuple[str, str]:
+    """(what shows the repository git runs in at `d` has submodules a push
+    may push too, else ""; what it couldn't read). A bare repository pushes
+    none. Else: a `.gitmodules` at its top level, anything under its git
+    directory's `modules`, a submodule in its index, or a commit git reads to
+    find which submodules to push (#420): one the push's refs reach, less
+    those on the tracking refs of `remote` (git's `--remotes=<remote>`, its
+    name when pushed to by name; none for a URL, or when another part of the
+    command may move them), that changes a submodule."""
+    bare, err = _memo_read(d, glob, "rev-parse", "--is-bare-repository", sep="\n")
+    if bare is None:
+        return "", err
+    if bare == ["true"]:
+        return "", ""  # git pushes no submodule from a repository without a work tree
+    top, err = _memo_read(d, glob, "rev-parse", "--show-toplevel", sep="\n")
+    if not top:
+        return "", err or "it couldn't read the repository's top level"
+    if os.path.lexists(os.path.join(top[0], ".gitmodules")):
+        return "the repository has a `.gitmodules`", ""
+    common = _git_common(d, glob)
+    if common is None or _holds_entries(os.path.join(common, "modules")):
+        return "its git directory holds submodules (`.git/modules`)", ""
+    staged, err = _memo_read(d, glob, "ls-files", "--stage", "-z")
+    if staged is None:
+        return "", err
+    for item in staged:
+        if item.startswith("160000 "):
+            return f"its index holds the submodule `{_brief(item.partition(chr(9))[2])}`", ""
+    if unseen or any(_REPLACE_ENV.fullmatch(n) for n in os.environ):
+        return _UNSEEN, ""
+    held, err = _memo_read(d, glob, "for-each-ref", "--count=1", "--format=%(refname)", "refs/replace/", sep="\n")
+    if held is None:
+        return "", err
+    if held:
+        return _UNSEEN, ""
+    others = ["--not", f"--remotes={remote}", "--not"] if remote else []
+    got, err = _memo_read(
+        d, glob, "log", "--raw", "--no-abbrev", "--format=%x01%h", "--diff-merges=separate", *_LOG_PLAIN, *others,
+        *sorted(pseudo), "--end-of-options", *srcs, "--", sep="\n",
+    )  # fmt: skip
+    if got is None:
+        return "", err
+    sha = ""
+    for line in got:
+        if line.startswith("\x01"):
+            sha = line[1:]
+            continue
+        m = _GITLINK.match(line)
+        if m:
+            return f"commit {sha}, one git reads to find which submodules to push, changes the submodule `{_brief(m.group(1))}`", ""
+    return "", ""
+
+
 def _to_prototypes(
     p: _Push, remote: str, cfg: dict[str, list[str]], d: str, glob: list[str], here: bool, code: _Code
 ) -> tuple[bool, str]:
@@ -8178,10 +9072,7 @@ def _to_prototypes(
         return False, "it isn't run on a `prototype/*` branch"
     if p.follow_tags or (p.follow_tags is None and (cfg.get("push.followtags") or ["false"])[-1].lower() not in _FALSE):
         return False, "it sends the tags on its commits too (`--follow-tags`, `push.followTags`)"
-    # git reads `push.recurseSubmodules` and `submodule.recurse` (true: on-demand) in config order, the last one set
-    # winning, and an option over both: counted only when every value it could read means no recursion.
-    values = [p.recurse.lower() or "no"] if p.recurse is not None else (cfg.get("push.recursesubmodules") or []) + (cfg.get("submodule.recurse") or [])
-    if any(v.lower() not in ("no", "check", *_FALSE) for v in values):
+    if _push_recurses(p, cfg):
         return False, "git may push submodules too (`--recurse-submodules`, `push.recurseSubmodules`, `submodule.recurse`): push with `--no-recurse-submodules`"
     pushes = cfg.get(f"remote.{remote}.push") if remote else None
     default = (cfg.get("push.default") or [""])[-1].lower()
@@ -8247,13 +9138,17 @@ class _Push:
     delete: bool = False  # `-d`, `--delete`: the refspecs name what it deletes
     follow_tags: bool | None = None  # `--follow-tags`, `--no-follow-tags`; None: `push.followTags` decides
     recurse: str | None = None  # `--recurse-submodules=<how>` (`no` for `--no-recurse-submodules`); None: the config decides
+    spelled: bool = False  # a word of git's options or of its own that isn't `_plain`, as `_push_recurses` reads it
     dry: bool = False
     unread: str | None = None  # what the guard can't read among its arguments
 
 
-def _push_args(args: list[str]) -> _Push:
+def _push_args(args: list[str], glob: list[str] = ()) -> _Push:
+    """`args`, the push's subcommand and its words, as git reads them;
+    `glob`, git's own options before it."""
     kind, rest = args[0], args[1:]
     p, pos, repo_opt, i = _Push(), [], None, 0
+    p.spelled = not all(_plain(w) for w in [*glob, *rest])
     while i < len(rest):
         a = rest[i]
         i += 1
@@ -8409,7 +9304,10 @@ def _ref_args(rest: list[str]) -> tuple[list[str], list[str]]:
 def _config_changes(rest: list[str]) -> str | None:
     """What a `git config` command may change that a push reads: "url" (a
     setting that may rewrite a URL a push is given, or one the guard can't
-    read), "config" (another push setting), else None."""
+    read), "config" (another push setting), "recurse" (a setting of
+    submodule recursion, #420), "reads" (another setting in a file of its
+    own, `--file`, or one that may change which files git reads,
+    `extensions.*` and `core.*`, #420), else None."""
     opts, words = _config_args(rest)
     if opts is None:
         return "url"  # an option it can't read: anything
@@ -8424,10 +9322,15 @@ def _config_changes(rest: list[str]) -> str | None:
     if {"--rename-section", "--remove-section"} & opts or sub in ("rename-section", "remove-section"):
         names = keys[:2] if "--rename-section" in opts or sub == "rename-section" else keys[:1]
         hit = [k for k in names if _PUSH_CONFIG_SECTIONS.match(k) or _key_spelled(k)]
+        recurse = [k for k in names if _RECURSE_SECTIONS.match(k)]
     else:
-        hit = [k for k in keys[:1] if _PUSH_CONFIG_KEYS.match(k) or _key_spelled(k)]
-    if not hit:
-        return None  # another setting (`user.email`): no push reads it
+        names = keys[:1]
+        hit = [k for k in names if _PUSH_CONFIG_KEYS.match(k) or _key_spelled(k)]
+        recurse = [k for k in names if _RECURSE_KEYS.match(k)]
+    if not hit and recurse:
+        return "recurse"
+    if not hit:  # else another setting (`user.email`): no push reads it
+        return "reads" if {"-f", "--file"} & opts or any(_READS_CONFIG_KEYS.match(k) for k in names) else None
     return "url" if any(_URL_CONFIG_KEYS.match(k) or _key_spelled(k) for k in hit) else "config"
 
 
@@ -8719,7 +9622,7 @@ def _add_reading(s: Seg, root: Path) -> _Staging:
     opts = g[0] if g else []
     moved = [o for o in opts if o.partition("=")[0] in _GIT_REPO_GLOBALS]
     moved += [opts[i + 1] for i, o in enumerate(opts[:-1]) if o == "-c" and opts[i + 1].split("=", 1)[0].casefold() == "core.worktree"]
-    moved += sorted(set(_assigned(s)) & (_GIT_REPO_ENV | _GIT_INDEX_ENV))
+    moved += sorted(set(_assigned(s)) & (gitnames.GIT_REPO_ENV | _GIT_INDEX_ENV))
     if moved:
         return replace(whole, elsewhere=f"`{_brief(moved[0])}`")
     plain = s.words[0] in ("git", "git-add", "git-stage") and not (g is not None and (g[0] or g[2]))
@@ -8915,14 +9818,23 @@ def _git_dir_abs(path: str, glob: list[str]) -> str | None:
     return os.path.realpath(got[0]) if got else None
 
 
+def _head_branch(d: str, glob: list[str]) -> str | None:
+    """The branch the checkout at `d` (git run there with `glob`) is on, as
+    gh and git name it (`refs/heads/` dropped); "" when HEAD is detached,
+    None when the guard can't read it."""
+    head, _ = _memo_read(d, glob, "symbolic-ref", "-q", "HEAD", sep="\n", ok=(0, 1))
+    if head is None:
+        return None
+    return head[0].removeprefix("refs/heads/") if head else ""
+
+
 def _default_remote(d: str, glob: list[str]) -> str | None:
     """The remote a push with none named goes to, as git picks it; None
     when the guard can't read it."""
     cfg, _ = _push_config(d, glob)
-    head, _ = _memo_read(d, glob, "symbolic-ref", "-q", "HEAD", sep="\n", ok=(0, 1))
-    if cfg is None or head is None:
+    branch = _head_branch(d, glob)
+    if cfg is None or branch is None:
         return None
-    branch = head[0].removeprefix("refs/heads/") if head else ""
 
     def last(key: str) -> str:
         return (cfg.get(key) or [""])[-1]
@@ -9087,14 +9999,18 @@ def _push_env(segs: list[Seg], seg: Seg, pattern: re.Pattern) -> str | None:
     return next((n for n in names if pattern.fullmatch(n)), None)
 
 
-def _shell_spelled(word: str, globs: bool = False, assignment: bool = False) -> bool:
+def _shell_spelled(word: str, globs: bool = False, assignment: bool = False, value: bool = False) -> bool:
     """A word the shell may turn into others: a variable or a substitution,
     a leading tilde, a brace list or sequence; with `globs`, a glob (not in a
-    config key or value, where `*` is ordinary: `http.<url>.*`, `Accept: */*`);
-    in an `assignment`'s value, a tilde after `=` or `:` too."""
+    config key or value, where `*` is ordinary: `http.<url>.*`, `Accept: */*`).
+    Two modes read a value, a `NAME=value` word with its first `=` gone:
+    `value` reads its tildes as bash does, one at its start or after `:`,
+    never after a later `=` (#1156); `assignment` reads a tilde after any `=`
+    too, a stricter reading the push rule's config variables keep
+    (`_push_env_config`)."""
     if _SHELL_EXPANDS.search(word) or _brace_sequence(word) or len(_braces(word, 2)) > 1:
         return True
-    return bool((globs and _GLOB_CHARS.search(word)) or (assignment and re.search(r"[=:]~", word)))
+    return bool((globs and _GLOB_CHARS.search(word)) or (assignment and re.search(r"[=:]~", word)) or (value and ":~" in word))
 
 
 _CONFIG_VAR = re.compile(r"GIT_CONFIG_(PARAMETERS|COUNT|KEY_\w*|VALUE_\w*)")
@@ -9109,19 +10025,57 @@ def _key_spelled(key: str) -> bool:
     return _shell_spelled(k) or bool(_GLOB_CHARS.search(k.partition(".")[0]) or _GLOB_CHARS.search(k.rpartition(".")[2]))
 
 
-def _push_env_config(segs: list[Seg], seg: Seg, keys_re: re.Pattern) -> str | None:
-    """A config variable (`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_KEY_<n>`), set
-    by a `NAME=value` the guard reads, for the push or anywhere in the
-    command, that sets a key matching `keys_re`, one the shell spells, or a
-    value it can't read. One added to (`+=`) or exported bare, or a count or
-    value whose keys it doesn't set (inherited), counts whatever its keys."""
+def _plain(word: str) -> bool:
+    """A word whose text the guard reads exactly as git gets it: one the
+    lexer read from ordinary characters alone (`Word.plain`: no expansion,
+    quoting or escape, a tilde allowed), or a word built elsewhere (an
+    `env -S` line's, which env splits again) holding none of `$`, a
+    backtick, a backslash, a quote, a brace or a glob character; never a
+    word read again from an `unsure` one (`_unsure_word`). Not the
+    question `_split_api_word` and `_unread_merge_word` ask (whether the
+    shell may change a word): a quoted word they let through isn't plain."""
+    return word.plain if isinstance(word, Word) else not re.search(r"[$`\\'\"{}*?\[]", word)
+
+
+def _may_split(word: str) -> bool:
+    """A word the shell may split into more words. For a word the lexer
+    read, one that isn't `_plain` and that it reads so (`Word.splits`:
+    outside quotes, a variable, a substitution, a glob or a brace list; a
+    tilde, which makes no more words, is plain), and always a word read
+    again from an `unsure` one (`_unsure_word`). For an `env -S` line's
+    word (`EnvWord`), one holding a `$` or a backslash, or a quote before
+    its first `=`: env never globs or brace-expands. For any other word
+    built elsewhere, one `_shell_spelled` reads so with globs, or holding a
+    backslash, or a quote before its first `=`. A quote or a lone brace in
+    a value makes no more words."""
+    if isinstance(word, Word):
+        return not word.plain and word.splits
+    quoted_key = bool(re.search(r"['\"]", word.partition("=")[0]))
+    if isinstance(word, EnvWord):
+        return "$" in word or "\\" in word or quoted_key
+    return _shell_spelled(word, globs=True) or "\\" in word or quoted_key
+
+
+def _assignments(segs: list[Seg], seg: Seg) -> list[tuple[str, str, str]]:
+    """The `NAME=value` pairs (as `str.partition("=")` gives them) the part
+    `seg` may run with: its own prefixes (`env`'s too), and each bare
+    assignment or declaration (`export`) anywhere in the command `segs`."""
     pairs = [a.partition("=") for a in seg.assigns]
     for s in segs:
         if not s.words:
             pairs += [a.partition("=") for a in s.assigns]
         elif s.words[0] in _DECLARES:
             pairs += [w.partition("=") for w in s.words[1:] if not w.startswith("-")]
-    pairs = [(n, eq, v) for n, eq, v in pairs if _CONFIG_VAR.fullmatch(n.removesuffix("+"))]
+    return pairs
+
+
+def _push_env_config(segs: list[Seg], seg: Seg, keys_re: re.Pattern) -> str | None:
+    """A config variable (`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_KEY_<n>`), set
+    by a `NAME=value` the guard reads, for the push or anywhere in the
+    command, that sets a key matching `keys_re`, one the shell spells, or a
+    value it can't read. One added to (`+=`) or exported bare, or a count or
+    value whose keys it doesn't set (inherited), counts whatever its keys."""
+    pairs = [(n, eq, v) for n, eq, v in _assignments(segs, seg) if _CONFIG_VAR.fullmatch(n.removesuffix("+"))]
     keys_set = {n.removeprefix("GIT_CONFIG_KEY_") for n, eq, _ in pairs if n.startswith("GIT_CONFIG_KEY_") and eq}
     for n, eq, v in pairs:
         if n.endswith("+") or not eq:
@@ -9202,9 +10156,27 @@ def _push_config(d: str, glob: list[str]) -> tuple[dict[str, list[str]] | None, 
         return None, err
     out: dict[str, list[str]] = {}
     for item in got:
-        key, _, value = item.partition("\n")
-        out.setdefault(key, []).append(value)
+        key, nl, value = item.partition("\n")
+        # No newline after the key: a key with no value, which `_push_recurses` reads (#1090); "" elsewhere, as before.
+        out.setdefault(key, []).append(None if not nl and key in ("push.recursesubmodules", "submodule.recurse") else value)
     return out, ""
+
+
+def _config_pairs(glob: list[str]) -> list[tuple[str, str]]:
+    """(the option, its `key=…`) for each `-c key=value`, `--config-env
+    key=VAR` and `--config-env=key=VAR` among git's options `glob`, in the
+    order git reads them: the one reading of a push's pairs (#1090)."""
+    pairs = []
+    for j, o in enumerate(glob):
+        if o in ("-c", "--config-env") and j + 1 < len(glob):
+            pairs.append((o, glob[j + 1]))
+        elif o.startswith("--config-env="):
+            k = o.partition("=")[2]
+            if isinstance(o, Word):  # as the lexer read the whole word
+                k = Word(k)
+                k.splits, k.plain = o.splits, o.plain
+            pairs.append(("--config-env", k))
+    return pairs
 
 
 def _refspec_sources(specs: list[str], shell: bool, here: bool = True) -> tuple[list[str], set[str], str | None]:
@@ -9399,7 +10371,7 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
             changers = code.changers or _Changers(segs, root)
         glob, args, cdir = g
         kind = args[0]
-        p = _push_args(args)
+        p = _push_args(args, glob)
         if p.dry:
             continue
         cant = f"the guard can't tell what `git {kind}` would send"
@@ -9409,8 +10381,8 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
             continue
         # A setting that may rewrite a URL (`url.<base>.pushInsteadOf`) can send any push anywhere, `project.repo` among them.
         # `-c key=value` and `--config-env key=VAR`, each as its `key=…`.
-        cs = [glob[j + 1] for j, o in enumerate(glob[:-1]) if o in ("-c", "--config-env")]
-        cs += [o.partition("=")[2] for o in glob if o.startswith("--config-env=")]
+        given = _config_pairs(glob)
+        cs = [k for _, k in given]
         rewrites = [k for k in cs if _URL_CONFIG_KEYS.match(k) or _key_spelled(k)]
         env = _push_env_config(segs, seg, _URL_CONFIG_KEYS)
         other = changers.first(seg, "url")
@@ -9441,13 +10413,7 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
                 continue
             unsure = held(f"{cant}: {err or err2}")
             continue
-        fetch_urls: dict[str, str] = {}  # each remote's URL as git fetches from it (`insteadOf` applied)
-        for line in listed:
-            name, _, rest = line.partition("\t")
-            if rest.endswith(" (fetch)"):
-                fetch_urls.setdefault(name, rest[: -len(" (fetch)")])
-        remotes = {line.partition("\t")[0] for line in listed}
-        remotes |= {k[len("remote.") :].rpartition(".")[0] for k in cfg if k.startswith("remote.") and k.count(".") >= 2}
+        fetch_urls, remotes = _remotes(listed, cfg)
 
         def last(key: str) -> str:
             return (cfg.get(key) or [""])[-1]
@@ -9587,8 +10553,7 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
             note = dot_git and f"{cant}: the command names `{dot_git}`, which can change what git reads"
         # On the remote already: what the tracking refs that the fetch refspecs of the remotes fetching from `project.repo`
         # fill from a branch hold, but a `prototype/*` branch's (#393), so its code reaches no other branch unjudged.
-        ours = [r for r, url in sorted(fetch_urls.items()) if _project_url(url, code.repo)]
-        known = _known_refs(ours, sorted(remotes), {r: cfg.get(f"remote.{r}.fetch") or [] for r in sorted(remotes)})
+        known = _on_remote(fetch_urls, remotes, cfg, code.repo)
         # Each commit but a merge by the files it changes, a merge of more parents, then of two, by its own changes (#391).
         memo = _PUSH_MEMO if _PUSH_MEMO is not None else {}
         driver, err = _merge_driver(d, pglob)
@@ -9628,11 +10593,11 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
         if found:
             sha, hit, full = found
             if code.planning() and not proto_why:  # the code of a prototype branch, which doesn't count as on the remote
-                holder, _ = _memo_read(d, pglob, "for-each-ref", "--count=1", "--sort=-refname", "--format=%(refname)", f"--contains={full}", *_PROTOTYPE_REFS, sep="\n")
-                if holder and holder[0].startswith("refs/remotes/"):
-                    proto_why = f"commit {sha} is on `{holder[0][13:]}`, a `prototype/*` branch's tracking ref, which doesn't count as on the remote"
+                holder = _prototype_holder(d, pglob, full)
+                if holder and holder.startswith("refs/remotes/"):
+                    proto_why = f"commit {sha} is on {_holder(holder)}, and a `prototype/*` branch's tracking ref doesn't count as on the remote"
                 elif holder:
-                    proto_why = f"commit {sha} is on `{holder[0][11:]}`, a `prototype/*` branch, and isn't on the remote yet"
+                    proto_why = f"commit {sha} is on {_holder(holder)}, a `prototype/*` branch, and isn't on the remote yet"
             proto = f"a planning session's prototype code goes to `prototype/*` branches only, pushed from one, and {proto_why}; " if proto_why else ""
             instead = proto + code.instead
             if a_merge:
@@ -9647,6 +10612,21 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
             err = _not_commits(d, pglob, srcs, pseudo)
         if err:
             unsure = held(f"{cant}: {err}")
+            continue
+        # git also runs `git push <remote> <refspecs>` in each submodule with new commits (#420), which the guard
+        # doesn't read: with recursion on in a repository with submodules, a push it can't tell about.
+        if kind == "push" and (p.recurse is None or _push_recurses(p, cfg, given)):
+            on, cause, walk = _may_recurse(p, cfg, given, segs, seg, d, pglob, bool(pseudo - {"--branches"}), tuple(srcs))
+            env = re.match(r"the command sets (`[^`]+`)", cause)
+            alone = ", or in a command of its own" if cause.startswith("another part") else f", or without setting {env.group(1)}" if env else ""
+            if on and walk == "none":
+                unsure = held(f"{cant}: {cause}, and {_RECURSES}; push with `--no-recurse-submodules`{alone}")
+            elif on:
+                remote = None if walk == "all" else named if is_remote else None
+                subs, err = _submodules(d, pglob, srcs, pseudo, remote, bool(_push_env(segs, seg, _REPLACE_ENV)))
+                if subs or err:
+                    has = subs or f"it couldn't read whether the repository has any: {err}"
+                    unsure = held(f"{cant}: {cause + ', and ' if cause else ''}{_RECURSES}, and {has}; push with `--no-recurse-submodules`{alone}")
     for s in segs:  # a git command whose subcommand the shell spells, or `xargs git`, may itself be a push (#394)
         args = _part_git(s)
         # (A fed subcommand that isn't one of git's own may be one an alias or `xargs` makes.)
@@ -9666,6 +10646,28 @@ def _judge_pushes(segs: list[Seg], code: _Code, root: Path, command: str) -> tup
             if refusal:
                 return refusal, None
     return None, unsure or note or None
+
+
+def _remotes(listed: list[str], cfg: dict[str, list[str]]) -> tuple[dict[str, str], set[str]]:
+    """(each remote's URL as git fetches from it, `insteadOf` applied; every
+    remote's name), from `git remote -v`'s lines and `_push_config`'s settings."""
+    fetch_urls: dict[str, str] = {}
+    for line in listed:
+        name, _, rest = line.partition("\t")
+        if rest.endswith(" (fetch)"):
+            fetch_urls.setdefault(name, rest[: -len(" (fetch)")])
+    remotes = {line.partition("\t")[0] for line in listed}
+    remotes |= {k[len("remote.") :].rpartition(".")[0] for k in cfg if k.startswith("remote.") and k.count(".") >= 2}
+    return fetch_urls, remotes
+
+
+def _on_remote(fetch_urls: dict[str, str], remotes: set[str], cfg: dict[str, list[str]], repo: str | None) -> list[str]:
+    """`git log`'s options naming what counts as on the remote already
+    (`_known_refs`): the tracking refs the remotes fetching from `repo` fill
+    from a branch, but a `prototype/*` branch's (#393). The push rule (#390)
+    and the rule for GitHub's ref writes (#423) read it here."""
+    ours = [r for r, url in sorted(fetch_urls.items()) if _project_url(url, repo)]
+    return _known_refs(ours, sorted(remotes), {r: cfg.get(f"remote.{r}.fetch") or [] for r in sorted(remotes)})
 
 
 def _not_commits(d: str, glob: list[str], srcs: list[str], pseudo: set[str]) -> str:
@@ -9780,6 +10782,391 @@ def _unsure_code(unsure: str, role: str, code: _Code) -> Decision:
         + (", or only a commit on a `prototype/*` branch in the project or one of Claude Code's worktrees, or a push from one "
             "whose every destination is one" if code.root and code.prototyping(code.root) else ""),
     )
+
+
+# ---------- a prototype's code through GitHub's ref writes (#423) ----------
+#
+# GitHub can move a ref without a git push: the MCP `create_branch`, and
+# `gh api`'s `POST …/git/refs`, `PATCH …/git/refs/<ref>`, `POST …/merges` and
+# `POST …/branches/<branch>/rename`. Under `code_writers = "ticket"`, in a
+# planning session and in the conductor, each one that would put a
+# `prototype/*` branch's code on a ref that isn't a `prototype/*` branch (in
+# the conductor, which never gets the prototype exception, on any ref) is
+# refused outright, never judged commit by commit (the owner's choice at
+# triage, as spec #412 prefers). Its source is a branch by name (a
+# `prototype/*` one, in any case, with `refs/` and `heads/` dropped, as GitHub
+# reads a name) or a commit, placed in the project's clone: one already on
+# the remote as the push rule counts it (`_on_remote`) carries none; one
+# sharing a commit with a `prototype/*` branch's local or tracking refs
+# carries that branch's code; anything else, a field it can't read, or a path
+# the shell fills in is unsure, asked in a planning session and refused in
+# the conductor (`_unsure_ref`). A destination counts as a `prototype/*`
+# branch only written in full as one, as GitHub stores it.
+
+# The fields that name a ref write's source or destination: a path the shell fills in beside one may be a ref write.
+_REF_FIELDS = ("ref", "sha", "head", "base", "new_name")
+
+
+def _ref_value(v: str | None) -> str | None:
+    """A field's value as GitHub gets it, or None when the shell may change
+    it first, as `_shell_spelled` reads a `value` (#1156), or it holds a brace
+    list as `_brace_list` reads one more widely (`{a}..{b}`), or it can't be read."""
+    if v is None or _shell_spelled(v, value=True) or _brace_list(v):
+        return None
+    return v
+
+
+def _prototype_name(name: str) -> bool:
+    """A branch's name, as GitHub reads one (`_github_branch_name`), that is
+    a `prototype/*` branch's, in any case."""
+    n = _github_branch_name(name)
+    return n.casefold().startswith("prototype/") and len(n) > len("prototype/")
+
+
+def _to_prototype(ref: str | None) -> bool:
+    """A destination that is a `prototype/*` branch: `refs/heads/prototype/<name>`, written in full and well formed."""
+    return ref is not None and _prototype_dst(ref) and "*" not in ref
+
+
+def _holder(ref: str) -> str:
+    """A `prototype/*` ref as a refusal names it: the branch, with its tracking ref."""
+    if ref.startswith("refs/heads/"):
+        return f"`{ref[11:]}`"
+    rest = ref[13:]
+    at = rest.find("/prototype/")
+    return f"`{rest[at + 1:]}` (its tracking ref `{rest}`)" if at >= 0 else f"`{rest}`"
+
+
+def _prototype_holder(d: str, glob: list[str], commit: str) -> str | None:
+    """The `prototype/*` ref (`_PROTOTYPE_REFS`) holding `commit` in the
+    clone `d`, else None: of several, the last by name, so a tracking ref
+    before its local branch. The push rule and this rule name it (`_holder`)."""
+    got, _ = _memo_read(d, glob, "for-each-ref", "--count=1", "--sort=-refname", "--format=%(refname)", f"--contains={commit}", *_PROTOTYPE_REFS, sep="\n")
+    return got[0] if got else None
+
+
+def _placed(text: str | None, d: str, code: _Code) -> tuple[str, str]:
+    """Where a commit a ref write names is, read in the clone `d`: ("", "")
+    when it is on the remote already, ("prototype", what says so) when it
+    shares a commit with a `prototype/*` branch's refs, else ("unsure", why).
+    What says so names a `prototype/*` ref: one the commit is on, else one
+    holding the newest commit they share (`_sharing`)."""
+    t = _ref_value(text)
+    t = t.strip() if t is not None else None
+    if not t:
+        return "unsure", "it names its commit with something the guard can't read"
+    if not re.fullmatch(r"[0-9a-fA-F]{4,64}", t):
+        return "unsure", f"`{_brief(t)}` isn't a commit the guard can place"
+    got, _ = _memo_read(d, [], "rev-parse", "--verify", "-q", "--end-of-options", f"{t}^{{commit}}", sep="\n")
+    if not got:
+        return "unsure", f"commit `{t}` isn't in the clone here, so the guard can't tell where it is: `git fetch` first"
+    full = got[0]
+    cfg, err = _push_config(d, [])
+    listed, err2 = _memo_read(d, [], "remote", "-v", sep="\n") if cfg is not None else (None, err)
+    if cfg is None or listed is None:
+        return "unsure", f"the guard can't read the clone's remotes ({err or err2})"
+    fetch_urls, remotes = _remotes(listed, cfg)
+    known = _on_remote(fetch_urls, remotes, cfg, code.repo)
+
+    def listed(*leave_out: str) -> list[str] | None:
+        got, _ = _memo_read(d, [], "rev-list", "--topo-order", "--not", *known, *leave_out, "--not", "--end-of-options", full, sep="\n")
+        return got
+
+    new = listed()
+    if new == []:
+        return "", ""
+    protos, err = _memo_read(d, [], "for-each-ref", "--format=%(refname)", *_PROTOTYPE_REFS, sep="\n")
+    outside = listed(*protos) if new is not None and protos else new
+    if new is None or protos is None or outside is None:
+        return "unsure", f"the guard couldn't read where commit {full[:7]} is" + (f" ({err})" if err else "")
+    if len(outside) == len(new):
+        return "unsure", f"commit {full[:7]} isn't on the remote's branches as the clone here knows them: `git fetch` first"
+    return "prototype", f"commit {full[:7]} " + _sharing(d, full, new, set(outside))
+
+
+def _sharing(d: str, full: str, new: list[str], outside: set[str]) -> str:
+    """What a commit (`full`) that shares commits with `prototype/*` refs
+    holds, as a refusal says it: "is on" the ref holding it (`_prototype_holder`), else
+    "carries the code of" the first ref holding the newest commit they share
+    (one whose tip it holds first). `new` is its commits not on the remote,
+    newest first; `outside`, those on no `prototype/*` ref. A ref is named
+    only when git says it holds the commit."""
+    on = _prototype_holder(d, [], full)
+    if on:
+        return "is on " + _holder(on)
+    shared = next((c for c in new if c not in outside), None)
+    got, _ = _memo_read(d, [], "for-each-ref", "--format=%(objectname) %(refname)", "--contains", shared, *_PROTOTYPE_REFS, sep="\n") if shared else (None, "")
+    holders = [line.split(" ", 1) for line in got or [] if " " in line]
+    if not holders:
+        return "carries a `prototype/*` branch's code"
+    tips = set(new)
+    tip, ref = next((h for h in holders if h[0] in tips), holders[0])
+    return ("carries the code of " if tip in tips else "carries some of the code of ") + _holder(ref)
+
+
+def _judge_ref_write(
+    call: str, sources: list[tuple[str, str | None]], dests: list[tuple[str | None, str]], code: _Code, root: Path, sure: bool = True
+) -> tuple[str | None, str | None]:
+    """(the refusal, why it is unsure) of a ref write `call` that puts what
+    `sources` name (("name" | "commit" | "either", value), None for one it
+    can't read) on `dests` ((the ref, or None for one it can't read; how it
+    is shown)). Each None when it doesn't apply. Not `sure`: the call may
+    not be this write at all (a method the guard can't read). Onto
+    `prototype/*` branches only is a planning session's exception (#393):
+    the conductor never gets it (#338's answer 32)."""
+    if not sources or not dests:
+        return None, None  # GitHub writes nothing
+
+    def another(ref: str | None) -> bool:
+        return ref is not None and not (code.planning() and _to_prototype(ref))
+
+    if code.planning() and all(_to_prototype(ref) for ref, _ in dests):
+        return None, None  # onto `prototype/*` branches only
+    d = os.path.realpath(str(root))
+    carried, unsure = None, None
+    for kind, value in sources:
+        v = _ref_value(value)
+        if v is None:
+            unsure = unsure or "it names its source with something the guard can't read"
+            continue
+        if kind != "commit" and (kind == "name" or not re.fullmatch(r"[0-9a-fA-F]{4,64}", v.strip())):
+            if _prototype_name(v):
+                carried = carried or f"its source is `{_github_branch_name(v)}`"
+            continue
+        where, why = _placed(v, d, code)
+        if where == "prototype":
+            carried = carried or why
+        elif where == "unsure":
+            unsure = unsure or why
+    if carried:
+        to = next((shown for ref, shown in dests if another(ref)), None)
+        if to is None or not sure:
+            where = "it names where it goes with something the guard can't read" if to is None else f"it may put it on {to}"
+            return None, f"{call} may put a `prototype/*` branch's code on another branch: {carried}, and {where}"
+        return (
+            f"{call} would put a `prototype/*` branch's code on {to}: {carried}. "
+            + ("The conductor puts a prototype's code on no branch, `prototype/*` ones included: it" if code.conductor() else "A prototype's code goes to `prototype/*` branches only, and")
+            + f" reaches another branch only through a ticket session's pull request; {code.instead}"
+        ), None
+    if unsure:
+        return None, f"{call} may put a `prototype/*` branch's code on another branch: {unsure}"
+    return None, None
+
+
+def _branch_names(values: list[str | None]) -> list[tuple[str | None, str]]:
+    """Destinations given as branch names, each as GitHub stores it (`refs/heads/<name>`, as written)."""
+    return [(f"refs/heads/{v}", f"`{v}`") if _ref_value(v) is not None else (None, "") for v in values]
+
+
+# The most of a body the rule reads: one holding more is unread, as what it sends past it isn't seen.
+_REF_BODY_CAP = 1_000_000
+
+# A body file's name the rule reads, as written: plain path characters only, `-` alone not one (stdin).
+_PLAIN_BODY_FILE = re.compile(r"(?!-\Z)[A-Za-z0-9._/-]+", re.ASCII)
+
+
+def _ref_stdin(seg: Seg, read) -> str | None:
+    """What a ref write's `gh api` reads on stdin: its own heredoc or
+    here-string, or its own `<` file through `read`. None for one the shell
+    may change (a `$`, a backtick or a backslash in one it expands) and for
+    anything piped in, whatever pipes it."""
+    if seg.stdins > 1 or seg.stdin_unseen:
+        return None
+    if seg.heredoc is not None:
+        return None if re.search(r"[$`\\]", seg.expanded) else seg.heredoc
+    return read(seg.stdin) if seg.stdin else None
+
+
+# gh's other spelling of `{owner}`, `{repo}` and `{branch}`, which it fills in the same (`placeholderRE`).
+_GH_COLON_PLACEHOLDER = re.compile(r":(owner|repo|branch)\b", re.ASCII)
+
+
+def _gh_placeholders(text: str) -> str:
+    """A `gh api` path or `-F` value with `:owner`, `:repo` and `:branch` written as their brace forms, as gh reads them."""
+    return _GH_COLON_PLACEHOLDER.sub(r"{\1}", text)
+
+
+# A ref write's routes under a repository, by name: the one table `_ref_route` reads a path by, for both
+# `_gh_ref_write`, which judges each, and `_outside_ref_routes` (a new route is added here, with its case in `_gh_ref_write`).
+_REF_ROUTES = {
+    "refs": re.compile(r"(?i)git/refs"),
+    "ref": re.compile(r"(?i)git/refs/(.+)"),
+    "merges": re.compile(r"(?i)merges"),
+    "rename": re.compile(r"(?i)branches/(.+)/rename"),
+}
+
+
+@dataclass(frozen=True)
+class _RefPath:
+    """A `gh api` path as `_ref_route` reads it."""
+
+    sent: str  # as gh sends it: `:owner`, `:repo` and `:branch` as their brace forms, `{branch}` filled in when known
+    path: str  # as GitHub reads it (`_api_path`); "" for a call with no path
+    route: str | None  # the route under `repos/<owner>/<repo>/`; None outside a repository's routes
+    another: bool  # that repository is literally another than the project's (`_another_repo`)
+    ref: tuple[str, re.Match] | None  # the ref write's route it is, by `_REF_ROUTES`: its name and the match
+
+
+def _ref_route(raw: str, repo: str, branch: Callable[[], str | None] | None = None) -> _RefPath:
+    """A `gh api` path's repository and route, the one reading the rule for
+    GitHub's own ref writes gives a path: gh's placeholders read
+    (`_gh_placeholders`), `{branch}` filled in from `branch` (the checkout's
+    branch, None when unknown; asked only for a path holding it), then read
+    as GitHub reads it, with whether its repository is another than `repo`
+    and which ref write's route in `_REF_ROUTES` it is."""
+    sent = _gh_placeholders(raw)
+    if branch is not None and "{branch}" in sent and branch() is not None:
+        sent = sent.replace("{branch}", branch() or "")
+    path = _api_path(sent) if raw else ""
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/(.+)", path)
+    if m is None:
+        return _RefPath(sent, path, None, False, None)
+    ref = next(((name, r) for name, pattern in _REF_ROUTES.items() if (r := pattern.fullmatch(m.group(2)))), None)
+    return _RefPath(sent, path, m.group(2), _another_repo(m.group(1), repo), ref)
+
+
+def _outside_ref_routes(call: _ApiCall, code: _Code) -> bool:
+    """Whether a `gh api` call's path, written out with nothing the shell
+    fills in, is plainly none of a ref write's routes in `project.repo`."""
+    if not call.path or _ref_value(call.word) is None or re.search(r"[*?\[]", call.word):
+        return False
+    t = _ref_route(call.path, code.repo or "")
+    return t.ref is None or t.another
+
+
+def _gh_ref_write(segs: list[Seg], seg: Seg, toks: list[str], call: _ApiCall, code: _Code, root: Path) -> tuple[str | None, str | None]:
+    """A `gh api` call's ref write (`POST …/git/refs`, `PATCH …/git/refs/<ref>`,
+    `POST …/merges`, `POST …/branches/<branch>/rename`), the part `seg` of
+    the command `segs`, that may put a `prototype/*` branch's code on another
+    branch."""
+    method = call.method
+    unknown = bool(_EXPANDS.search(method))
+    split = _split_api_word(seg, toks)
+    # A word the shell splits before the path may hold the real one, and end with a flag taking the written path as its value.
+    if split and not (_split_api_word(seg, toks[: call.at]) is None and _outside_ref_routes(call, code)):
+        return None, f"`gh api {_brief(call.word) or '…'}` may put a `prototype/*` branch's code on another branch: {split}, so the guard can't tell which route it calls or what it sends"
+    if method in ("GET", "HEAD", "DELETE"):
+        return None, None
+    current: dict[str, str | None] = {}
+    # Any other part of the command, which may write a file or move the shell where the guard doesn't follow it.
+    others = any(s is not seg for s in segs)
+    # gh behind a wrapper or another program: its body files and `{branch}` are unread.
+    behind = bool(seg.wrappers) or len(toks) != len(seg.words)
+
+    def branch() -> str | None:
+        """The checkout's branch, as gh fills `{branch}` in; None when the guard
+        can't tell which it will be: the command has another part
+        (`others`), gh runs behind something (`behind`), or it
+        points git at another repository (`GIT_DIR`, `GIT_WORK_TREE`,
+        `GIT_COMMON_DIR`)."""
+        if "b" not in current:
+            elsewhere = any(n.removesuffix("+") in gitnames.GIT_REPO_ENV for n, _, _ in _assignments(segs, seg))
+            current["b"] = (_head_branch(seg.cwd, []) or None) if seg.cwd and not others and not behind and not elsewhere else None
+        return current["b"]
+
+    # As gh sends it: `{branch}` filled in first, then read as GitHub reads it (a `#` in a branch's name ends the path).
+    at = _ref_route(call.path, code.repo or "", branch)
+    sent, path = at.sent, at.path
+    # Anywhere in the path as written, the repository's slots included: what the shell fills in may hold a `?` or `#`.
+    filled = bool(_EXPANDS.search(call.word)) or "{branch}" in sent
+
+    def read(f: str) -> str | None:
+        """A body file's text; None when its name isn't plain path characters
+        (the shell may fill in or replace any other), the command has another
+        part (`others`) or may write it, gh runs behind something
+        (`behind`) or it holds more than the guard reads."""
+        if not _PLAIN_BODY_FILE.fullmatch(f) or others or behind or _written_before(segs, seg, f, seg.cwd, root):
+            return None
+        text, over = _read_capped(f, seg.cwd, _REF_BODY_CAP)
+        return None if over else text
+
+    body, _ = _api_body(call, toks, seg, branch, read, lambda: _ref_stdin(seg, read))
+    route = at.route if not filled else None
+    if route is None:
+        if path and not filled and not seg.fed:
+            return None, None  # outside a repository's routes
+        # Under a plain resource too: what the shell fills in may hold `..`, which GitHub reads as a step back to another route.
+        if seg.fed or body.unread or any(k in _REF_FIELDS for k, _ in body.fields):
+            why = "xargs gives it more words" if seg.fed else "gh fills in `{branch}` as the command runs" if "{branch}" in sent else "its path is one the shell fills in"
+            fix = "; write the path out, a pull request's number too" if why.startswith("its path") else ""
+            return None, f"`gh api {_brief(call.word) or '…'}` may put a `prototype/*` branch's code on another branch: {why}, so the guard can't tell which route it calls{fix}"
+        return None, None
+    if at.another:
+        return None, None
+    shown = f"`{method} {path}`" if not unknown else f"`{path}`, with a method the guard can't read,"
+    if seg.fed:
+        body.unread = True  # xargs may add fields
+    # Every method but GET, HEAD and DELETE counts as the write: GitHub takes POST for PATCH, and gh sends POST with fields.
+    kind, r = at.ref or ("", None)
+    if kind == "refs":
+        refs = body.get("ref")
+        dests = [(_ref_value(v), f"`{v}`") for v in refs]
+        return _judge_ref_write(shown, [("commit", v) for v in body.get("sha")], dests, code, root, not unknown)
+    if kind == "ref":
+        ref = "refs/" + r.group(1)
+        return _judge_ref_write(shown, [("commit", v) for v in body.get("sha")], [(ref, f"`{ref.removeprefix('refs/heads/')}`")], code, root, not unknown)
+    if kind == "merges":
+        bases = body.get("base")
+        dests = _branch_names(bases) if bases else [(f"refs/heads/{code.base}", "the default branch")]
+        return _judge_ref_write(shown, [("either", v) for v in body.get("head")], dests, code, root, not unknown)
+    if kind == "rename":
+        return _judge_ref_write(shown, [("name", r.group(1))], _branch_names(body.get("new_name")), code, root, not unknown)
+    return None, None
+
+
+def _ref_writes_code(segs: list[Seg], code: _Code, root: Path, command: str) -> tuple[str | None, str | None]:
+    """(why a `gh api` ref write in the command puts a `prototype/*`
+    branch's code on another branch, why the guard can't tell whether one
+    does), each None when it doesn't apply."""
+    global _PUSH_MEMO
+    import time  # here, as `_judge_pushes`' does
+
+    own = _PUSH_MEMO is None
+    if own:
+        _PUSH_MEMO = {}
+    unsure, started = None, time.monotonic()
+    try:
+        for seg in segs:
+            k = _vcs_index(seg.words, "conductor")  # behind any wrapper, in either session
+            toks = seg.words[k:] if k is not None else []
+            call = _api(toks) if toks and Path(toks[0]).name == "gh" else None
+            if call is None:
+                continue
+            if time.monotonic() - started > _PUSH_RULE_SECONDS:
+                return None, "the guard can't tell what the command's GitHub calls would put on a branch: there are too many to read in time"
+            refusal, why = _gh_ref_write(segs, seg, toks, call, code, root)
+            if refusal:
+                return refusal, None
+            unsure = unsure or why
+        return None, unsure
+    finally:
+        if own:
+            _PUSH_MEMO = None
+
+
+def _mcp_ref_write(name: str, inp: dict, code: _Code, root: Path) -> tuple[str | None, str | None]:
+    """The MCP `create_branch` from a `prototype/*` branch onto another (its
+    `from_branch`, left out for the default branch, onto its `branch`)."""
+    if name != "create_branch":
+        return None, None
+    if _another_repo(_mcp_repo(inp, code.repo or ""), code.repo or ""):
+        return None, None
+    src = inp.get("from_branch")
+    if src is None or src == "":
+        return None, None  # the default branch
+    dst = inp.get("branch")
+    dests = [(f"refs/heads/{dst}", f"`{dst}`")] if isinstance(dst, str) else [(None, "")]
+    return _judge_ref_write(f"`{name}`", [("name", src if isinstance(src, str) else None)], dests, code, root)
+
+
+def _unsure_ref(unsure: str, role: str, code: _Code) -> Decision:
+    """The decision on a ref write the guard can't place: refused in the
+    conductor, which nobody is there to ask; asked in a planning session."""
+    if role == "conductor":
+        return Decision(
+            "deny", f"{unsure}; {code.writes_none}, and puts nothing on a branch through GitHub that the guard can't place; fix what stops it reading the call, then try again"
+        )
+    return Decision("ask", f"{unsure}; {code.writes_none}: allow it only if it puts no `prototype/*` branch's code on a branch that isn't one")
 
 
 _PS_WORDS = re.compile(r"[^\s;|&(){}<>,=\"'`]+")
@@ -9902,5 +11289,5 @@ def _decide(
     if tool in WRITE_TOOLS:
         return check_write(tool, inp, profile, role, root, cwd, code)
     if tool.startswith("mcp__"):
-        return check_mcp(tool, inp, profile, role, root)
+        return check_mcp(tool, inp, profile, role, root, code)
     return ALLOW
