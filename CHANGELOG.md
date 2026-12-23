@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+## 0.1.27
+
+**The guard reads commands it can't be sure of as unsure, and closes a batch of its known holes.**
+- **The gate:** a gate in front of the guard's shell reader reads a command as sure only when all of it is forms on a short list. A command it can't read is unsure: asked in an attended session unless a rule refuses it, refused in ticket and conductor sessions, with a plainer way to write it. So a later command can no longer hide behind a form the reader misread. Words the shell may change (a variable, a glob, a substitution) stand only in the arguments of a short list of commands that never run them (`ls`, `cat`, `grep` and the like), so a push, a `gh api` path or `xargs` written with one is unsure: write the words literally.
+- **Git's options:** a git option the guard doesn't know, before git's subcommand, is unsure, and `git --version` and `git --help` with their own options are allowed.
+- **Pushes:** under `code_writers = "ticket"`, a push to the project's repository that may also push submodules is asked in attended work and refused in the conductor, unless it says `--no-recurse-submodules`, or turns recursion off with a plain `-c` in a command of its own.
+- **Prototypes:** under `code_writers = "ticket"`, the guard refuses, in a planning session and the conductor, the GitHub ref writes it reads that would put a prototype's code on another branch. GitHub's branch button, curl and `gh` aliases still go unread.
+- **Security fixes** in the guard, doctor's messages and the vendor commands' warnings; their details were given to the owner.
+
+**Doctor, the profile and vendoring are stricter and say more.** Doctor masks credentials in `gh`'s error text, says when it couldn't read the checks that ran rather than calling the required checks fine, reads `preview_urls` (on a project with sensitive data and try-it links off) and finds Wrangler configs below the project's root, and names files in the checkout relative to it. The profile refuses a malformed `project.repo`, and a base branch or environment that isn't text. Vendoring checks the guard's entry in full, keeps a project's own hook that calls the kit's CLI, and every `workflow` command ends without a traceback when its output can't be written.
+
+**Words a session reads:** a run reads 1,401 words more, mostly for the guard's new lines in `docs/enforcement.md`; a quick ticket, a spec and building a ticket are unchanged.
+
+- **For projects updating to 0.1.27:**
+  - **Commands the gate can't read:** in ticket and conductor sessions they are now refused, and asked in an attended one unless a rule refuses them. Write the words literally, as the refusal says. Nothing to change in the project.
+  - **Pushes with submodule recursion:** when a planning session is asked about one, or the conductor refused, push with `--no-recurse-submodules`, or in a command of its own.
+  - **The conductor's ref writes:** one naming a commit its clone hasn't fetched is now refused: fetch first.
+  - **Kit hooks you edited by hand:** one whose command is still one a kit version wrote (only its matcher, `timeout` or `onFailure` edited, say) is written back over, and the edit lost. Any other the update keeps beside the kit's, and both run: remove it from `.claude/settings.json` (`vendor verify` fails on an edited guard until you do). A `PreToolUse` hook of your own that calls the kit's CLI is now kept, and fails `vendor verify`: move it to another event, or take the CLI's path out of it.
+  - **The profile:** one that `workflow profile check` passed before can now be refused; write the value as the refusal says.
+  - **Preview links:** if doctor shows the `preview_urls` gap, set `preview_urls = false` in the configs it names, in a pull request. If it says it can't check them, fix the configs or the folder it names, as its line says.
+  - **Run tracking issues:** if one has its state block inside the charter section, move it below `<!-- workflow-charter:end -->` by hand.
+  - **Required checks:** without `gh` or `--checks`, doctor's required-checks line now says it can't check; ask Claude to check the set-up.
+  - Nothing else to do.
+
 **The guard allows git's version and help commands with arguments** (#1204). Found by the review of #1095's pull request #1199. `git --version --build-options`, `git -v --build-options`, `git --help -a` and `git --help --all` were refused in ticket and conductor sessions and asked in an attended one, as using an option of git's the guard doesn't know. git stops reading its own options at `-h`, `--help`, `-v` and `--version`, and runs `help` or `version` with the rest as arguments, so the guard now stops there too, and these are allowed in every session. An option it doesn't know before the subcommand is still unsure, after one of these words too when another word follows or when the options after it are others than `--build-options` after `-v` or `--version`, or the options `git help` itself takes (`-a`, `--all`, `-m`, `-w` and the like) after `-h` or `--help`, so a push or commit written after one is judged as the same push or commit written plainly, or as unsure.
 
 - **For projects updating:** nothing to do. `VERSION` is unchanged. Tests: `tests/test_guard_1095.py`.
