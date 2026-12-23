@@ -39,11 +39,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
-import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
-from . import _old_python
+from . import _old_python, gitnames, issues, proc
 
 LOCK = Path(".claude/workflow/lock.json")
 SETTINGS = Path(".claude/settings.json")
@@ -69,7 +70,16 @@ OWNED_DIRS = (".claude/workflow/bin/workflow", ".claude/workflow/docs", ".claude
 
 
 class VendorError(RuntimeError):
-    pass
+    """A refusal, in words. Its message can quote a project's or a checkout's
+    own text, so it is held through `issues.escape_unprintable`, as
+    `ProfileError`'s and `AdoptError`'s are, and the `workflow:` line prints as
+    one plain line. `items`, when given, are its own lines, each `- ` and
+    escaped the same way. Escaping again changes nothing (#870)."""
+
+    def __init__(self, message: object = "", items: list | tuple = ()) -> None:
+        lines = [issues.escape_unprintable(str(message))]
+        lines += ["- " + issues.escape_unprintable(str(i)) for i in items]
+        super().__init__("\n".join(lines))
 
 
 def _hash(p: Path) -> str:
@@ -303,8 +313,219 @@ def plugin_hooks() -> dict:
     return {"hooks": _kit_hooks(plugin=True)}
 
 
+# Every hook command a kit version has written into a project's settings, from
+# this file's history and every release tag (#1056), as `_command_hash` gives
+# it: with its hook's name taken out, so an old kit hook under a name no kit
+# writes now (`hook old`) is still the kit's. `tests/fixtures/kit_hooks/`
+# lists them in full and says how they were gathered; a test fails when
+# `KIT_HOOKS` writes a command not listed there, or this list and it differ.
+KIT_COMMANDS = frozenset(
+    {
+        "a7812dc395c3ab1cf222a69d32dc6f810a4366aaae872b9d570b037fd1b2509c",
+        "60607c0c6999bdbf4fa8a724a66cd8531e9f2c40bf9f9039c63d774363698fcf",
+        "2626d268956ada7621eb33b1899f069e4ce2d32c42f2c63e76702551953582bc",
+        "22cd14e1de8d542e7bfc985274ba78e25dca1de9e69e9e37d785101b69b70464",
+        "c333512f0c0494de0ba388e11d5db9c52c0d427eb5db0b54b59b0441c35aa487",
+        "4fd84abb9276a5509787ef062043da27ada18c10f45645bff505e027816d211b",
+        "985920fbeed09eef9cc6980749608bfc553aeb832df751c24f9f34ed231e76cc",
+        "455b7388ece2311dbb018cbe4c2e8c68452e595913e27a6e43a015f7232934ca",
+        "b27ca9505ba7031cb45f0c1ace9ee356d24e2ed99ece38b4ae985b3d36f5ee5c",
+        "337ed64ed42a607ac9840ff59fb4fe083b3f0ca4204e45a425d4dfe4e216aa5f",
+        "169569031353a0b7d294121da935d4cff991ae528e2356d9ca9a430a3c6cd6cb",
+        "c55fe5d5190523661fd4884b5df5f32e66d1d49328838a53dd49a323f50aed43",
+        "0168b5522f86506d0bcca64cf32a86de39153ab3cf7e5fc9260ae101981419d0",
+        "894025732eec426abd5861a87fc745f854f7617c0667e30664ab4ad3a019c72d",
+        "c0e1df828ce127307c40c3700abcc1e1e594fa84a2f12156dd999caed19703e2",
+        "5adf9c884c3b27511653165387d7c2a1c7a8f734cd695a0b0ae32d2688270fd0",
+        "219c71e71ec7c2eb918270ed7361a30978ed47bcfa479e10f9d20c63163efc98",
+        "ba2936a5ea887df5bf05749cf6ef736abba976e9fed611bed3462ac49c6eb2ff",
+        "7f5e0b0085b175f7b602c0e04e24ed188d57f47ae884310abdb88b06a8f97840",
+        "8dd5b6bab9f2a89f6a9c5bf115319b931fd2c4f3c7bb8c61f8fbe7c1ca97ccdc",
+        "0105746e6a2163dd5cf208035c8bc7671a67adbca99eff0551c9e4315cb81518",
+        "61dfde3338ca3ab63b45b1c66712ce724968fd006907f3f1e5df9161d935a11c",
+    }
+)
+_HOOK_NAME = re.compile(r'(" hook )[A-Za-z0-9_.-]+')
+
+
+def _command_hash(command: str) -> str:
+    """A hook command's SHA-256, with its hook's name (`" hook <name>`) taken
+    out. A lone surrogate, which JSON holds and UTF-8 can't, is hashed as it
+    is (`surrogatepass`), so such a command is never one the kit wrote."""
+    return hashlib.sha256(_HOOK_NAME.sub(r"\1{sub}", command).encode("utf-8", "surrogatepass")).hexdigest()
+
+
 def _is_kit_hook(h: dict) -> bool:
-    return HOOK_TAG in str(h.get("command", ""))
+    """Whether a hook is the kit's, which `vendor update` replaces: its whole
+    command is one a kit version wrote, whatever its hook's name
+    (`KIT_COMMANDS`, #1056). Nothing reads what a command runs. Every other
+    hook is the project's and is kept, on every event, one that calls the
+    kit's CLI among them; on `PreToolUse` `_kit_hooks_of` takes one naming
+    the kit's CLI for the guard all the same, so `vendor verify` reports it."""
+    cmd = h.get("command")
+    return isinstance(cmd, str) and _command_hash(cmd) in KIT_COMMANDS
+
+
+def _list(v) -> list:
+    return v if isinstance(v, list) else []
+
+
+def _kit_hooks_of(entry, event: str) -> list[dict]:
+    """The kit's hooks in one hook entry on `event`, as `vendor verify` and
+    doctor read them: those `_is_kit_hook` matches, and on `PreToolUse`,
+    where a hook decides a tool call, every hook whose command names the
+    kit's CLI (`HOOK_TAG`), taken for the guard: a hand-edited guard, a
+    second one beside it and a project's own hook alike."""
+    if not isinstance(entry, dict):
+        return []
+    return [h for h in _list(entry.get("hooks")) if isinstance(h, dict) and (
+        _is_kit_hook(h) or (event == "PreToolUse" and HOOK_TAG in str(h.get("command", ""))))]
+
+
+def _project_hooks_of(entry) -> list:
+    """The hooks in one hook entry that aren't the kit's (`_is_kit_hook`), as
+    they are: the project's own, on every event, which `vendor update` keeps
+    (`merge_hooks`) and install's warning about a second prompt hook names
+    (`_other_prompt_hooks`)."""
+    if not isinstance(entry, dict):
+        return []
+    return [h for h in _list(entry.get("hooks")) if not (isinstance(h, dict) and _is_kit_hook(h))]
+
+
+@dataclass(frozen=True)
+class KitHooks:
+    """The kit's hook entries on one event of a settings object, beside the
+    entries `KIT_HOOKS` gives it (`want`, None for an event the kit doesn't
+    write). `entries` are the settings' own entries, as they are, that hold a
+    kit hook, so a caller can say how they differ."""
+
+    event: str
+    entries: list
+    want: list | None
+
+    @property
+    def unknown(self) -> bool:
+        """A kit hook on an event this kit version writes none on."""
+        return self.want is None
+
+    @property
+    def missing(self) -> bool:
+        """An event the kit writes, with no kit hook on it."""
+        return self.want is not None and not self.entries
+
+    @property
+    def shared(self) -> bool:
+        """A kit hook sharing its entry with hooks that aren't the kit's."""
+        return any(len(_kit_hooks_of(e, self.event)) != len(_list(e.get("hooks"))) for e in self.entries)
+
+    @property
+    def same(self) -> bool:
+        """The kit's entries are exactly the ones `vendor update` writes."""
+        return self.entries == self.want
+
+    @property
+    def hooks_match(self) -> bool:
+        """Each kit hook, with its entry's matcher, is one this kit writes on
+        the event: every field of the hook, `timeout` and `onFailure` among
+        them. Hooks beside it that aren't the kit's, and how many entries
+        hold it, are left out; with no kit hook, nothing differs."""
+        want = [(w.get("matcher"), h) for w in self.want or [] for h in w["hooks"]]
+        return all((e.get("matcher"), h) in want for e in self.entries for h in _kit_hooks_of(e, self.event))
+
+    def differences(self) -> list[str]:
+        """How each kit hook differs from the one this kit writes on the event,
+        one phrase each (#1057): empty exactly when `hooks_match`. Each kit
+        hook that isn't one the kit writes there is set beside the kit's hook
+        with the same matcher, else its first: its entry's matcher, then the
+        hook's fields in the order the kit writes them, then the fields the
+        kit doesn't write, sorted. A field missing reads "it has no …", one
+        the kit doesn't write "it has …, which the kit doesn't write", and a
+        command that isn't the kit's says so without printing either; every
+        value from the settings is shown through `_shown`. With more than one
+        kit hook on the event, each phrase names its hook's place. At most
+        `MOST_DIFFERENCES` phrases, then how many more."""
+        hooks = [(e, h) for e in self.entries for h in _kit_hooks_of(e, self.event)]
+        want = [(w.get("matcher"), h) for w in self.want or [] for h in w["hooks"]]
+        out: list[str] = []
+        for i, (entry, h) in enumerate(hooks, 1):
+            matcher = entry.get("matcher")
+            if (matcher, h) in want:
+                continue
+            place = f"hook {i} of {len(hooks)} naming the kit's CLI: " if len(hooks) > 1 else ""
+            if not want:
+                out.append(f"{place}the kit writes no hook on {_shown(self.event)}")
+                continue
+            w_matcher, w = next(((m, x) for m, x in want if m == matcher), want[0])
+            found = []
+            if matcher != w_matcher and w_matcher is None:
+                found.append(f"it has the matcher {_shown(matcher)}, which the kit doesn't write")
+            elif matcher != w_matcher:
+                found.append(_field_difference("matcher", matcher, w_matcher, has="matcher" in entry))
+            for key in [*w, *sorted(k for k in h if k not in w)]:
+                if key not in w:
+                    found.append(f"it has {_shown(key)}, which the kit doesn't write")
+                elif key not in h or h[key] != w[key]:
+                    found.append(_field_difference(key, h.get(key), w[key], has=key in h))
+            out += [place + f for f in found]
+        if len(out) > MOST_DIFFERENCES:
+            more = len(out) - MOST_DIFFERENCES
+            out = [*out[:MOST_DIFFERENCES], f"and {more} more difference{'' if more == 1 else 's'}"]
+        return out
+
+
+# The phrases `KitHooks.differences` gives at most, so `vendor verify`'s line
+# stays readable whatever the settings hold.
+MOST_DIFFERENCES = 12
+# The characters of a value from the settings `_shown` prints at most.
+MOST_SHOWN = 60
+# The fields the kit writes that a phrase names bare; any other is shown as JSON.
+_NAMED = ("matcher", "command", "timeout", "onFailure")
+
+
+def _shown(v) -> str:
+    """A value from the settings, as JSON in ASCII, so a control character,
+    an invisible one or an escape sequence in it is printed escaped, never
+    raw; past `MOST_SHOWN` characters, cut there with "…"."""
+    try:
+        text = json.dumps(v)
+    except (ValueError, TypeError, RecursionError):
+        return "a value too large to show"
+    return text if len(text) <= MOST_SHOWN else text[:MOST_SHOWN] + "…"
+
+
+def _field_difference(key: str, value, kit, has: bool) -> str:
+    """One field of a kit hook, or its entry's matcher, beside the kit's:
+    missing ("it has no …"), or its value and the kit's. The guard's command
+    is never printed: the kit's is long, and the settings' may be too."""
+    name = key if key in _NAMED else _shown(key)
+    if key == "command":
+        return "it has no command (the kit writes the guard's)" if not has else "its command isn't the one this kit writes"
+    kit_text = json.dumps(kit)
+    if not has:
+        return f"it has no {name} (the kit writes {kit_text})"
+    unit = ""
+    if key == "timeout" and type(value) in (int, float):
+        unit = " second" if value == 1 else " seconds"
+    return f"its {name} is {_shown(value)}{unit} (the kit writes {kit_text})"
+
+
+def kit_hooks_in(settings) -> dict[str, KitHooks]:
+    """The kit's hook entries in a settings object, by event, against
+    `KIT_HOOKS`: each event the kit writes, in `KIT_HOOKS`' order, then any
+    other event holding a kit hook, sorted. An entry holds a kit hook when
+    one of its hooks is an object `_kit_hooks_of` gives for the event (on
+    `PreToolUse`, any naming the kit's CLI); anything that isn't
+    a list or an object is read past, so it never raises (#1052). `vendor
+    verify` and doctor's `kit.hooks` line both read the hooks through it."""
+    hooks = settings.get("hooks") if isinstance(settings, dict) else None
+    hooks = hooks if isinstance(hooks, dict) else {}
+    found = {}
+    for event, entries in hooks.items():
+        kit = [e for e in _list(entries) if _kit_hooks_of(e, event)]
+        if kit:
+            found[event] = kit
+    events = [*KIT_HOOKS, *sorted(set(found) - set(KIT_HOOKS))]
+    return {ev: KitHooks(ev, found.get(ev, []), KIT_HOOKS.get(ev)) for ev in events}
 
 
 def _check_hooks(settings: dict) -> None:
@@ -325,16 +546,16 @@ def _check_hooks(settings: dict) -> None:
 
 
 def merge_hooks(settings: dict) -> dict:
-    """The project's settings with the kit's hooks replacing any earlier kit hooks.
-    Only the kit's commands are taken out of an entry; an entry is dropped only
-    when that leaves it empty."""
+    """The project's settings with the kit's hooks replacing any earlier kit hooks
+    (`_is_kit_hook`). Only the kit's commands are taken out of an entry; an
+    entry is dropped only when that leaves it empty."""
     _check_hooks(settings)
     out = json.loads(json.dumps(settings))
     hooks = out.setdefault("hooks", {})
     for event in list(hooks):
         kept = []
         for entry in hooks[event]:
-            mine = [h for h in entry["hooks"] if not _is_kit_hook(h)]
+            mine = _project_hooks_of(entry)
             if len(mine) == len(entry["hooks"]):
                 kept.append(entry)
             elif mine:
@@ -418,9 +639,47 @@ def plan(kit: Path, mattpocock: Path | None, symlinks: list[str] | None = None) 
     return files
 
 
+GIT_TIMEOUT = 30  # seconds, for `git rev-parse HEAD` in a checkout
+
+
+def _git_commit(path: Path) -> tuple[str | None, str | None]:
+    """(the checkout's commit, None), or (None, why it is unknown), from what
+    running `git -C <path> rev-parse HEAD` reported: it couldn't start (none
+    on the PATH, or one that can't run: `proc.run` doesn't say which), didn't
+    answer in GIT_TIMEOUT, failed (not a git checkout, or git's own first
+    line), or printed nothing or no commit id.
+    The folder is given with `-C`, not as the working directory, so a folder
+    git can't enter is git's failure, never a `git` missing (#1058). Only the
+    folder's own `.git` is read (`--git-dir=.git`, and no `gitnames.GIT_REPO_ENV`
+    variable passed on), so a folder inside another checkout, or a run inside
+    a git hook, never gets another repository's commit. The lock records the
+    commit as unknown rather than ending in a traceback (#333)."""
+    cmd = "`git rev-parse HEAD`"
+    env = {k: v for k, v in os.environ.items() if k not in gitnames.GIT_REPO_ENV}
+    env["LC_ALL"] = "C"  # git's own words untranslated, so "not a git repository" reads in any locale
+    argv = ["git", "-C", str(path), "--git-dir=.git", "rev-parse", "HEAD"]
+    done = proc.run(argv, env=env, timeout=GIT_TIMEOUT, stderr=True)
+    if not done.started:
+        return None, "`git` couldn't be started (none on the PATH, or not runnable)"
+    if done.timed_out:
+        return None, f"`git` didn't answer in {GIT_TIMEOUT:g} seconds"
+    out = done.out.decode("utf-8", errors="replace").strip()
+    if done.code != 0:
+        err = done.err.decode("utf-8", errors="replace").strip()
+        if "not a git repository" in err:
+            return None, "not a git checkout"
+        first = err.splitlines()[0].strip() if err else ""
+        return None, f"{cmd} failed (exit {done.code})" + (f": {_shown(first)}" if first else "")
+    if not out:
+        return None, f"{cmd} printed nothing"
+    if not gitnames.is_commit_id(out, sha256=True):  # SHA-1 or SHA-256, as git prints it
+        return None, f"{cmd} printed no commit id: {_shown(out)}"
+    return out, None
+
+
 def _git_sha(path: Path) -> str | None:
-    out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, capture_output=True, text=True)
-    return out.stdout.strip() if out.returncode == 0 else None
+    """The checkout's commit, or None when it can't be read (`_git_commit`)."""
+    return _git_commit(path)[0]
 
 
 def pinned_mattpocock_sha(kit: Path) -> str | None:
@@ -449,6 +708,19 @@ def read_lock(project: Path) -> dict | None:
     return lock
 
 
+def mattpocock_state(lock: dict) -> str:
+    """The lock's Matt Pocock state: `vendored`, `declined` or `not_vendored`.
+    A commit recorded means vendored; else `mattpocock_skills` says, when it
+    is one of those three; a lock older than that key, or with any other
+    value in it, with no commit read, is vendored when its files list the
+    skills' licence (`MP_NOTICE`) (#1058)."""
+    if lock.get("mattpocock_sha"):
+        return "vendored"
+    if lock.get("mattpocock_skills") in ("vendored", "declined", "not_vendored"):
+        return lock["mattpocock_skills"]
+    return "vendored" if MP_NOTICE.as_posix() in (lock.get("files") or {}) else "not_vendored"
+
+
 def _write_lock(project: Path, lock: dict) -> None:
     (project / LOCK).parent.mkdir(parents=True, exist_ok=True)
     (project / LOCK).write_text(json.dumps(lock, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -475,9 +747,9 @@ def _other_prompt_hooks(project: Path) -> list[str]:
     for rel in (SETTINGS, SETTINGS_LOCAL):
         hooks = _settings(project, rel).get("hooks")
         entries = hooks.get("UserPromptSubmit") if isinstance(hooks, dict) else None
-        for e in entries if isinstance(entries, list) else []:
-            for h in (e.get("hooks") if isinstance(e, dict) else None) or []:
-                if isinstance(h, dict) and not _is_kit_hook(h):
+        for e in _list(entries):
+            for h in _project_hooks_of(e):
+                if isinstance(h, dict):
                     out.append(f"{h.get('command') or h.get('type') or '?'} (in {rel})")
     return out
 
@@ -547,10 +819,16 @@ def install(
     lock = lock or {}
     if mattpocock is not None and no_mattpocock:
         raise VendorError("give --mattpocock or --no-mattpocock, not both")
-    if update and lock.get("mattpocock_sha") and mattpocock is None and not no_mattpocock:
+    # Vendored with no commit read too (#1058): the update would remove them.
+    if update and mattpocock_state(lock) == "vendored" and mattpocock is None and not no_mattpocock:
+        at, checkout = (
+            (lock["mattpocock_sha"], "<checkout at SHA>")
+            if lock.get("mattpocock_sha")
+            else ("an unknown commit", "<a checkout of mattpocock/skills>")
+        )
         raise VendorError(
-            f"the lock records Matt Pocock's skills (at {lock['mattpocock_sha']}); "
-            "pass --mattpocock <checkout at SHA> so the update keeps them instead of removing them"
+            f"the lock records Matt Pocock's skills (at {at}); "
+            f"pass --mattpocock {checkout} so the update keeps them instead of removing them"
         )
     if not looks_like_kit(kit):
         raise VendorError(f"{kit} doesn't look like the kit (no skills/ and scripts/workflow.py); pass --kit <the kit's checkout>")
@@ -567,22 +845,25 @@ def install(
             f"the project's settings already have a UserPromptSubmit hook, {cmd}: if it also puts the flow in "
             "context, sessions get it twice; remove it once the kit's context hook replaces it"
         )
-    mp_sha = None
-    if mattpocock:
-        mp_sha = _git_sha(mattpocock)
-        pinned = pinned_mattpocock_sha(kit)
-        if pinned and mp_sha != pinned:
-            warnings.append(
-                f"the mattpocock checkout is at {mp_sha or 'an unknown commit (not a git checkout)'}, "
-                f"but the kit pins {pinned} (.claude-plugin/marketplace.json)"
-            )
-    if strict_pin and warnings:
-        raise VendorError(warnings[0] + "; check out the pinned SHA, or drop --strict-pin")
 
     # ---- plan everything; write nothing until it all checks out ----
     new_settings = merge_hooks(settings)
     symlinks: list[str] = []
+    # A --mattpocock that isn't a checkout gets plan's refusal first, never a word about `git` (#1058).
     files = plan(kit, mattpocock, symlinks)
+    mp_sha = None
+    pin_warning = None
+    if mattpocock:
+        mp_sha, why = _git_commit(mattpocock)
+        pinned = pinned_mattpocock_sha(kit)
+        if pinned and mp_sha != pinned:
+            pin_warning = (
+                f"the mattpocock checkout is at {mp_sha or f'an unknown commit ({why})'}, "
+                f"but the kit pins {pinned} (.claude-plugin/marketplace.json)"
+            )
+            warnings.append(pin_warning)
+    if strict_pin and warnings:
+        raise VendorError((pin_warning or warnings[0]) + "; check out the pinned SHA, or drop --strict-pin")
     old_files: dict[str, str] = dict(lock.get("files", {}))
     merged: dict[str, str] = dict(lock.get("merged", {}))
     pending: dict[str, str] = dict(lock.get("conflicts", {}))
@@ -629,10 +910,7 @@ def install(
         else:
             conflicts.append(dst)
     if clashes:
-        raise VendorError(
-            "nothing was written: these are already in the project and aren't the kit's:\n- "
-            + "\n- ".join(_clash_message(clashes))
-        )
+        raise VendorError("nothing was written: these are already in the project and aren't the kit's:", _clash_message(clashes))
 
     removed: list[str] = []
     orphans: list[str] = []
@@ -797,22 +1075,11 @@ def verify(project: Path) -> dict:
             kept.append(dst)
         else:
             changed.append(dst)
-    settings = _settings(project)
-    hooks = settings.get("hooks") if isinstance(settings.get("hooks"), dict) else {}
-    hooks_ok = all(
-        any(
-            _is_kit_hook(h)
-            for e in (hooks.get(ev) or [])
-            if isinstance(e, dict)
-            for h in (e.get("hooks") or [])
-            if isinstance(h, dict)
-        )
-        for ev in KIT_HOOKS
-    )
+    kit_hooks = kit_hooks_in(_settings(project))
     plugin_too = any(
         (_settings(project, rel).get("enabledPlugins") or {}).get(PLUGIN_KEY) for rel in (SETTINGS, SETTINGS_LOCAL)
     )
-    mp = lock.get("mattpocock_skills") or ("vendored" if lock.get("mattpocock_sha") else "not_vendored")
+    mp = mattpocock_state(lock)
     return {
         "version": lock.get("kit_version"),
         "missing": missing,
@@ -821,6 +1088,19 @@ def verify(project: Path) -> dict:
         "mattpocock": mp,
         "conflicts": sorted(lock.get("conflicts") or {}),
         "orphaned": sorted(lock.get("orphaned") or {}),
-        "hooks_ok": hooks_ok,
+        # Each event the kit writes has a kit hook.
+        "hooks_ok": not any(k.missing for k in kit_hooks.values()),
+        # The guard's entry compared in full (#333): its matcher and every
+        # field of each kit hook on PreToolUse, `timeout` and `onFailure` among
+        # them, since the guard blocking on a timeout is a safety rule ("The
+        # guard never fails open"). Every PreToolUse hook whose command names
+        # the kit's CLI is taken for the guard (`_kit_hooks_of`): a
+        # hand-edited guard, a second one beside it and a project's own hook
+        # alike, which `vendor update` keeps, so it fails until it is removed
+        # by hand. The project's other hooks beside the guard are left out.
+        "guard_ok": kit_hooks["PreToolUse"].hooks_match,
+        # How it differs, one phrase each, values from the settings shown
+        # escaped as JSON and cut short (#1057): empty exactly when guard_ok.
+        "guard_differs": kit_hooks["PreToolUse"].differences(),
         "plugin_also_enabled": bool(plugin_too),
     }

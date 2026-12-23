@@ -11,6 +11,10 @@ from pathlib import Path
 
 from . import issues as issues_mod
 from ._old_python import NOT_FOUND, missing  # the one check of whether a path is there, given on
+# A GitHub login, and `owner/name` as GitHub names a repository: `workflow adopt`'s
+# `--repo` and `--owner`, and the profile's `project.repo` (#327). The one copy is
+# `_old_python`'s, which the short report's text read of the profile shares (#1148).
+from ._old_python import LOGIN, REPO
 from . import presets as presets_mod
 from . import proc as proc_mod
 from . import roles as roles_mod
@@ -359,6 +363,13 @@ def _shown(v) -> str:
     return repr(v) if len(repr(v)) <= 40 else repr(v)[:39] + "…"
 
 
+def _text(v, where: str, default: str = "") -> str:
+    """A text value, `default` when it is absent or empty; anything else is refused."""
+    if v is not None and not isinstance(v, str):
+        raise ProfileError(f"{where} must be text, not {_shown(v)}")
+    return v or default
+
+
 def _code_writers(guard: dict) -> str | None:
     v = guard.get("code_writers")
     if v is not None and not (isinstance(v, str) and v in CODE_WRITERS):
@@ -411,8 +422,13 @@ def parse(data: dict, root: Path) -> Profile:
         raise ProfileError("project.name is required")
     if not isinstance(repo, str) or repo.count("/") != 1:
         raise ProfileError("project.repo must be owner/repo")
-    if issues_mod.has_control(repo):  # a NUL ended `subprocess.run(["gh", …])` (#821); #327 widens this to its owner/name rule
+    if issues_mod.has_control(repo):  # a NUL ended `subprocess.run(["gh", …])` (#821)
         raise ProfileError(REPO_CONTROL)
+    if not REPO.fullmatch(repo):  # it goes into `gh api` paths (#327)
+        raise ProfileError("project.repo must be owner/repo")
+    base_branch = _text(proj.get("base_branch"), "project.base_branch", "main")
+    if base_branch.startswith("refs/heads/"):  # refused, as `owner` with its `@` is (#319)
+        raise ProfileError("project.base_branch must be the branch's name, like main, without refs/heads/")
     owner = proj.get("owner") or ""
     if not isinstance(owner, str) or (owner and not OWNER.match(owner)):
         raise ProfileError("project.owner must be a GitHub login (letters, digits and hyphens), without the @")
@@ -512,7 +528,7 @@ def parse(data: dict, root: Path) -> Profile:
         root=root,
         name=name,
         repo=repo,
-        base_branch=str(proj.get("base_branch") or "main"),
+        base_branch=base_branch,
         owner=owner,
         rules=_strs(proj.get("rules"), "project.rules"),
         flow_addendum=str(proj.get("flow_addendum") or ""),
@@ -559,8 +575,8 @@ def parse(data: dict, root: Path) -> Profile:
         small_max_lines=_int(run.get("small_max_lines"), "run.small_max_lines", 60, 1, 1000),
         small_max_files=_int(run.get("small_max_files"), "run.small_max_files", 4, 1, 50),
         bar_areas=_bar_areas(run.get("bar_areas"), areas),
-        ticket_environment=str(run.get("ticket_environment") or ""),
-        conductor_environment=str(run.get("conductor_environment") or ""),
+        ticket_environment=_text(run.get("ticket_environment"), "run.ticket_environment"),
+        conductor_environment=_text(run.get("conductor_environment"), "run.conductor_environment"),
         environment_setup=str(run.get("environment_setup") or ""),
         permission_mode=pmode,
         preset=preset,
@@ -586,6 +602,7 @@ class Experience:
 
 
 _LEVELS_WORDS = " or ".join(EXPERIENCE_LEVELS)
+_NEITHER = "neither " + " nor ".join(EXPERIENCE_LEVELS)
 
 
 def _level(value) -> str | None:
@@ -620,7 +637,7 @@ def _read_experience_file(root) -> tuple[str | None, str]:
     if len(lines) > 1:
         return None, "it holds more than one line"
     lvl = _level(lines[0])
-    return (lvl, "") if lvl else (None, f"it holds neither {_LEVELS_WORDS}")
+    return (lvl, "") if lvl else (None, f"it holds {_NEITHER}")
 
 
 def resolve_experience(root: Path | None, profile_value=None, environ=None) -> Experience:
@@ -639,7 +656,7 @@ def resolve_experience(root: Path | None, profile_value=None, environ=None) -> E
         lvl = _level(raw)
         if lvl:
             return Experience(lvl, "environment", warnings)
-        warnings.append(f"ignored {EXPERIENCE_ENV}: it holds neither {_LEVELS_WORDS}")
+        warnings.append(f"ignored {EXPERIENCE_ENV}: it holds {_NEITHER}")
     if root is not None:
         lvl, why = _read_experience_file(root)
         if lvl:

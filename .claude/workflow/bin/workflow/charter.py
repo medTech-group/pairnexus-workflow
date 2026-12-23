@@ -644,13 +644,29 @@ def parse_tickets(spec: str) -> list[tuple[int, str | None]]:
     return out
 
 
+def _estimate_texts(est: Any) -> list[tuple[str, str]]:
+    """The texts the one page shows from `charter estimate --json`, each with
+    its name: its line, its basis and each warning that is text, with its
+    place in the list ("warnings[2]"). `_estimate_lines` writes the page's
+    lines from them and `page_texts` names them (#1051)."""
+    if not isinstance(est, dict):
+        return []
+    warnings = est["warnings"] if isinstance(est.get("warnings"), list) else []
+    return [
+        *[(k, est[k]) for k in ("line", "basis") if isinstance(est.get(k), str)],
+        *[(f"warnings[{i}]", w) for i, w in enumerate(warnings) if isinstance(w, str)],
+    ]
+
+
 def _estimate_lines(est: Any) -> list[str]:
     """The one page's "**Estimate:**" line from `charter estimate --json`, with
     its basis and, under it, its warnings."""
-    if not (isinstance(est, dict) and isinstance(est.get("line"), str) and isinstance(est.get("basis"), str)):
+    texts = _estimate_texts(est)
+    named = dict(texts)
+    if "line" not in named or "basis" not in named:
         raise ValueError("the estimate must be `workflow charter estimate --json`'s output")
-    warnings = [w for w in est["warnings"] if isinstance(w, str)] if isinstance(est.get("warnings"), list) else []
-    return [f"- **Estimate:** {est['line']}; {est['basis']}.", *[f"  - {w}" for w in warnings]]
+    warnings = [w for k, w in texts if k not in ("line", "basis")]
+    return [f"- **Estimate:** {named['line']}; {named['basis']}.", *[f"  - {w}" for w in warnings]]
 
 
 def _size_lines(c: dict, profile: Any, estimate: Any = None) -> list[str]:
@@ -770,20 +786,73 @@ class SpliceError(ValueError):
     pass
 
 
-def splice(body: str, markdown: str) -> str:
-    """The tracking issue's body with its charter section (between the two
-    markers) replaced by `markdown`; the rest of the body as it was."""
+def section_problem(body: str) -> str | None:
+    """Why the tracking issue's body has no one charter section (one
+    SECTION_BEGIN, then one SECTION_END), or has the run's state block (either
+    of its markers) inside it, where `splice` would drop it (#1046); None when
+    neither. `splice` and `workflow state put` refuse a body by it (#324)."""
+    from . import state as state_mod  # state imports this module
+
     body = body or ""
     begins, ends = body.count(SECTION_BEGIN), body.count(SECTION_END)
     if begins != 1 or ends != 1:
-        raise SpliceError(
+        return (
             f"the body needs exactly one {SECTION_BEGIN} and one {SECTION_END} around its charter section "
             f"(it has {begins} and {ends}); add them around the charter, as templates/tracking-issue.md has them"
         )
     start, end = body.index(SECTION_BEGIN) + len(SECTION_BEGIN), body.index(SECTION_END)
     if end < start:
-        raise SpliceError(f"{SECTION_END} comes before {SECTION_BEGIN}; put the charter section between them")
-    return body[:start] + "\n" + markdown.strip("\n") + "\n" + body[end:]
+        return f"{SECTION_END} comes before {SECTION_BEGIN}; put the charter section between them"
+    if any(mark in body[start:end] for mark in state_mod.MARKERS):
+        return (
+            f"the state block is inside the charter section, between {SECTION_BEGIN} and {SECTION_END}, "
+            f"where splicing the charter would drop it; move the whole block, from {state_mod.MARKERS[0]} "
+            f"to {state_mod.MARKERS[1]}, below {SECTION_END}"
+        )
+    return None
+
+
+def _markers() -> tuple[str, ...]:
+    """The charter section's markers and the state block's (`state.MARKERS`)."""
+    from . import state as state_mod  # state imports this module
+
+    return (SECTION_BEGIN, SECTION_END, *state_mod.MARKERS)
+
+
+def page_texts(c: dict, plan: list[tuple[int, str | None]] | None = None, estimate: Any = None) -> list[tuple[str, str]]:
+    """Each text `to_markdown` may copy onto the one page as written, with the
+    words naming where it is: the charter's own texts, each `--tickets` area
+    and the estimate's line, basis and warnings. `splice` names the ones that
+    hold a marker (#1051). The charter's texts come from `issues.strings_at`
+    (#1063)."""
+    out = [(f"the charter's `{path}`", text) for path, text in issues_mod.strings_at(c)]
+    out += [(f"the `--tickets` area for #{n}", area) for n, area in plan or [] if area]
+    out += [(f"the `--estimate`'s `{name}`", text) for name, text in _estimate_texts(estimate)]
+    return out
+
+
+def splice(body: str, markdown: str, texts: list[tuple[str, str]] = ()) -> str:
+    """The tracking issue's body with its charter section (between the two
+    markers) replaced by `markdown`; the rest of the body as it was. Never a
+    body `section_problem` refuses: a page that would leave one (a charter or
+    state marker in the text it copies) is refused, naming each of `texts`
+    (`page_texts`) that holds a marker (#1051)."""
+    body = body or ""
+    problem = section_problem(body)
+    if problem:
+        raise SpliceError(problem)
+    start, end = body.index(SECTION_BEGIN) + len(SECTION_BEGIN), body.index(SECTION_END)
+    new = body[:start] + "\n" + markdown.strip("\n") + "\n" + body[end:]
+    if section_problem(new):
+        marks = _markers()
+        named = [where for where, text in texts if any(m in text for m in marks)]
+        where = " and ".join(named) if named else "the charter's text, a `--tickets` area or the `--estimate`"
+        raise SpliceError(
+            f"the new charter section would hold a charter or state marker ({', '.join(marks)}), so the next "
+            f"`charter splice` and `state put` would refuse the body; {where} "
+            f"{'each hold one: take them' if len(named) > 1 else 'holds one: take it'} out and splice again"
+        )
+    return new
 
 
 def diff(old: dict, new: dict) -> list[str]:
